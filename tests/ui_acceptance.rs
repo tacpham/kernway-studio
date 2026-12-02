@@ -3398,6 +3398,55 @@ fn file_structure_and_breadcrumbs() {
     ui.key(egui::Key::Escape);
 }
 
+/// Purpose: with only a project open (no file), Find / Replace are not dead
+/// clicks: there is no file to search, so they search the project (Find /
+/// Replace in Files); Find Next / Previous, which step through a file, are
+/// greyed out. Input: a project, no file open: Edit menu, Find…, then Ctrl+F;
+/// then a file open. Expected: Next / Previous disabled, Find… opens Find in
+/// Files, so does Ctrl+F; with a file open all four are enabled.
+#[test]
+fn with_no_file_open_find_searches_the_project() {
+    use egui_kittest::kittest::NodeT as _;
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("edit-menu");
+    let dir = ui.home.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
+    ui.harness.state_mut().open_folder_for_test(dir.clone());
+    ui.frames(3);
+    let disabled = |ui: &Ui, part: &str| ui.harness.query_all_by_label_contains(part).next().unwrap_or_else(|| panic!("no …{part}…")).accesskit_node().is_disabled();
+    let open_edit = |ui: &mut Ui| {
+        ui.click("Main Menu");
+        ui.harness.get_by_label("Edit").hover();
+        ui.frames(4);
+    };
+    open_edit(&mut ui);
+    for part in ["Find Next Occurrence", "Find Previous Occurrence"] {
+        assert!(disabled(&ui, part), "{part} with no file open");
+    }
+    for part in ["Find…", "Replace…", "Find in Files"] {
+        assert!(!disabled(&ui, part), "{part} with no file open");
+    }
+    ui.click_part("Find…");
+    ui.frames(4);
+    assert!(ui.has("Find in Files"), "Find… with no file searches the project");
+    assert!(ui.has("Open in Editor"), "the Find in Files dialog is up");
+    ui.key(egui::Key::Escape);
+    ui.frames(4);
+    assert!(!ui.has("Open in Editor"), "Esc closed it");
+    ui.harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+    ui.frames(4);
+    assert!(ui.has("Open in Editor"), "Ctrl+F with no file searches the project");
+    ui.key(egui::Key::Escape);
+    ui.frames(4);
+    ui.harness.state_mut().open_file_for_test(&dir.join("a.txt"));
+    ui.frames(3);
+    open_edit(&mut ui);
+    for part in ["Find…", "Replace…", "Find Next Occurrence", "Find Previous Occurrence"] {
+        assert!(!disabled(&ui, part), "{part} with a file open");
+    }
+}
+
 /// Purpose: a project not under Git is normal, not an error: the Commit
 /// window stays open (it used to flash "Reading the repository…" and close)
 /// and offers Create Git Repository, as IntelliJ does. Input: a folder with

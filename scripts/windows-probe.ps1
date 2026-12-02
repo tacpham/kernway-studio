@@ -41,14 +41,14 @@ function Check($step) {
 
 # One MCP tool call through `kernway mcp` (stdio JSON-RPC), at most $timeout s.
 function Mcp($tool, $argsJson = "{}", $timeout = 30) {
-  $job = Start-Job -ScriptBlock {
-    param($exe, $tool, $a)
-    $init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}'
-    $call = '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"' + $tool + '","arguments":' + $a + '}}'
-    ($init, $call) -join "`n" | & $exe mcp 2>&1
-  } -ArgumentList $exe, $tool, $argsJson
-  if (Wait-Job $job -Timeout $timeout) { $r = (Receive-Job $job) -join " " } else { Stop-Job $job; $r = "TIMEOUT after $timeout s" }
-  Remove-Job $job -Force
+  $init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}'
+  $call = '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"' + $tool + '","arguments":' + $argsJson + '}}'
+  $in = (Resolve-Path $out).Path + "\mcp-$tool.in"
+  Set-Content -Path $in -Value ($init, $call) -Encoding ascii
+  $p = Start-Process $exe -ArgumentList "mcp" -RedirectStandardInput $in -RedirectStandardOutput "$out\mcp-$tool.out" -RedirectStandardError "$out\mcp-$tool.err" -NoNewWindow -PassThru
+  if ($p.WaitForExit($timeout * 1000)) {
+    $r = ((Get-Content "$out\mcp-$tool.out" -Raw) + " " + (Get-Content "$out\mcp-$tool.err" -Raw)).Trim()
+  } else { Stop-Process -Id $p.Id -Force; $r = "TIMEOUT after $timeout s" }
   $short = if ($r.Length -gt 300) { $r.Substring(0, 300) + "…" } else { $r }
   Write-Host "mcp $tool -> $short"
   $script:results += "mcp $tool -> $short"

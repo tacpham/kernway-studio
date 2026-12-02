@@ -53,6 +53,12 @@ impl App {
     /// Open the bar (`replace`: with its Replace row), with the selected text
     /// as the query, the query selected so typing replaces it.
     pub(super) fn find_open(&mut self, replace: bool) {
+        // No file open: nothing to search in here, so search the project
+        // (Find / Replace in Files) instead of doing nothing.
+        if self.tabs.get(self.active).is_none() {
+            self.find_files_open(replace, None);
+            return;
+        }
         self.find.open = true;
         self.find.replace = replace;
         self.find.focus = true;

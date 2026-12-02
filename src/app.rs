@@ -828,12 +828,16 @@ impl App {
         });
         // Edit ▸ Find and Navigate, as in IntelliJ (search_keys.rs).
         let mut pick: Option<Nav> = None;
+        // Find Next / Previous step through the open file: greyed out with
+        // none open. (Find / Replace then search the project: find_open.)
+        let file_open = self.tabs.get(self.active).is_some();
         chrome::submenu_row(ui, chrome::Lead::Text, "Edit", |ui| {
             for n in [Nav::Find, Nav::Replace, Nav::FindNext, Nav::FindPrevious, Nav::FindInFiles, Nav::ReplaceInFiles] {
                 if n == Nav::FindInFiles {
                     ui.separator();
                 }
-                if ui.button(n.tip()).clicked() {
+                let in_file = matches!(n, Nav::FindNext | Nav::FindPrevious);
+                if ui.add_enabled(file_open || !in_file, egui::Button::new(n.tip())).clicked() {
                     pick = Some(n);
                     ui.close();
                 }
