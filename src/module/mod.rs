@@ -136,6 +136,12 @@ pub trait TabsHost {
     fn focus_tab(&mut self, tab: TabId);
     /// A new tab drawn by module `owner` ([`Module::tab_ui`]), shown.
     fn open_module_tab(&mut self, owner: &'static str) -> TabId;
+    /// A tab for the file at `path` drawn by module `owner` — a file it
+    /// shows itself ([`Module::opens_file`]) — shown; the file's tab if it is
+    /// open already. For a module opening such a file from its own hook (an
+    /// MCP call): [`open_file`](Host::open_file) cannot ask a module that is
+    /// busy. [`Module::file_tab_opened`] is not called: the module knows.
+    fn open_file_tab(&mut self, path: &Path, owner: &'static str) -> TabId;
     /// The first open tab of module `owner`.
     fn module_tab(&self, owner: &'static str) -> Option<TabId>;
     /// A file's text as the user sees it: its open tab's (unsaved edits
@@ -706,6 +712,18 @@ pub trait Module: Any {
     fn tab_title(&self, _tab: TabId) -> Option<String> {
         None
     }
+
+    /// Files it shows itself instead of the text editor (an executable, an
+    /// image…), recognised by their first bytes (`head`, up to 4 KiB) —
+    /// the name alone cannot tell (an executable often has no extension).
+    /// `true`: opening the file makes a tab it owns, whose path is the file's,
+    /// and [`file_tab_opened`](Module::file_tab_opened) tells it which.
+    fn opens_file(&self, _path: &Path, _head: &[u8]) -> bool {
+        false
+    }
+
+    /// A tab for `path`, a file it said it opens, was just made.
+    fn file_tab_opened(&mut self, _tab: TabId, _path: &Path, _host: &mut dyn Host) {}
 
     /// Draw a tab it owns; `false` = not its tab.
     fn tab_ui(&mut self, _tab: TabId, _ui: &mut egui::Ui, _host: &mut dyn Host) -> bool {

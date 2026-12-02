@@ -420,6 +420,14 @@ impl App {
         self.modules_restore_state(&root);
     }
 
+    /// A new, shown tab for file `p` drawn by module `owner` (no text editor).
+    pub(super) fn push_file_tab(&mut self, p: &Path, owner: &'static str) -> crate::module::TabId {
+        let id = crate::module::new_tab_id();
+        self.tabs.push(Tab { id, owner: Some(owner), path: Some(p.to_path_buf()), doc: Document::empty(), ed: EditorState::default(), lang: Lang::Plain, hist: None });
+        self.active = self.tabs.len() - 1;
+        id
+    }
+
     fn open_file(&mut self, p: &Path) -> Option<usize> {
         let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(&p)) {
@@ -427,6 +435,19 @@ impl App {
             // Changed on disk meanwhile (an agent, git, another editor): the tab follows.
             self.reload_if_changed(i);
             return Some(i);
+        }
+        // A file a module shows itself (an executable…): its tab, not the
+        // text editor, which would show the bytes as garbage.
+        let mut head = Vec::with_capacity(4096);
+        if let Ok(f) = std::fs::File::open(&p) {
+            use std::io::Read;
+            let _ = f.take(4096).read_to_end(&mut head);
+        }
+        if let Some(owner) = self.mods.list.iter().find(|m| m.opens_file(&p, &head)).map(|m| m.id()) {
+            let id = self.push_file_tab(&p, owner);
+            let at = self.active;
+            self.with_modules(|m, app| (m.id() == owner).then(|| m.file_tab_opened(id, &p, app)));
+            return self.tabs.iter().position(|t| t.id == id).or(Some(at));
         }
         let t0 = std::time::Instant::now();
         match Document::open(&p, self.notifier()) {
@@ -534,7 +555,8 @@ impl App {
     /// (caret kept where possible). A modified tab is left alone (auto-save
     /// keeps the other version in Local History).
     pub(super) fn reload_if_changed(&mut self, i: usize) {
-        let Some(t) = self.tabs.get(i) else { return };
+        // A file a module draws itself (an executable): it reads the file, not the editor.
+        let Some(t) = self.tabs.get(i).filter(|t| t.owner.is_none()) else { return };
         let (Some(path), Some(rope)) = (t.path.clone(), t.doc.rope()) else { return };
         if t.doc.dirty {
             return;

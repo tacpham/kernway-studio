@@ -4043,6 +4043,77 @@ fn markdown_is_a_module_and_keeps_its_view() {
     assert_eq!(ui.harness.state_mut().module_probe_for_test("markdown", "preview", serde_json::json!({})).unwrap()["view"], "Preview", "kept in .kernway/workspace.json");
 }
 
+/// Purpose: a file a module shows itself (an executable…) opens in that
+/// module's tab, not in the text editor, which would show its bytes as
+/// garbage; the module is told the tab and the path; other files still open
+/// as text. Input: a stand-in module claiming files that start with "KWBIN";
+/// a file "tool" (no extension) starting with those bytes, and a.txt.
+/// Expected: "tool" opens a tab owned by the module (its view, its title,
+/// the path it was given); opening it again focuses the same tab; a.txt
+/// opens in the editor.
+#[test]
+fn a_file_a_module_shows_itself_opens_in_its_tab() {
+    use std::sync::{Arc, Mutex};
+    struct Viewer(Arc<Mutex<Vec<(kernway::module::TabId, std::path::PathBuf)>>>);
+    impl kernway::module::Module for Viewer {
+        fn id(&self) -> &'static str {
+            "viewer"
+        }
+        fn description(&self) -> &'static str {
+            "test module: shows KWBIN files itself"
+        }
+        fn mcp_tools(&self) -> Vec<kernway::module::McpTool> {
+            vec![kernway::module::McpTool { name: "viewer_state", group: "test", description: "nothing to show", params: serde_json::json!({ "type": "object" }), risk: kernway::module::Risk::Read }]
+        }
+        fn opens_file(&self, _path: &std::path::Path, head: &[u8]) -> bool {
+            head.starts_with(b"KWBIN")
+        }
+        fn file_tab_opened(&mut self, tab: kernway::module::TabId, path: &std::path::Path, _host: &mut dyn kernway::module::Host) {
+            self.0.lock().unwrap().push((tab, path.to_path_buf()));
+        }
+        fn tab_title(&self, tab: kernway::module::TabId) -> Option<String> {
+            self.0.lock().unwrap().iter().any(|(t, _)| *t == tab).then(|| "Binary view".to_string())
+        }
+        fn tab_ui(&mut self, tab: kernway::module::TabId, ui: &mut eframe::egui::Ui, _host: &mut dyn kernway::module::Host) -> bool {
+            if !self.0.lock().unwrap().iter().any(|(t, _)| *t == tab) {
+                return false;
+            }
+            ui.label("drawn by the viewer module");
+            true
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("module-opens-file");
+    let proj = ui.home.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let bin = proj.join("tool");
+    std::fs::write(&bin, b"KWBIN\x00\xff\xfe\x01garbage\x00\x00").unwrap();
+    let txt = proj.join("a.txt");
+    std::fs::write(&txt, "hello\n").unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    ui.harness.state_mut().add_module(Box::new(Viewer(seen.clone()))).expect("meets the module standard");
+    ui.harness.state_mut().open_folder_for_test(proj.clone());
+    ui.frames(2);
+    ui.harness.state_mut().open_file_for_test(&bin);
+    ui.frames(3);
+    let opened = seen.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "the module is told once: {opened:?}");
+    assert_eq!(opened[0].1.canonicalize().ok(), bin.canonicalize().ok(), "with the file's path");
+    let labels = all_labels(&ui);
+    assert!(labels.contains("drawn by the viewer module"), "its view is shown: {labels:?}");
+    assert!(labels.iter().any(|l| l.contains("Binary view")), "its tab title: {labels:?}");
+    assert!(!labels.iter().any(|l| l.contains("garbage")), "the bytes are not shown as text");
+    ui.harness.state_mut().open_file_for_test(&bin);
+    ui.frames(2);
+    assert_eq!(seen.lock().unwrap().len(), 1, "opening it again focuses the same tab");
+    ui.harness.state_mut().open_file_for_test(&txt);
+    ui.frames(3);
+    assert_eq!(ui.harness.state().active_text_for_test(), "hello\n", "a text file still opens in the editor");
+}
+
 /// A module opening another project from inside a hook (the modules are
 /// out of the app while a hook runs): the other modules' state is still kept
 /// for the project left — the Markdown view survives the round trip.

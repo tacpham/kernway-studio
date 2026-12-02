@@ -1019,6 +1019,15 @@ impl crate::module::TabsHost for App {
         id
     }
 
+    fn open_file_tab(&mut self, path: &Path, owner: &'static str) -> TabId {
+        let p = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(&p)) {
+            self.active = i;
+            return self.tabs[i].id;
+        }
+        self.push_file_tab(&p, owner)
+    }
+
     fn module_tab(&self, owner: &'static str) -> Option<TabId> {
         self.tabs.iter().find(|t| t.owner == Some(owner)).map(|t| t.id)
     }
