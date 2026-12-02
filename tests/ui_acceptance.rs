@@ -69,7 +69,7 @@ impl Ui {
             std::env::set_var("KERNWAY_OFFLINE", "1");
             // No real docker (a test that wants one points this at a fake).
             std::env::set_var("KERNWAY_DOCKER", home.join("no-docker"));
-            // No real Claude Code: it starts with every project (Remote Control).
+            // No real Claude Code (the Agent window would start it).
             std::env::set_var("KERNWAY_CLAUDE", home.join("no-claude"));
         }
         #[cfg(target_os = "macos")]
@@ -6237,19 +6237,19 @@ exec cat > "{got}"
     assert!(text.contains("\x1b[200~hello there\x1b[201~") && text.ends_with('\r'), "typed and submitted: {text:?}");
 }
 
-/// Purpose: a project is reachable from claude.ai / the phone as soon as it
-/// is open — its Claude Code (with Remote Control) starts with the project,
-/// not when the Agent window is first opened; another folder gets its own
-/// session and the old one stops. Input: a stand-in `claude` logging its
-/// arguments and its pid; folder "shop" opened (Agent window never shown);
-/// then folder "kernway-ui" opened. Expected: started for shop with
-/// `--remote-control "… — shop"`; then for kernway-ui with "… — kernway-ui";
-/// shop's process gone.
+/// Purpose: Claude Code (and its Remote Control session) starts only when
+/// the person opens the Agent window — opening a project starts nothing;
+/// switching folders stops the old one. Input: a stand-in `claude` logging
+/// its arguments and pid; folder "shop" opened; frames pass; the Agent
+/// window shown; then folder "kernway-ui" opened and its Agent window shown.
+/// Expected: nothing started by opening shop; one launch, `--remote-control
+/// "… — shop"`, once the window is shown; shop's process gone after the
+/// switch; the next launch named "… — kernway-ui".
 #[cfg(unix)]
 #[test]
-fn claude_code_with_remote_control_starts_with_the_project() {
+fn claude_code_starts_only_from_the_agent_window() {
     let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let mut ui = Ui::start("agent-autostart");
+    let mut ui = Ui::start("agent-on-demand");
     let shop = ui.home.join("shop");
     let other = ui.home.join("kernway-ui");
     std::fs::create_dir_all(&shop).unwrap();
@@ -6277,25 +6277,32 @@ fn claude_code_with_remote_control_starts_with_the_project() {
         }
     };
     ui.harness.state_mut().open_folder_for_test(shop.clone());
+    for _ in 0..30 {
+        ui.frames(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(lines(&args).is_empty(), "opening a project starts no Claude Code: {:?}", lines(&args));
+    mcp(&mut ui, "agent_show", serde_json::json!({})).unwrap();
     wait_for(&mut ui, 1);
     let first = lines(&args);
-    assert!(first.len() == 1 && first[0].contains("--remote-control") && first[0].contains("— shop"), "started with the project, window closed: {first:?}");
-    let shop_pid: i32 = first[0].split(' ').next().unwrap().parse().unwrap();
+    assert!(first.len() == 1 && first[0].contains("--remote-control") && first[0].contains("— shop"), "started by the Agent window: {first:?}");
+    let shop_pid = first[0].split(' ').next().unwrap().to_string();
     ui.harness.state_mut().open_folder_for_test(other.clone());
-    wait_for(&mut ui, 2);
-    unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
-    let all = lines(&args);
-    assert!(all.len() == 2 && all[1].contains("— kernway-ui"), "a new session for the other folder: {all:?}");
     let mut gone = false;
     for _ in 0..200 {
-        // kill -0: is the process still there?
-        if !std::process::Command::new("kill").args(["-0", &shop_pid.to_string()]).status().is_ok_and(|s| s.success()) {
+        ui.frames(1);
+        if !std::process::Command::new("kill").args(["-0", &shop_pid]).status().is_ok_and(|s| s.success()) {
             gone = true;
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(gone, "shop's Claude Code stopped with its project");
+    mcp(&mut ui, "agent_show", serde_json::json!({})).unwrap();
+    wait_for(&mut ui, 2);
+    unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
+    let all = lines(&args);
+    assert!(all.len() == 2 && all[1].contains("— kernway-ui"), "the other folder's own session: {all:?}");
 }
 
 /// Purpose: the person can keep Claude Code to one agent — no subagents or
