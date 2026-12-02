@@ -55,6 +55,9 @@ pub(super) struct CommitUi {
     pub amend: bool,
     pub sel: Option<String>,
     pub focus_message: bool,
+    /// The project is not under Git — nothing wrong: the window offers
+    /// Create Git Repository for this folder.
+    pub no_repo: Option<PathBuf>,
     pub error: Option<String>,
     pub job: Option<Job>,
     /// After the job: push (Commit and Push).
@@ -108,9 +111,30 @@ impl Git {
 
     /// Open the tool window (⌘0), or ⌘K: with the message focused.
     pub(super) fn commit_open(&mut self, host: &mut dyn Host, focus_message: bool) {
-        let Some(repo) = self.commit_repo(host) else {
-            host.set_status("Commit: the project is not in a Git repository");
+        let Some(project) = host.project_root() else {
+            host.set_status("Commit: open a project first");
             return;
+        };
+        let repo = match crate::git::root_why(&project) {
+            Ok(r) => r,
+            Err(e) => {
+                // The window opens either way (it used to close at once,
+                // which looked broken): a folder not under Git is normal and
+                // gets Create Git Repository; anything else is git's error.
+                if self.commit_shown && !focus_message {
+                    host.hide_tool_window(super::COMMIT_WINDOW);
+                    self.commit_shown = false;
+                    return;
+                }
+                self.c = if e.contains("not a git repository") {
+                    CommitUi { no_repo: Some(project), ..CommitUi::default() }
+                } else {
+                    CommitUi { error: Some(format!("Git cannot read this project's repository:\n\n{e}")), ..CommitUi::default() }
+                };
+                host.show_tool_window(super::COMMIT_WINDOW);
+                self.commit_shown = true;
+                return;
+            }
         };
         let scope = host.project_root().and_then(|p| {
             let (proj, top) = (p.canonicalize().ok()?, repo.canonicalize().ok()?);
@@ -134,6 +158,25 @@ impl Git {
         // The others on the left close (one at a time, as in IntelliJ).
         host.show_tool_window(super::COMMIT_WINDOW);
         self.commit_shown = true;
+    }
+
+    /// Create Git Repository: `git init` in the project folder, then the
+    /// window shows it like any repository.
+    pub(super) fn commit_init(&mut self, host: &mut dyn Host) -> Result<PathBuf, String> {
+        let Some(dir) = self.c.no_repo.clone().or_else(|| host.project_root()) else { return Err("no project is open".into()) };
+        if let Some(repo) = crate::git::root(&dir) {
+            return Err(format!("already in a Git repository: {}", repo.display()));
+        }
+        if let Err(e) = vcs::init(&dir) {
+            self.c.error = Some(format!("Create Git Repository: {e}"));
+            return Err(e);
+        }
+        host.set_status(&format!("Created a Git repository in {}", dir.display()));
+        self.in_repo.borrow_mut().clear();
+        self.c = CommitUi::default();
+        self.commit_shown = false;
+        self.commit_open(host, false);
+        self.c.repo.clone().ok_or_else(|| "git init ran, but no repository was found".into())
     }
 
     /// Read the status (and branches, stashes) on a worker.
@@ -331,6 +374,16 @@ impl Git {
         });
         if refresh {
             self.c.loaded_at = None;
+        }
+        if let Some(dir) = self.c.no_repo.clone() {
+            // Not under Git: nothing is wrong, the person may start using it.
+            ui.add_space(8.0);
+            ui.label(RichText::new("This project is not under Git version control.").color(pal.muted));
+            ui.add_space(6.0);
+            if ui.button("Create Git Repository").on_hover_text(format!("git init in {}", dir.display())).clicked() {
+                let _ = self.commit_init(host);
+            }
+            return;
         }
         let Some(s) = self.c.status.clone() else {
             ui.add_space(8.0);

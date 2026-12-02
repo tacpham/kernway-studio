@@ -3398,6 +3398,38 @@ fn file_structure_and_breadcrumbs() {
     ui.key(egui::Key::Escape);
 }
 
+/// Purpose: a project not under Git is normal, not an error: the Commit
+/// window stays open (it used to flash "Reading the repository…" and close)
+/// and offers Create Git Repository, as IntelliJ does. Input: a folder with
+/// no repository; its stripe icon clicked; then Create Git Repository.
+/// Expected: a quiet "not under Git version control" line (no git error
+/// text); the button makes the folder a repository and the window lists
+/// its file as unversioned; the icon closes the window again.
+#[test]
+fn a_project_not_under_git_offers_to_create_a_repository() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("git-none");
+    let dir = ui.home.join("plain");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+    // No repository above it either: git stops at the scratch home.
+    // SAFETY: tests holding ENV run one at a time.
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", &ui.home) };
+    ui.harness.state_mut().open_folder_for_test(dir.clone());
+    ui.frames(3);
+    ui.click_contains("Commit — changes, branches, push");
+    ui.frames(6);
+    assert!(ui.harness.query_by_label("This project is not under Git version control.").is_some(), "the window stays and says so quietly");
+    assert!(ui.harness.query_all_by_label_contains("not a git repository").next().is_none(), "no git error text");
+    ui.click("Create Git Repository");
+    assert!(dir.join(".git").is_dir(), "the folder is a repository now");
+    ui.wait("its file listed", |a| a.commit_for_test().1 == ["U a.txt"]);
+    ui.click_contains("Commit — changes, branches, push");
+    ui.frames(4);
+    assert!(ui.harness.query_by_label("Create Git Repository").is_none(), "the icon closes the window");
+    unsafe { std::env::remove_var("GIT_CEILING_DIRECTORIES") };
+}
+
 /// The Commit tool window, as in IntelliJ, on a real repository: ⌘0 shows
 /// the changes (unversioned files not ticked), ⌘K the message, ⌘⏎ commits
 /// only what is ticked; a merge conflict resolved region by region, Continue;

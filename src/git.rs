@@ -60,8 +60,17 @@ fn git(repo: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, String
 
 /// The repository containing `path` (its top-level folder).
 pub fn root(path: &Path) -> Option<PathBuf> {
-    let dir = if path.is_dir() { path } else { path.parent()? };
-    git(dir, &["rev-parse", "--show-toplevel"], None).ok().map(|s| PathBuf::from(s.trim())).filter(|p| !p.as_os_str().is_empty())
+    root_why(path).ok()
+}
+
+/// The repository containing `path`, or why there is none — git's own
+/// words: "not a git repository", or "detected dubious ownership" (a folder
+/// another Windows account created; git refuses it until it is trusted).
+pub fn root_why(path: &Path) -> Result<PathBuf, String> {
+    let dir = if path.is_dir() { path } else { path.parent().ok_or("no folder")? };
+    let top = git(dir, &["rev-parse", "--show-toplevel"], None)?;
+    let top = PathBuf::from(top.trim());
+    if top.as_os_str().is_empty() { Err("git gave no repository folder".into()) } else { Ok(top) }
 }
 
 /// `path` relative to the repository, with `/` separators (what git wants).

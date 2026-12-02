@@ -182,6 +182,11 @@ pub fn last_message(repo: &Path) -> String {
     run(repo, &["log", "-1", "--format=%B"], None).map(|s| s.trim_end().to_string()).unwrap_or_default()
 }
 
+/// Put `dir` under Git (`git init`), as IntelliJ's Create Git Repository.
+pub fn init(dir: &Path) -> Result<String, String> {
+    run(dir, &["init"], None)
+}
+
 /// Commit exactly `files` (relative paths) with `message`; `amend` replaces
 /// the last commit. Untracked files among them are added first. Returns
 /// the new commit's short hash.

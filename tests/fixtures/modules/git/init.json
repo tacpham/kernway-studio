@@ -1,0 +1,57 @@
+{
+ "module": "git",
+ "title": "Git — a project not under Git",
+ "project": {
+  "files": {
+   "notes.txt": "first notes\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Not under Git is not an error",
+   "purpose": "A folder with no repository: the Commit window opens and says so quietly, git_status explains, nothing breaks",
+   "steps": [
+    {
+     "tool": "git_commit_window",
+     "why": "opening the window on a folder not under Git works"
+    },
+    {
+     "tool": "git_state",
+     "why": "the window is open and knows the folder is not under Git; no error",
+     "expect": ["\"commit_window\":true", "\"not_under_git\":\"", "\"error\":null"]
+    },
+    {
+     "tool": "git_status",
+     "why": "status has no repository to read",
+     "error": "not in a Git repository"
+    }
+   ]
+  },
+  {
+   "name": "Create Git Repository",
+   "purpose": "git_init puts the folder under Git; its file is then listed as unversioned; a second git_init refuses",
+   "steps": [
+    {
+     "tool": "git_init",
+     "why": "the project folder becomes a repository",
+     "expect": ["\"repository\":"]
+    },
+    {
+     "tool": "git_status",
+     "why": "the file is there, not committed yet",
+     "expect": ["notes.txt", "Untracked"]
+    },
+    {
+     "tool": "git_state",
+     "why": "the window shows the repository now",
+     "expect": ["\"not_under_git\":null"]
+    },
+    {
+     "tool": "git_init",
+     "why": "already a repository: nothing is done twice",
+     "error": "already in a Git repository"
+    }
+   ]
+  }
+ ]
+}

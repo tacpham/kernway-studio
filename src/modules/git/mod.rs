@@ -274,11 +274,8 @@ impl Module for Git {
 
     fn tool_window_opened(&mut self, id: &str, host: &mut dyn Host) {
         if id == COMMIT_WINDOW && !self.commit_shown {
-            // Opened by its stripe icon: read the repository.
+            // Opened by its stripe icon: read the repository (or say why it cannot).
             self.commit_open(host, false);
-            if !self.commit_shown {
-                host.hide_tool_window(COMMIT_WINDOW); // not in a Git repository
-            }
         }
     }
 
@@ -299,6 +296,7 @@ impl Module for Git {
                 obj(json!({ "path": { "type": "string" }, "from_line": { "type": "integer" }, "to_line": { "type": "integer" }, "show": { "type": "boolean" } }), &["path"])),
             tool("git_show", Risk::Read, "One commit: its message and stats and the change of `path` in it (or of every file without path); with content=true, the whole file as it was in that commit instead.",
                 obj(json!({ "rev": { "type": "string" }, "path": { "type": "string" }, "content": { "type": "boolean" } }), &["rev"])),
+            tool("git_init", Risk::Edit, "Create Git Repository: put the project folder under Git (git init), when it is not in a repository yet.", obj(json!({}), &[])),
             tool("git_commit_window", Risk::Read, "Open (or close) the Commit tool window; focus_message=true opens it with the message field focused (⌘K).", obj(json!({ "focus_message": { "type": "boolean" } }), &[])),
             tool("git_push_dialog", Risk::Read, "Show the Push dialog (the commits that would be pushed) for the person to confirm.", obj(json!({}), &[])),
             tool("git_rollback_dialog", Risk::Read, "Ask the person to roll back the ticked (or selected) changes of the Commit window.", obj(json!({}), &[])),
@@ -316,6 +314,7 @@ impl Module for Git {
                 Ok(json!({
                     "commit_window": self.commit_shown,
                     "repository": self.c.repo,
+                    "not_under_git": self.c.no_repo,
                     "branch": branch,
                     "changes": changes,
                     "message": self.c.message,
@@ -357,6 +356,7 @@ impl Module for Git {
                 return Some(self.later(host, "Update Project", ms(300_000), crate::vcs::pull));
             }
             "git_branch" => return Some(self.branch_tool(a, host)),
+            "git_init" => self.commit_init(host).map(|repo| json!({ "repository": repo })),
             "git_history" => self.history_tool(a, host),
             "git_blame" => self.blame_tool(a, host),
             "git_show" => self.show_tool(a, host),
