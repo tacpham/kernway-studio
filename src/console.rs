@@ -59,6 +59,9 @@ pub struct ConsoleBuf {
     pub record: Option<std::io::BufWriter<std::fs::File>>,
     /// Bytes written to `record` (it stops at [`RECORD_MAX`]).
     pub record_bytes: u64,
+    /// The services its lines came from (`order-service | …`: Docker
+    /// Compose, a debug session), in the order they first spoke.
+    pub services: Vec<String>,
 }
 
 /// Largest file one run's output is written to.
@@ -68,6 +71,7 @@ impl ConsoleBuf {
     pub fn clear(&mut self) {
         self.lines.clear();
         self.arrived.clear();
+        self.services.clear();
     }
 
     /// Append a line, detecting the JDWP banner and trimming to [`MAX_LINES`].
@@ -76,20 +80,29 @@ impl ConsoleBuf {
             self.jdwp_port = Some(p);
         }
         let now = crate::logfmt::now_ms();
+        let l = crate::logfmt::parse(&line);
+        if let Some(svc) = l.service
+            && !self.services.iter().any(|s| s == svc)
+        {
+            self.services.push(svc.to_string());
+        }
         if let Some(w) = self.record.as_mut() {
             use std::io::Write;
             // A line with no time of its own gets the time it came, so the
             // file read again later shows when it happened (stack frames and
             // indented lines stay as they are: they belong to the line above).
-            let l = crate::logfmt::parse(&line);
-            let stamp = if l.time.is_none() && l.epoch_ms.is_none() && matches!(l.kind, crate::logfmt::Kind::Plain | crate::logfmt::Kind::Kernway) && !line.starts_with(char::is_whitespace) && !line.is_empty() {
+            // After a service's prefix (`order-service | `), so the prefix
+            // still leads the line and the file read again keeps the service.
+            let at = if l.service.is_some() { line.find(" | ").map(|i| i + 3).unwrap_or(0) } else { 0 };
+            let (head, rest) = line.split_at(at.min(line.len()));
+            let stamp = if l.time.is_none() && l.epoch_ms.is_none() && matches!(l.kind, crate::logfmt::Kind::Plain | crate::logfmt::Kind::Kernway) && !rest.starts_with(char::is_whitespace) && !rest.is_empty() {
                 format!("{} ", crate::logfmt::fmt_local(now, true))
             } else {
                 String::new()
             };
             let n = (stamp.len() + line.len()) as u64 + 1;
             if self.record_bytes + n <= RECORD_MAX {
-                let _ = writeln!(w, "{stamp}{line}");
+                let _ = writeln!(w, "{head}{stamp}{rest}");
             } else if self.record_bytes <= RECORD_MAX {
                 let _ = writeln!(w, "[kernway] the rest of this run's output is not written: the file reached {} MB", RECORD_MAX >> 20);
             }

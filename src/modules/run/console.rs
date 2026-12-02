@@ -23,7 +23,7 @@ pub(super) enum TimeSource {
 /// Cache of the console's filtered rows (absolute line numbers).
 #[derive(Default)]
 pub(super) struct View {
-    key: (String, Option<crate::logfmt::Level>),
+    key: (String, Option<crate::logfmt::Level>, Option<String>),
     raw: bool,
     scanned: u64,
     rows: Vec<u64>,
@@ -50,10 +50,10 @@ impl Run {
         let pal = palette();
         let row_h = ui.text_style_height(&egui::TextStyle::Monospace) + 2.0;
         let first_abs = buf.total - buf.lines.len() as u64;
-        let filtering = !self.raw || self.min_level.is_some() || !self.filter.is_empty();
+        let filtering = !self.raw || self.min_level.is_some() || !self.filter.is_empty() || self.service.is_some();
         if filtering {
             let v = &mut self.view;
-            let key = (self.filter.to_lowercase(), self.min_level);
+            let key = (self.filter.to_lowercase(), self.min_level, self.service.clone());
             if v.key != key || v.raw != self.raw || v.scanned < first_abs || v.scanned > buf.total {
                 *v = View { key, raw: self.raw, scanned: first_abs, ..Default::default() };
             }
@@ -84,7 +84,8 @@ impl Run {
                 };
                 let level_ok = v.key.1.is_none_or(|min| level.is_some_and(|lv| lv >= min));
                 let blank = !v.raw && l.kind == Kind::Plain && l.message.trim().is_empty();
-                if level_ok && !blank && (v.key.0.is_empty() || clean.to_lowercase().contains(&v.key.0)) {
+                let service_ok = v.key.2.as_deref().is_none_or(|want| l.service == Some(want));
+                if level_ok && service_ok && !blank && (v.key.0.is_empty() || clean.to_lowercase().contains(&v.key.0)) {
                     // Consecutive frames of the same framework fold into one row ("+N spring").
                     let family = if l.kind == (Kind::Frame { app: false }) { Some(logfmt::frame_family(l.message).unwrap_or("framework")) } else { None };
                     if family.is_some() && family == v.in_framework && !v.raw {

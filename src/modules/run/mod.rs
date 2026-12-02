@@ -76,6 +76,13 @@ pub struct Run {
     menu: Option<egui::Pos2>,
     /// The window shows kernway's own log instead of the task's output.
     kernlog: bool,
+    /// Only this service's lines (`order-service | …`), in either view.
+    service: Option<String>,
+    /// The run file being written belongs to something still running (a
+    /// task, debug sessions): what starts meanwhile joins it — one file for
+    /// a session, all its services in it. Looked at every second.
+    live: bool,
+    live_checked: Option<std::time::Instant>,
     log: kernlog::Tail,
     waits: HashMap<u64, Wait>,
     next_token: u64,
@@ -97,12 +104,20 @@ impl Default for Run {
             filter_open: false,
             filter_focus: false,
             kernlog: false,
+            service: None,
+            live: false,
+            live_checked: None,
             log: Default::default(),
             menu: None,
             waits: HashMap::new(),
             next_token: 0,
         }
     }
+}
+
+/// Is a debug session running (the debug module's service)?
+fn debug_active(host: &mut dyn Host) -> bool {
+    host.call("debug.active", json!({})).ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
 fn stream_of(s: &str) -> Stream {
@@ -130,7 +145,11 @@ impl Run {
         let cwd = host.project_root().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| ".".into());
         let ctx = host.ctx().clone();
         let run = TaskRun { from: self.total(), finished: self.finished };
-        runs::begin(&self.buf, host.project_root().as_deref(), runs::TASK);
+        // A debug session still running: the task joins its file.
+        if !(self.live && runs::recording(&self.buf) && debug_active(host)) {
+            runs::begin(&self.buf, host.project_root().as_deref(), runs::TASK);
+        }
+        self.live = true;
         let t = crate::console::spawn(cmd, &cwd, self.buf.clone(), Arc::new(move || ctx.request_repaint())).map_err(|e| e.to_string())?;
         self.task = Some(t);
         self.buf.lock().unwrap().jdwp_port = None;
@@ -142,7 +161,6 @@ impl Run {
         let Some(mut t) = self.task.take() else { return false };
         crate::console::kill_tree(&mut t.child);
         self.push(Stream::Info, "[task] stopped");
-        runs::end(&self.buf);
         // It ended too (without an exit code): whoever waits for it gets an answer.
         self.finished += 1;
         self.last_exit = Some((t.command.clone(), None, self.finished));
@@ -241,6 +259,28 @@ impl Run {
                 if ui.selectable_label(self.min_level == lvl, label).clicked() {
                     self.min_level = lvl;
                 }
+            }
+            // The services in what is shown (Docker Compose, debug sessions):
+            // one of them only, or all — live and in a run's file alike.
+            let services = if self.kernlog { self.log.buf.lock().unwrap().services.clone() } else { self.buf.lock().unwrap().services.clone() };
+            if self.service.as_ref().is_some_and(|s| !services.contains(s)) {
+                self.service = None;
+            }
+            if !services.is_empty() {
+                ui.separator();
+                let text = self.service.clone().unwrap_or_else(|| "All services".into());
+                let r = dropdown(ui, "Service", &text, self.service.is_none(), 180.0).on_hover_text("Show the lines of one service only (the filter still searches them)");
+                egui::Popup::menu(&r).show(|ui| {
+                    if dropdown_row(ui, "All services", self.service.is_none()).clicked() {
+                        self.service = None;
+                    }
+                    ui.separator();
+                    for svc in &services {
+                        if dropdown_row(ui, svc, self.service.as_ref() == Some(svc)).clicked() {
+                            self.service = Some(svc.clone());
+                        }
+                    }
+                });
             }
             if let Some(t) = self.task.as_ref().filter(|_| !self.kernlog) {
                 ui.add_space(8.0);
@@ -343,17 +383,32 @@ impl Run {
     }
 
     /// A line for the console from another module or the core (`run.log`):
-    /// a debug session starting begins a new run file, and program output
-    /// with no file being written (no task) begins one.
+    /// a debug session starting joins the file of what still runs, or
+    /// begins one; program output with no file being written begins one.
     fn take_line(&mut self, stream: Stream, text: &str, host: &mut dyn Host) {
-        if self.task.is_none() {
-            if text.starts_with("[debug] starting ") {
+        if text.starts_with("[debug] starting ") {
+            if !(self.live && runs::recording(&self.buf)) {
                 runs::begin(&self.buf, host.project_root().as_deref(), runs::DEBUG);
-            } else if stream != Stream::Info && !runs::recording(&self.buf) {
-                runs::begin(&self.buf, host.project_root().as_deref(), runs::OUTPUT);
             }
+            self.live = true;
+        } else if stream != Stream::Info && !runs::recording(&self.buf) {
+            runs::begin(&self.buf, host.project_root().as_deref(), runs::OUTPUT);
+            self.live = false;
         }
         self.push(stream, text);
+    }
+
+    /// The session's file ends once nothing of it runs any more (no task,
+    /// no debug session), looked at every second.
+    fn end_session_when_idle(&mut self, host: &mut dyn Host) {
+        if !self.live || self.live_checked.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+            return;
+        }
+        self.live_checked = Some(std::time::Instant::now());
+        if self.task.is_none() && !debug_active(host) {
+            runs::end(&self.buf);
+            self.live = false;
+        }
     }
 
     /// Run Task…: a command (presets), from the project's folder.
@@ -580,8 +635,9 @@ impl Module for Run {
         self.dialog(ctx, host);
     }
 
-    fn poll(&mut self, _host: &mut dyn Host) {
+    fn poll(&mut self, host: &mut dyn Host) {
         runs::flush(&self.buf);
+        self.end_session_when_idle(host);
         if self.kernlog {
             self.log.follow(false);
         }
@@ -590,7 +646,6 @@ impl Module for Run {
         {
             let cmd = t.command.clone();
             self.push(Stream::Info, format!("[task] exited: {st}"));
-            runs::end(&self.buf);
             self.finished += 1;
             self.last_exit = Some((cmd, st.code(), self.finished));
             self.task = None;

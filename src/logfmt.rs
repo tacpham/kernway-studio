@@ -359,7 +359,12 @@ pub fn parse(raw: &str) -> Line<'_> {
         && !svc.is_empty()
         && svc.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
     {
-        let name = svc.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('-');
+        // A replica's number (`order-service-1`, `shop_web_1`) is not part of
+        // the name; other digits are (`worker2`, a debug session's name).
+        let name = match svc.trim_end_matches(|c: char| c.is_ascii_digit()) {
+            n if n.len() < svc.len() && (n.ends_with('-') || n.ends_with('_')) => &n[..n.len() - 1],
+            _ => svc,
+        };
         l.service = Some(if name.is_empty() { svc } else { name });
         rest = rest.get(bar + 3..).unwrap_or("");
     }
@@ -705,6 +710,8 @@ mod tests {
         assert_eq!(frame_family("at org.apache.catalina.core.StandardWrapperValve.invoke(X.java:1)"), Some("tomcat"));
         assert_eq!(frame_family("at com.acme.shop.Foo.bar(Foo.java:1)"), None);
         assert_eq!(parse("gateway-1  |").service, Some("gateway"));
+        assert_eq!(parse("worker2 | started").service, Some("worker2"), "digits of the name stay");
+        assert_eq!(parse("shop_web_1 | x").service, Some("shop_web"));
         assert_eq!(parse("[task] exited: exit status: 0").kind, Kind::Kernway);
         let k = parse("kafka-1  | [2026-11-26 01:02:03,456] WARN something odd (org.apache.kafka)");
         assert_eq!((k.service, k.level), (Some("kafka"), Some(Level::Warn)));

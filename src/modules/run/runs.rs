@@ -216,11 +216,17 @@ mod tests {
         buf.lock().unwrap().push(crate::console::Stream::Out, "BUILD SUCCESS".into());
         buf.lock().unwrap().push(crate::console::Stream::Out, "2026-12-03T05:00:01.000Z  INFO 1 --- [main] c.a.Shop : Started".into());
         buf.lock().unwrap().push(crate::console::Stream::Err, "\tat com.acme.Shop.main(Shop.java:9)".into());
+        buf.lock().unwrap().push(crate::console::Stream::Out, "order-service | started".into());
+        assert_eq!(buf.lock().unwrap().services, ["order-service"], "the services it saw");
         end(&buf);
         let text = std::fs::read_to_string(&p).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         // Lines without a time get the time they came; the others stay as they are.
-        assert_eq!(lines.len(), 4, "{text}");
+        assert_eq!(lines.len(), 5, "{text}");
+        // A service's line: the time after its prefix, so the file keeps the service.
+        assert!(lines[4].starts_with("order-service | 2026-") || lines[4].starts_with("order-service | 20"), "{text}");
+        let svc = crate::logfmt::parse(lines[4]);
+        assert_eq!((svc.service, svc.epoch_ms.is_some()), (Some("order-service"), true), "{text}");
         assert!(lines[0].ends_with(" $ mvn test") && lines[1].ends_with(" BUILD SUCCESS"), "{text}");
         assert!(crate::logfmt::parse(lines[1]).epoch_ms.is_some(), "a time the console reads: {text}");
         assert_eq!(lines[2], "2026-12-03T05:00:01.000Z  INFO 1 --- [main] c.a.Shop : Started");

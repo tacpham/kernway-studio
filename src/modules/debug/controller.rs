@@ -916,15 +916,10 @@ impl Debugger {
             let stops = self.stops;
             self.swap_parked(i);
             let name = self.session_name.clone();
-            let mut sub = self.poll_one();
+            let sub = self.poll_one();
             let ended = self.handle.is_none();
             self.swap_parked(i);
             let paused_now = self.stops > stops;
-            for e in &mut sub {
-                if let Event::Output { text, .. } = e {
-                    *text = format!("[{name}] {text}");
-                }
-            }
             if ended {
                 self.parked.remove(i);
             } else {
@@ -1088,8 +1083,33 @@ impl Debugger {
                 }
             }
         }
+        // Each line of a session's output says which session (service) it
+        // came from, as Docker Compose writes it ("order-service | …"): the
+        // Run window shows a service column, filters by service, and the run's
+        // file keeps it — several services debugged at once stay apart.
+        let svc = service_tag(&self.session_name);
+        for e in &mut ev {
+            if let Event::Output { text, .. } = e {
+                *text = text.split_inclusive('\n').map(|l| format!("{svc} | {l}")).collect();
+            }
+        }
         ev
     }
+}
+
+/// A session's name as a service tag of the console (`Shop (Spring Boot)` →
+/// `Shop-Spring-Boot`): letters, digits, `-`, `_` and `.` only.
+fn service_tag(name: &str) -> String {
+    let mut t = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || "_.".contains(c) {
+            t.push(c);
+        } else if !t.ends_with('-') {
+            t.push('-');
+        }
+    }
+    let t = t.trim_matches('-');
+    if t.is_empty() { "debug".into() } else { t.chars().take(40).collect() }
 }
 
 /// IntelliJ-style frame label: (`method:line, Class`, `package`).
@@ -1282,6 +1302,17 @@ pub fn save_kernway(workspace: &Path, configs: &[DebugConfig]) -> std::io::Resul
 
 #[cfg(test)]
 mod tests {
+
+    /// Purpose: a debug session's name becomes a service tag the console
+    /// reads. Input: names with spaces and signs. Expected: clean tags.
+    #[test]
+    fn a_session_name_is_a_service_tag() {
+        assert_eq!(service_tag("Shop (Spring Boot)"), "Shop-Spring-Boot");
+        assert_eq!(service_tag("worker2"), "worker2");
+        assert_eq!(service_tag("  "), "debug");
+        assert_eq!(crate::logfmt::parse(&format!("{} | started", service_tag("Order API"))).service, Some("Order-API"));
+    }
+
     use super::*;
     #[test]
     fn frame_labels() {
