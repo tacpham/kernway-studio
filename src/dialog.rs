@@ -99,6 +99,33 @@ pub fn show(
     size: Size,
     buttons: &[(&str, Role)],
     enabled: &[bool],
+    footer_left: impl FnMut(&mut Ui),
+    body: impl FnMut(&mut Ui),
+) -> Outcome {
+    // The UI log: the dialog appearing (not shown the frame before), and how it ended.
+    let seen = egui::Id::unique(("uilog-dialog", id));
+    let now = ctx.cumulative_pass_nr();
+    if ctx.data(|d| d.get_temp::<u64>(seen)).is_none_or(|p| now > p + 1) {
+        crate::uilog::event("dialog", &format!("open \"{title}\""));
+    }
+    ctx.data_mut(|d| d.insert_temp(seen, now));
+    let out = show_dialog(ctx, id, title, size, buttons, enabled, footer_left, body);
+    match out {
+        Outcome::Clicked(i) => crate::uilog::action("dialog", &format!("\"{title}\" ▸ {}", buttons.get(i).map(|b| b.0).unwrap_or("?"))),
+        Outcome::Closed => crate::uilog::action("dialog", &format!("\"{title}\" closed (Esc / close button)")),
+        Outcome::None => {}
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_dialog(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    size: Size,
+    buttons: &[(&str, Role)],
+    enabled: &[bool],
     mut footer_left: impl FnMut(&mut Ui),
     mut body: impl FnMut(&mut Ui),
 ) -> Outcome {
@@ -233,6 +260,8 @@ pub fn show(
         if out == Outcome::None && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             out = Outcome::Closed;
         }
+        // The clicks in this dialog's own OS window (the main window logs its own).
+        crate::uilog::clicks(ui.ctx(), title);
         out
     })
 }

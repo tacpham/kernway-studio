@@ -351,7 +351,8 @@ impl Module for Run {
     fn commands(&self) -> Vec<Command> {
         vec![
             Command::new("run_task_dialog", json!({}), "Run Task…").icon(Icon::Run).menu(Menu::Run),
-            Command::new("run_stop", json!({}), "Stop Task").icon(Icon::Stop).menu(Menu::Run),
+            // Greyed with nothing running (it used to do nothing, silently).
+            Command::new("run_stop", json!({}), "Stop Task").icon(Icon::Stop).menu(Menu::Run).enabled(self.task.is_some()),
         ]
     }
 

@@ -791,10 +791,12 @@ impl App {
                 self.quick.prompt = Some(scratch::AfterScratch::Stay);
             }
             ui.separator();
-            if ui.button(format!("Save  {}", key("S", false))).clicked() {
+            // Save / Save As save the open file: greyed out with none open.
+            let has_file = self.tabs.get(self.active).is_some();
+            if ui.add_enabled(has_file, egui::Button::new(format!("Save  {}", key("S", false)))).clicked() {
                 self.save(false);
             }
-            if ui.button(format!("Save As…  {}", key("S", true))).clicked() {
+            if ui.add_enabled(has_file, egui::Button::new(format!("Save As…  {}", key("S", true)))).clicked() {
                 self.save(true);
             }
             ui.separator();
@@ -828,16 +830,16 @@ impl App {
         });
         // Edit ▸ Find and Navigate, as in IntelliJ (search_keys.rs).
         let mut pick: Option<Nav> = None;
-        // Find Next / Previous step through the open file: greyed out with
-        // none open. (Find / Replace then search the project: find_open.)
+        // All of Edit works with no file open: Find / Replace search the
+        // whole project (find_open), Find Next / Previous step through its
+        // results (find_files_step). `file_open` is for Code / Refactor below.
         let file_open = self.tabs.get(self.active).is_some();
         chrome::submenu_row(ui, chrome::Lead::Text, "Edit", |ui| {
             for n in [Nav::Find, Nav::Replace, Nav::FindNext, Nav::FindPrevious, Nav::FindInFiles, Nav::ReplaceInFiles] {
                 if n == Nav::FindInFiles {
                     ui.separator();
                 }
-                let in_file = matches!(n, Nav::FindNext | Nav::FindPrevious);
-                if ui.add_enabled(file_open || !in_file, egui::Button::new(n.tip())).clicked() {
+                if ui.button(n.tip()).clicked() {
                     pick = Some(n);
                     ui.close();
                 }
@@ -847,7 +849,11 @@ impl App {
         let mut refactor: Option<Refactor> = None;
         let mut code: Option<u8> = None;
         let mut edit: Option<editor::EditAct> = None;
+        // Code / Refactor work on the open file: greyed out with none open
+        // (they used to look clickable and do nothing). Module items keep
+        // their own state.
         chrome::submenu_row(ui, chrome::Lead::Text, "Code", |ui| {
+            ui.add_enabled_ui(file_open, |ui| {
             for r in [Refactor::Generate, Refactor::Override, Refactor::Implement] {
                 if ui.button(r.tip()).clicked() {
                     refactor = Some(r);
@@ -884,9 +890,11 @@ impl App {
                     ui.close();
                 }
             }
+            });
             self.menu_bar_module_items(ui, crate::module::Menu::Code);
         });
         chrome::submenu_row(ui, chrome::Lead::Text, "Refactor", |ui| {
+            ui.add_enabled_ui(file_open, |ui| {
             for r in [Refactor::This, Refactor::Rename, Refactor::ChangeSignature, Refactor::ExtractVariable, Refactor::ExtractConstant, Refactor::ExtractField, Refactor::ExtractParameter, Refactor::ExtractMethod, Refactor::Inline] {
                 if matches!(r, Refactor::Rename | Refactor::ExtractVariable | Refactor::Inline) {
                     ui.separator();
@@ -896,6 +904,7 @@ impl App {
                     ui.close();
                 }
             }
+            });
         });
         if let Some(r) = refactor {
             self.refactor_do(r);
@@ -914,7 +923,9 @@ impl App {
                 if n == Nav::RecentFiles {
                     ui.separator();
                 }
-                if ui.button(n.tip()).clicked() {
+                // The open file's structure / lines: nothing to show without one.
+                let in_file = matches!(n, Nav::FileStructure | Nav::Line);
+                if ui.add_enabled(file_open || !in_file, egui::Button::new(n.tip())).clicked() {
                     pick = Some(n);
                     ui.close();
                 }
@@ -1833,6 +1844,7 @@ impl eframe::App for App {
     /// minimized) but a thread asked for a repaint — so a hidden window keeps
     /// answering agents and following its debug sessions without repainting.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::uilog::frame_begin();
         self.modules_poll();
         // Switched to another application: save (IntelliJ "Save files when switching to a different application").
         let focused = ctx.input(|i| i.viewport().focused);
@@ -2069,6 +2081,10 @@ impl eframe::App for App {
             self.insight_widget(ui, editor_rect, &problems);
         });
         self.windows_over(&ctx);
+        // The main window's clicks of this frame, then the frame's end (the
+        // UI log's stall watchdog measures from `logic`).
+        crate::uilog::clicks(&ctx, "main");
+        crate::uilog::frame_end();
     }
 
     fn on_exit(&mut self) {

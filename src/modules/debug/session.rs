@@ -93,7 +93,9 @@ impl Debug {
             Act::Pause => self.dbg.state == DbgState::Running,
             Act::Stop => self.dbg.is_active(),
             Act::RunToCursor => paused && in_file,
-            Act::ToggleBreakpoint | Act::EditBreakpoint => in_file,
+            Act::ToggleBreakpoint => in_file,
+            // No file open: it shows the breakpoints list (debug_do).
+            Act::EditBreakpoint => true,
         }
     }
 
@@ -120,7 +122,12 @@ impl Debug {
             }
             // IntelliJ: on a breakpoint, its properties; elsewhere, the list of all.
             Act::EditBreakpoint => {
-                let (Some(p), Some(l)) = (super::current_file(host), line) else { return };
+                // No file open: the breakpoints list (it used to do nothing).
+                let (Some(p), Some(l)) = (super::current_file(host), line) else {
+                    host.show_tool_window(super::ID);
+                    self.show_bp_list = true;
+                    return;
+                };
                 if self.dbg.breakpoint_at(&p, l).is_some() {
                     let at = host.ctx().input(|i| i.pointer.hover_pos()).unwrap_or(egui::pos2(240.0, 160.0));
                     if let Some(t) = host.active_tab() {
@@ -163,8 +170,11 @@ impl Debug {
             Act::Resume | Act::StepOver | Act::StepInto | Act::StepOut => paused,
             Act::Pause => self.dbg.state == DbgState::Running,
             Act::Stop => self.dbg.is_active(),
-            Act::RunToCursor => paused,
-            Act::ToggleBreakpoint | Act::EditBreakpoint => true,
+            Act::RunToCursor => paused && self.file_open,
+            // Toggling needs a line of an open file; the breakpoints list
+            // (Edit / View Breakpoints) does not.
+            Act::ToggleBreakpoint => self.file_open,
+            Act::EditBreakpoint => true,
         }
     }
 

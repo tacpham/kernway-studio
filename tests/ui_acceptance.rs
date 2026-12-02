@@ -3398,12 +3398,14 @@ fn file_structure_and_breadcrumbs() {
     ui.key(egui::Key::Escape);
 }
 
-/// Purpose: with only a project open (no file), Find / Replace are not dead
-/// clicks: there is no file to search, so they search the project (Find /
-/// Replace in Files); Find Next / Previous, which step through a file, are
-/// greyed out. Input: a project, no file open: Edit menu, Find…, then Ctrl+F;
-/// then a file open. Expected: Next / Previous disabled, Find… opens Find in
-/// Files, so does Ctrl+F; with a file open all four are enabled.
+/// Purpose: with only a project open (no file), search works on the whole
+/// project — no Find item is greyed out: Find… / Ctrl+F open Find in Files;
+/// Find Next / Previous ask what to find before anything was searched, then
+/// step through the project's results, opening each file at its line.
+/// Input: a project (a.txt and b.txt contain "world"), no file open: Edit
+/// menu, Find…, Ctrl+F, Find Next twice (⌘G), Find Previous. Expected: all
+/// four enabled; Find… and Ctrl+F show Find in Files; after a search, Next
+/// opens a.txt then b.txt, Previous goes back to a.txt.
 #[test]
 fn with_no_file_open_find_searches_the_project() {
     use egui_kittest::kittest::NodeT as _;
@@ -3411,7 +3413,8 @@ fn with_no_file_open_find_searches_the_project() {
     let mut ui = Ui::start("edit-menu");
     let dir = ui.home.join("proj");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
+    std::fs::write(dir.join("a.txt"), "hello\nworld\n").unwrap();
+    std::fs::write(dir.join("b.txt"), "the world\n").unwrap();
     ui.harness.state_mut().open_folder_for_test(dir.clone());
     ui.frames(3);
     let disabled = |ui: &Ui, part: &str| ui.harness.query_all_by_label_contains(part).next().unwrap_or_else(|| panic!("no …{part}…")).accesskit_node().is_disabled();
@@ -3421,10 +3424,7 @@ fn with_no_file_open_find_searches_the_project() {
         ui.frames(4);
     };
     open_edit(&mut ui);
-    for part in ["Find Next Occurrence", "Find Previous Occurrence"] {
-        assert!(disabled(&ui, part), "{part} with no file open");
-    }
-    for part in ["Find…", "Replace…", "Find in Files"] {
+    for part in ["Find…", "Replace…", "Find Next Occurrence", "Find Previous Occurrence", "Find in Files"] {
         assert!(!disabled(&ui, part), "{part} with no file open");
     }
     ui.click_part("Find…");
@@ -3434,17 +3434,110 @@ fn with_no_file_open_find_searches_the_project() {
     ui.key(egui::Key::Escape);
     ui.frames(4);
     assert!(!ui.has("Open in Editor"), "Esc closed it");
+    // Find Next before any search: asks what to find, in the project.
+    open_edit(&mut ui);
+    ui.click_part("Find Next Occurrence");
+    ui.frames(4);
+    assert!(ui.has("Open in Editor"), "Find Next with nothing searched opens Find in Files");
+    ui.key(egui::Key::Escape);
+    ui.frames(4);
     ui.harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
     ui.frames(4);
     assert!(ui.has("Open in Editor"), "Ctrl+F with no file searches the project");
+    ui.type_text("world");
+    ui.wait("results", |a| { let (busy, r) = a.find_files_results_for_test(); !busy && r.len() == 2 });
     ui.key(egui::Key::Escape);
     ui.frames(4);
+    assert_eq!(ui.harness.state().active_file_for_test(), None, "Esc opened nothing");
+    // Find Next / Previous step through the project's results.
+    let name = |ui: &Ui| ui.harness.state().active_file_for_test().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let next = |ui: &mut Ui| {
+        ui.harness.state_mut().close_all_tabs_for_test();
+        ui.frames(2);
+        open_edit(ui);
+        ui.click_part("Find Next Occurrence");
+        ui.frames(4);
+    };
+    next(&mut ui);
+    let first = name(&ui).expect("Find Next opened a result");
+    next(&mut ui);
+    let second = name(&ui).expect("Find Next opened the next result");
+    assert_ne!(first, second, "Next moved on");
+    ui.harness.state_mut().close_all_tabs_for_test();
+    ui.frames(2);
+    open_edit(&mut ui);
+    ui.click_part("Find Previous Occurrence");
+    ui.frames(4);
+    assert_eq!(name(&ui).as_deref(), Some(first.as_str()), "Previous went back");
     ui.harness.state_mut().open_file_for_test(&dir.join("a.txt"));
     ui.frames(3);
     open_edit(&mut ui);
     for part in ["Find…", "Replace…", "Find Next Occurrence", "Find Previous Occurrence"] {
         assert!(!disabled(&ui, part), "{part} with a file open");
     }
+}
+
+/// Purpose: with only a project open — no file, nothing running, no compose
+/// file — no menu item is a dead click: what needs a file, a running task or
+/// a compose file is greyed out (they all looked clickable and did nothing).
+/// Input: a project with one text file, none open; each menu opened; then
+/// the file opened. Expected: Code, Refactor, File Structure, Go to Line,
+/// Toggle Line Breakpoint, Stop Task, Compose Up disabled; Search
+/// Everywhere, Run Task… enabled; with the file open, Code / Refactor /
+/// Go to Line / Toggle Line Breakpoint enabled.
+#[test]
+fn with_only_a_project_open_no_menu_item_is_a_dead_click() {
+    use egui_kittest::kittest::NodeT as _;
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("empty-menus");
+    let dir = ui.home.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), "hello\nworld\n").unwrap();
+    std::fs::write(dir.join("b.txt"), "the world\n").unwrap();
+    ui.harness.state_mut().open_folder_for_test(dir.clone());
+    ui.frames(3);
+    let disabled = |ui: &Ui, part: &str| ui.harness.query_all_by_label_contains(part).next().unwrap_or_else(|| panic!("no …{part}…")).accesskit_node().is_disabled();
+    let menu = |ui: &mut Ui, name: &str| {
+        ui.key(egui::Key::Escape);
+        ui.frames(2);
+        ui.click("Main Menu");
+        ui.harness.get_by_label(name).hover();
+        ui.frames(4);
+    };
+    let check = |ui: &mut Ui, file_open: bool| {
+        menu(ui, "File");
+        for part in ["Save  ", "Save As…"] {
+            assert_eq!(disabled(ui, part), !file_open, "File ▸ {part} (file open: {file_open})");
+        }
+        menu(ui, "View");
+        // Only for a Markdown file: a.txt never enables it.
+        assert!(disabled(ui, "Markdown: Preview Only"), "Markdown view with no Markdown file (file open: {file_open})");
+        menu(ui, "Code");
+        for part in ["Generate…", "Reformat Code", "Surround With…", "Duplicate Line"] {
+            assert_eq!(disabled(ui, part), !file_open, "Code ▸ {part} (file open: {file_open})");
+        }
+        menu(ui, "Refactor");
+        for part in ["Rename…", "Extract Variable", "Inline"] {
+            assert_eq!(disabled(ui, part), !file_open, "Refactor ▸ {part} (file open: {file_open})");
+        }
+        menu(ui, "Navigate");
+        for part in ["File Structure", "Go to Line…"] {
+            assert_eq!(disabled(ui, part), !file_open, "Navigate ▸ {part} (file open: {file_open})");
+        }
+        assert!(!disabled(ui, "Search Everywhere"), "Search Everywhere needs no file");
+        menu(ui, "Run");
+        assert_eq!(disabled(ui, "Toggle Line Breakpoint"), !file_open, "Toggle Line Breakpoint (file open: {file_open})");
+        assert!(disabled(ui, "Stop Task"), "Stop Task with nothing running");
+        assert!(!disabled(ui, "Run Task…"), "Run Task… needs nothing");
+        menu(ui, "Docker");
+        assert!(disabled(ui, "Compose Up"), "Compose Up with no compose file");
+        ui.key(egui::Key::Escape);
+        ui.frames(2);
+    };
+    check(&mut ui, false);
+    ui.harness.state_mut().open_file_for_test(&dir.join("a.txt"));
+    ui.frames(3);
+    check(&mut ui, true);
 }
 
 /// Purpose: a project not under Git is normal, not an error: the Commit
@@ -6197,4 +6290,367 @@ fn code_index_dialog_links_folders_and_the_status_bar_suggests_them() {
     mcp(&mut ui, "code_index_set", serde_json::json!({ "linked": ["../lib", "../shared"] })).unwrap();
     assert_eq!(ws()["index"]["also"], serde_json::json!(["../lib", "../shared"]));
     assert!(mcp(&mut ui, "code_index_set", serde_json::json!({ "linked": ["src"] })).unwrap_err().contains("Inside the project"));
+}
+
+// ---- The Main Menu, item by item ----
+//
+// One case per menu item and starting state: what a person sees when they
+// click it. Each case runs in a fresh app on a small project that is not
+// under Git and has no compose file or run configuration. A dead click — an
+// item that looks clickable and does nothing — fails its case. A menu item
+// with no case fails the suite (add the case with the item).
+
+/// The state a case starts from.
+#[derive(Clone, Copy, Debug)]
+enum Given {
+    /// Only the project is open: no file, nothing searched, nothing running.
+    Project,
+    /// `a.txt` ("hello\nworld\n") is open, caret at its start.
+    File,
+    /// `README.md` is open.
+    Markdown,
+    /// No file open; Find in Files searched the project for "world" (1 hit in a.txt).
+    Searched,
+}
+
+/// What the click must do.
+#[derive(Clone, Copy, Debug)]
+enum Expect {
+    /// Greyed out: it cannot work in this state.
+    Disabled,
+    /// Enabled (its effect is checked by its own test elsewhere).
+    Enabled,
+    /// A widget whose label contains this appears.
+    Shows(&'static str),
+    /// The open file's text becomes this.
+    Text(&'static str),
+    /// The editor font size becomes the default plus this.
+    Font(f32),
+    /// This file is opened (its name).
+    Opens(&'static str),
+    /// The module's tool window with this id is shown.
+    Window(&'static str),
+    /// The Search Everywhere / Recent Files popup is up.
+    Popup,
+    /// The app's state passes this check after the click (named: says what it checks).
+    State(fn(&App) -> bool),
+    /// Not clicked here, for this reason (covered elsewhere).
+    Skip(&'static str),
+}
+
+struct MenuCase {
+    menu: &'static str,
+    /// The start of the item's label (shortcuts differ per OS).
+    item: &'static str,
+    given: Given,
+    expect: Expect,
+    why: &'static str,
+}
+
+const fn case(menu: &'static str, item: &'static str, given: Given, expect: Expect, why: &'static str) -> MenuCase {
+    MenuCase { menu, item, given, expect, why }
+}
+
+use Expect::*;
+use Given::*;
+
+const MENU_CASES: &[MenuCase] = &[
+    // File
+    case("File", "Open File…", Project, Skip("OS file picker (a person answers it): Ultimate flow"), "open a file from disk"),
+    case("File", "Open Folder…", Project, Skip("OS folder picker: Ultimate flow"), "open another project"),
+    case("File", "Open Recent", Project, Shows("Clear Recently Opened"), "the recent projects submenu"),
+    case("File", "Set master password…", Project, Skip("person-only dialog: vault tests"), "protect the project's secrets"),
+    case("File", "Save", Project, Disabled, "nothing to save without an open file"),
+    case("File", "Save", File, Enabled, "saves the open file"),
+    case("File", "Save As…", Project, Disabled, "nothing to save without an open file"),
+    case("File", "Exit", Project, Skip("quits the app: quit tests"), "leave kernway"),
+    // View
+    case("View", "Zoom In", Project, Font(1.0), "bigger editor text, even with no file open"),
+    case("View", "Zoom Out", Project, Font(-1.0), "smaller editor text"),
+    case("View", "Reset Font Size", Project, Font(0.0), "back to the default size"),
+    case("View", "Markdown: Editor Only", Project, Disabled, "only for a Markdown file"),
+    case("View", "Markdown: Editor and Preview", Project, Disabled, "only for a Markdown file"),
+    case("View", "Markdown: Preview Only", Project, Disabled, "only for a Markdown file"),
+    case("View", "Markdown: Preview Only", Markdown, Enabled, "a Markdown file is open"),
+    case("View", "Terminal", Project, Shows("New Terminal"), "a shell in the project"),
+    case("View", "New Terminal", Project, Window("terminal"), "a shell tab (the first one when none is open)"),
+    case("View", "Remote Hosts", Project, Shows("New Host…"), "the SSH hosts window, ready to add one"),
+    case("View", "Agent Chat", Project, Window("agent"), "the agent window"),
+    case("View", "Dracula", Project, State(dark_theme), "the dark theme"),
+    case("View", "IntelliJ Light", Project, State(light_theme), "the light theme"),
+    case("View", "Project tool window", Project, State(project_window_hidden), "unticked: the Project window goes away"),
+    case("View", "Bottom tool window", Project, State(bottom_window_toggled), "ticks the bottom tool window area"),
+    // Edit: with no file, search means the whole project
+    case("Edit", "Find…", Project, Shows("In Project"), "no file open: Find searches every file of the project"),
+    case("Edit", "Find…", File, Shows("Next Occurrence"), "a file open: the find bar in it"),
+    case("Edit", "Replace…", Project, Shows("Replace All"), "no file open: replace in the files found"),
+    case("Edit", "Find Next Occurrence", Project, Shows("In Project"), "nothing searched yet: asks what to find, in the project"),
+    case("Edit", "Find Next Occurrence", Searched, Opens("a.txt"), "after a project search: the next result, opened at its line"),
+    case("Edit", "Find Previous Occurrence", Project, Shows("In Project"), "nothing searched yet: asks what to find"),
+    case("Edit", "Find Previous Occurrence", Searched, Opens("a.txt"), "after a project search: the previous result"),
+    case("Edit", "Find in Files…", Project, Shows("In Project"), "search the project"),
+    case("Edit", "Replace in Files…", Project, Shows("Replace All"), "replace in the project's files"),
+    // Code: edits the open file
+    case("Code", "Generate…", Project, Disabled, "needs an open file"),
+    case("Code", "Override Methods…", Project, Disabled, "needs an open file"),
+    case("Code", "Implement Methods…", Project, Disabled, "needs an open file"),
+    case("Code", "Surround With…", Project, Disabled, "needs an open file"),
+    case("Code", "Insert Live Template…", Project, Disabled, "needs an open file"),
+    case("Code", "Reformat Code", Project, Disabled, "needs an open file"),
+    case("Code", "Optimize Imports", Project, Disabled, "needs an open file"),
+    case("Code", "Complete Current Statement", Project, Disabled, "needs an open file"),
+    case("Code", "Extend Selection", Project, Disabled, "needs an open file"),
+    case("Code", "Shrink Selection", Project, Disabled, "needs an open file"),
+    case("Code", "Move Statement Up", Project, Disabled, "needs an open file"),
+    case("Code", "Move Statement Down", Project, Disabled, "needs an open file"),
+    case("Code", "Move Line Up", Project, Disabled, "needs an open file"),
+    case("Code", "Move Line Down", Project, Disabled, "needs an open file"),
+    case("Code", "Move Line Down", File, Text("world\nhello\n"), "the caret's line goes below the next"),
+    case("Code", "Duplicate Line or Selection", Project, Disabled, "needs an open file"),
+    case("Code", "Duplicate Line or Selection", File, Text("hello\nhello\nworld\n"), "the caret's line, twice"),
+    case("Code", "Delete Line", Project, Disabled, "needs an open file"),
+    case("Code", "Delete Line", File, Text("world\n"), "the caret's line removed"),
+    case("Code", "Comment with Line Comment", Project, Disabled, "needs an open file"),
+    case("Code", "Comment with Block Comment", Project, Disabled, "needs an open file"),
+    case("Code", "Start New Line Before Current", Project, Disabled, "needs an open file"),
+    case("Code", "Start New Line Before Current", File, Text("\nhello\nworld\n"), "an empty line above the caret's"),
+    case("Code", "Start New Line", Project, Disabled, "needs an open file"),
+    case("Code", "Start New Line", File, Text("hello\n\nworld\n"), "an empty line below the caret's"),
+    case("Code", "Join Lines", Project, Disabled, "needs an open file"),
+    case("Code", "Join Lines", File, Text("hello world\n"), "the next line joined to the caret's"),
+    case("Code", "Toggle Case", Project, Disabled, "needs an open file"),
+    // Refactor: needs code in an open file
+    case("Refactor", "Refactor This…", Project, Disabled, "needs an open file"),
+    case("Refactor", "Rename…", Project, Disabled, "needs an open file"),
+    case("Refactor", "Change Signature…", Project, Disabled, "needs an open file"),
+    case("Refactor", "Extract Variable", Project, Disabled, "needs an open file"),
+    case("Refactor", "Extract Constant", Project, Disabled, "needs an open file"),
+    case("Refactor", "Extract Field", Project, Disabled, "needs an open file"),
+    case("Refactor", "Extract Parameter", Project, Disabled, "needs an open file"),
+    case("Refactor", "Extract Method", Project, Disabled, "needs an open file"),
+    case("Refactor", "Inline", Project, Disabled, "needs an open file"),
+    // Navigate
+    case("Navigate", "Search Everywhere", Project, Shows("Symbols"), "search classes, files, symbols, actions"),
+    case("Navigate", "Go to Class…", Project, Shows("Classes"), "the Classes tab"),
+    case("Navigate", "Go to File…", Project, Shows("Files"), "the Files tab"),
+    case("Navigate", "Go to Symbol…", Project, Shows("Symbols"), "the Symbols tab"),
+    case("Navigate", "Find Action…", Project, Shows("Actions"), "the Actions tab"),
+    case("Navigate", "Recent Files", Project, Popup, "the recent files popup (empty: says so)"),
+    case("Navigate", "Recent Files", File, Shows("a.txt"), "lists the file just opened"),
+    case("Navigate", "File Structure", Project, Disabled, "the structure of the open file"),
+    case("Navigate", "Go to Line…", Project, Disabled, "a line of the open file"),
+    // Run
+    case("Run", "Run Task…", Project, Shows("Spring Boot"), "the Run Task form"),
+    case("Run", "Stop Task", Project, Disabled, "nothing is running"),
+    case("Run", "Debug", Project, Skip("no configuration yet: the owner decides what it offers"), "start debugging"),
+    case("Run", "Resume Program", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Pause Program", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Stop", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Step Over", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Step Into", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Step Out", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Run to Cursor", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Toggle Line Breakpoint", Project, Disabled, "a breakpoint is on a line of an open file"),
+    case("Run", "Toggle Line Breakpoint", File, Enabled, "a file is open"),
+    case("Run", "Edit Breakpoint / View Breakpoints…", Project, Window("debug"), "no file open: the breakpoints list in the Debug window"),
+    case("Run", "Edit Configurations…", Project, Shows("Add New Configuration"), "the Run/Debug Configurations dialog"),
+    case("Run", "Reload Changed Classes (HotSwap)", Project, Disabled, "nothing is being debugged"),
+    case("Run", "Breakpoints", Project, Shows("Remove All Breakpoints"), "the breakpoints submenu"),
+    case("Run", "Run Tests with Coverage", Project, Shows("Coverage"), "the Coverage window says what it needs"),
+    // Docker
+    case("Docker", "Compose Up Without Building", Project, Disabled, "no compose file"),
+    case("Docker", "Compose Up", Project, Disabled, "no compose file"),
+    case("Docker", "Compose Down", Project, Disabled, "no compose file"),
+    case("Docker", "Restart Services", Project, Disabled, "no compose file"),
+    case("Docker", "Stop Services", Project, Disabled, "no compose file"),
+    case("Docker", "Pull Images", Project, Disabled, "no compose file"),
+    case("Docker", "Show Services", Project, Window("docker"), "the Services window (it says there is no compose file)"),
+    // Git: the project is not under Git
+    case("Git", "Commit…", Project, Shows("Create Git Repository"), "not under Git: offers to create the repository"),
+    case("Git", "Push…", Project, Disabled, "no repository to push"),
+    case("Git", "Update Project", Project, Disabled, "no repository to pull"),
+    case("Git", "Commit Tool Window", Project, Shows("Create Git Repository"), "the Commit window, offering a repository"),
+];
+
+fn dark_theme(a: &App) -> bool {
+    a.view_state_for_test().0
+}
+fn light_theme(a: &App) -> bool {
+    !a.view_state_for_test().0
+}
+fn project_window_hidden(a: &App) -> bool {
+    !a.view_state_for_test().1
+}
+/// A fresh app starts with the bottom area off: the click turns it on.
+fn bottom_window_toggled(a: &App) -> bool {
+    a.view_state_for_test().2
+}
+
+/// Main Menu ▸ `menu` open; the item whose label starts with `item` (exact
+/// label first: "Compose Up" vs "Compose Up Without Building").
+fn menu_open(ui: &mut Ui, menu: &str) {
+    for _ in 0..2 {
+        ui.key(egui::Key::Escape);
+    }
+    ui.frames(2);
+    ui.click("Main Menu");
+    ui.harness.get_by_label(menu).hover();
+    ui.frames(4);
+}
+
+fn menu_item_label(ui: &Ui, item: &str) -> Option<String> {
+    use egui_kittest::kittest::NodeT as _;
+    let labels: Vec<String> = ui.harness.query_all(By::new()).filter_map(|n| n.accesskit_node().label().map(|s| s.to_string())).collect();
+    // The label itself, or the label then its shortcut (two spaces): "Stop"
+    // is not "Stop Task".
+    let is = |l: &String| l == item || l.strip_prefix(item).is_some_and(|r| r.starts_with("  "));
+    labels.iter().find(|l| is(l)).cloned()
+}
+
+fn all_labels(ui: &Ui) -> std::collections::BTreeSet<String> {
+    use egui_kittest::kittest::NodeT as _;
+    ui.harness.query_all(By::new()).filter_map(|n| n.accesskit_node().label().map(|s| s.to_string())).filter(|s| !s.is_empty()).collect()
+}
+
+/// Run one case in a fresh app; Err says what happened instead.
+fn run_menu_case(i: usize, c: &MenuCase) -> Result<(), String> {
+    use egui_kittest::kittest::NodeT as _;
+    let mut ui = Ui::start(&format!("menu-case-{i}"));
+    let dir = ui.home.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), "hello\nworld\n").unwrap();
+    std::fs::write(dir.join("README.md"), "# Title\n").unwrap();
+    // Not under Git, even inside a checkout: git stops at the scratch home.
+    // SAFETY: tests holding ENV run one at a time.
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", &ui.home) };
+    ui.harness.state_mut().open_folder_for_test(dir.clone());
+    ui.frames(3);
+    match c.given {
+        Project => {}
+        File => {
+            ui.harness.state_mut().open_file_for_test(&dir.join("a.txt"));
+            ui.frames(3);
+        }
+        Markdown => {
+            ui.harness.state_mut().open_file_for_test(&dir.join("README.md"));
+            ui.frames(3);
+        }
+        Searched => {
+            ui.harness.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F);
+            ui.frames(3);
+            ui.type_text("world");
+            // The search waits for typing to pause (real time), then runs on a worker.
+            for _ in 0..250 {
+                ui.frames(1);
+                let (busy, r) = ui.harness.state().find_files_results_for_test();
+                if !busy && !r.is_empty() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            if ui.harness.state().find_files_results_for_test().1.is_empty() {
+                return Err("setup: the project search found nothing".into());
+            }
+            ui.key(egui::Key::Escape);
+            ui.frames(3);
+        }
+    }
+    // What is on screen before the menu opens: the click's effect is what is new after.
+    let before = all_labels(&ui);
+    menu_open(&mut ui, c.menu);
+    let Some(label) = menu_item_label(&ui, c.item) else { return Err("not in the menu".into()) };
+    // The menu's row: the last node with the label (the menu is drawn above the window).
+    let row = || ui.harness.query_all(By::new().label(&label)).last();
+    let Some(node) = row() else { return Err("not in the menu".into()) };
+    let disabled = node.accesskit_node().is_disabled();
+    match c.expect {
+        Skip(_) => return Ok(()),
+        Disabled => return if disabled { Ok(()) } else { Err("clickable".into()) },
+        Enabled => return if disabled { Err("greyed out".into()) } else { Ok(()) },
+        _ if disabled => return Err("greyed out".into()),
+        _ => {}
+    }
+    let font = ui.harness.state().font_size_for_test();
+    ui.harness.query_all(By::new().label(&label)).last().unwrap().click();
+    ui.frames(10);
+    let new: Vec<String> = all_labels(&ui).difference(&before).cloned().collect();
+    match c.expect {
+        Shows(m) => {
+            if new.iter().any(|l| l.contains(m)) {
+                Ok(())
+            } else {
+                Err(format!("no new \"{m}\"; new: {:?}", new.iter().take(8).collect::<Vec<_>>()))
+            }
+        }
+        Text(t) => {
+            let got = ui.harness.state().active_text_for_test();
+            if got == t { Ok(()) } else { Err(format!("text {got:?}")) }
+        }
+        Font(d) => {
+            let want = if d == 0.0 { kernway::settings::DEFAULT_FONT_SIZE } else { font + d };
+            let got = ui.harness.state().font_size_for_test();
+            if got == want { Ok(()) } else { Err(format!("font {got}, want {want}")) }
+        }
+        Opens(name) => {
+            let got = ui.harness.state().active_file_for_test();
+            if got.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n == name) { Ok(()) } else { Err(format!("active file {got:?}")) }
+        }
+        Window(id) => {
+            if ui.harness.state().tool_window_open_for_test(id) { Ok(()) } else { Err(format!("the {id} window is not shown; new: {:?}", new.iter().take(8).collect::<Vec<_>>())) }
+        }
+        Popup => {
+            if ui.harness.state().goto_open_for_test() { Ok(()) } else { Err("no popup".into()) }
+        }
+        State(check) => {
+            if check(ui.harness.state()) { Ok(()) } else { Err(format!("state {:?}", ui.harness.state().view_state_for_test())) }
+        }
+        Disabled | Enabled | Skip(_) => Ok(()),
+    }
+}
+
+/// Purpose: every Main Menu item does what it says in each state a person
+/// can be in — only a project open (no file, no Git, no compose file, no
+/// configuration), a file open, a project search done — and none is a dead
+/// click; and every item has a case. Input: MENU_CASES, one fresh app each.
+/// Expected: each case passes; a failing one is listed with what happened.
+#[test]
+fn every_main_menu_item_does_what_it_says() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut failed = vec![];
+    for (i, c) in MENU_CASES.iter().enumerate() {
+        let r = run_menu_case(i, c);
+        let tag = match (&r, c.expect) {
+            (_, Skip(why)) => format!("SKIP  ({why})"),
+            (Ok(()), _) => "ok".to_string(),
+            (Err(e), _) => format!("FAIL  {e}"),
+        };
+        println!("{:<9} {:<38} {:<9} {:<52} {tag}", c.menu, c.item, format!("{:?}", c.given), c.why);
+        if let Err(e) = r {
+            failed.push(format!("{} ▸ {} ({:?}): {e} — {}", c.menu, c.item, c.given, c.why));
+        }
+    }
+    // Every item of these menus has a case: a new item comes with its own.
+    let mut ui = Ui::start("menu-cases-coverage");
+    let dir = ui.home.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    ui.harness.state_mut().open_folder_for_test(dir);
+    ui.frames(3);
+    let menus: std::collections::BTreeSet<&str> = MENU_CASES.iter().map(|c| c.menu).collect();
+    for m in menus {
+        // The menu's own rows: what appears when it is hovered, not the window around it.
+        for _ in 0..2 {
+            ui.key(egui::Key::Escape);
+        }
+        ui.frames(2);
+        ui.click("Main Menu");
+        let with_main = all_labels(&ui);
+        ui.harness.get_by_label(m).hover();
+        ui.frames(4);
+        for l in all_labels(&ui).difference(&with_main) {
+            if !MENU_CASES.iter().any(|c| c.menu == m && l.starts_with(c.item)) {
+                failed.push(format!("{m} ▸ {l}: no case"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{} menu case(s) failed:\n{}", failed.len(), failed.join("\n"));
 }

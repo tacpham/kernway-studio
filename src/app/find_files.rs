@@ -164,6 +164,19 @@ impl App {
         self.project.as_ref().and_then(|pr| p.strip_prefix(&pr.root).ok()).unwrap_or(p).display().to_string()
     }
 
+    /// Find Next / Previous with no file open: the next / previous result of
+    /// the project search, opened at its match. No results yet: Find in Files.
+    pub(super) fn find_files_step(&mut self, forward: bool) {
+        let n = self.find_files.hits.len();
+        if n == 0 {
+            self.find_files_open(false, None);
+            return;
+        }
+        let s = self.find_files.sel;
+        self.find_files.sel = if forward { (s + 1) % n } else { (s + n - 1) % n };
+        self.find_files_go();
+    }
+
     /// Open the selected result at its match.
     fn find_files_go(&mut self) {
         let Some(h) = self.find_files.hits.get(self.find_files.sel).cloned() else { return };

@@ -46,6 +46,8 @@ pub struct Git {
     /// An agent's Git action waits for its outcome.
     waiting: Option<u64>,
     next: u64,
+    /// The open project's folder: Push / Update Project need it under Git.
+    project: Option<PathBuf>,
 }
 
 fn obj(props: J, required: &[&str]) -> J {
@@ -195,7 +197,8 @@ impl Module for Git {
     /// Another project: nothing of the one left (its repository, its changes,
     /// its history) stays in the Commit and Git windows.
     fn on_event(&mut self, event: &crate::module::Event, _host: &mut dyn Host) {
-        if let crate::module::Event::ProjectOpened(_) = event {
+        if let crate::module::Event::ProjectOpened(root) = event {
+            self.project = Some(root.clone());
             self.c = commit::CommitUi::default();
             self.h = history::HistoryView::default();
             self.in_repo.borrow_mut().clear();
@@ -214,10 +217,13 @@ impl Module for Git {
     fn commands(&self) -> Vec<Command> {
         let k = commit::keys();
         let git = |c: Command, i: usize| c.keys(k[i].0, k[i].1).menu(Menu::Own("Git"));
+        // Push / Update Project need a repository: greyed out without one
+        // (they did nothing). Commit… still opens, offering Create Git Repository.
+        let repo = self.project.as_deref().is_some_and(|r| self.tracked(r));
         let mut v = vec![
             git(Command::new("git_commit_window", json!({ "focus_message": true }), "Commit…").icon(Icon::Glyph(Glyph::Git)), 0),
-            git(Command::new("git_push_dialog", json!({}), "Push…").icon(Icon::ArrowUp), 1),
-            git(Command::new("git_pull", json!({}), "Update Project").icon(Icon::ArrowDown), 2),
+            git(Command::new("git_push_dialog", json!({}), "Push…").icon(Icon::ArrowUp), 1).enabled(repo),
+            git(Command::new("git_pull", json!({}), "Update Project").icon(Icon::ArrowDown), 2).enabled(repo),
             git(Command::new("git_commit_window", json!({}), "Commit Tool Window"), 4),
         ];
         // ⌥⌘Z is the Commit window's (elsewhere it is the editor's).

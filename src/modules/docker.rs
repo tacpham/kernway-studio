@@ -367,13 +367,16 @@ impl Module for Docker {
     }
 
     fn commands(&self) -> Vec<Command> {
+        // Compose actions need the project's compose file: greyed without one
+        // (they used to do nothing, silently). Show Services says why.
+        let has = self.file.is_some();
         vec![
-            compose_cmd("up", "Compose Up").icon(Icon::Run),
-            compose_cmd("up-no-build", "Compose Up Without Building"),
-            compose_cmd("down", "Compose Down").icon(Icon::Stop),
-            compose_cmd("restart", "Restart Services"),
-            compose_cmd("stop", "Stop Services"),
-            compose_cmd("pull", "Pull Images").icon(Icon::Download),
+            compose_cmd("up", "Compose Up").icon(Icon::Run).enabled(has),
+            compose_cmd("up-no-build", "Compose Up Without Building").enabled(has),
+            compose_cmd("down", "Compose Down").icon(Icon::Stop).enabled(has),
+            compose_cmd("restart", "Restart Services").enabled(has),
+            compose_cmd("stop", "Stop Services").enabled(has),
+            compose_cmd("pull", "Pull Images").icon(Icon::Download).enabled(has),
             Command::new("docker_show", json!({}), "Show Services").icon(Icon::Container).menu(Menu::Own("Docker")),
         ]
     }

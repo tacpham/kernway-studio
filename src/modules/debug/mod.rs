@@ -61,6 +61,9 @@ pub struct Debug {
     last_error: Option<String>,
     /// Watched expressions (the Variables panel's top).
     watches: watches::Watches,
+    /// A file is open in the editor (seen each frame by the toolbar): the
+    /// breakpoint commands need one, and are greyed in the Run menu without.
+    file_open: bool,
 }
 
 impl Default for Debug {
@@ -78,6 +81,7 @@ impl Default for Debug {
             next_token: 0,
             watches: Default::default(),
             last_error: None,
+            file_open: false,
         }
     }
 }
@@ -235,6 +239,7 @@ impl Module for Debug {
     }
 
     fn toolbar_ui(&mut self, ui: &mut egui::Ui, host: &mut dyn Host) {
+        self.file_open = host.active_tab().is_some();
         self.run_widget(ui, host);
     }
 

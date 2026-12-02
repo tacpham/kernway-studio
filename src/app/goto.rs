@@ -248,7 +248,11 @@ impl App {
             Nav::Find => self.find_open(false),
             Nav::Replace => self.find_open(true),
             Nav::FindNext | Nav::FindPrevious => {
-                if self.find.q.text.is_empty() {
+                // No file open: step through the project search's results
+                // (opening each at its line), or ask for one.
+                if self.tabs.get(self.active).is_none() {
+                    self.find_files_step(n == Nav::FindNext);
+                } else if self.find.q.text.is_empty() {
                     self.find_open(false);
                 } else {
                     self.find_step(n == Nav::FindNext);

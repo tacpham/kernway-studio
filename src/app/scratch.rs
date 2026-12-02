@@ -401,6 +401,33 @@ impl App {
         self.tabs.get(self.active).and_then(|t| t.path.clone())
     }
 
+    /// Close every editor tab (tests: back to "no file open").
+    pub fn close_all_tabs_for_test(&mut self) {
+        while !self.tabs.is_empty() {
+            self.close_tab(self.tabs.len() - 1);
+        }
+    }
+
+    /// Is the module's tool window `id` shown (tests)?
+    pub fn tool_window_open_for_test(&self, id: &str) -> bool {
+        self.module_window_open(id)
+    }
+
+    /// Is the Search Everywhere / Recent Files popup up (tests)?
+    pub fn goto_open_for_test(&self) -> bool {
+        self.goto.open
+    }
+
+    /// (dark theme, Project window shown, bottom window shown) — View menu tests.
+    pub fn view_state_for_test(&self) -> (bool, bool, bool) {
+        (self.settings.dark, self.layout.show_project, self.layout.show_bottom)
+    }
+
+    /// The editor font size (tests: View ▸ Zoom).
+    pub fn font_size_for_test(&self) -> f32 {
+        self.settings.font_size
+    }
+
 
 
 

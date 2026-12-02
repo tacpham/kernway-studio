@@ -34,6 +34,9 @@ pub struct Markdown {
     cache: HashMap<PathBuf, (u64, Arc<Vec<Block>>)>,
     /// The caret line the preview last followed (per file).
     followed: HashMap<PathBuf, usize>,
+    /// The active tab is a Markdown file (seen every frame): the View menu's
+    /// three views are greyed out otherwise (they used to do nothing).
+    md_active: bool,
 }
 
 /// A fence's language (`rust`, `sh`, `js`…) as a highlighter.
@@ -195,8 +198,12 @@ impl Module for Markdown {
     fn commands(&self) -> Vec<Command> {
         [MdMode::Editor, MdMode::Split, MdMode::Preview]
             .into_iter()
-            .map(|m| Command::new("markdown_set_view", json!({ "view": format!("{m:?}") }), format!("Markdown: {}", view_label(m))).menu(Menu::View))
+            .map(|m| Command::new("markdown_set_view", json!({ "view": format!("{m:?}") }), format!("Markdown: {}", view_label(m))).menu(Menu::View).enabled(self.md_active))
             .collect()
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.md_active = host.active_tab().is_some_and(|t| host.tab_lang(t) == Some(Lang::Markdown));
     }
 
     /// Right-click in a .md file: the other two views.
