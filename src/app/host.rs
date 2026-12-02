@@ -444,6 +444,7 @@ impl App {
     }
 
     /// Does a module hold something to ask about before quitting (macOS Quit guard)?
+    #[cfg(target_os = "macos")]
     pub(super) fn modules_hold_leave(&self) -> bool {
         self.mods.list.iter().any(|m| m.holds_leave())
     }

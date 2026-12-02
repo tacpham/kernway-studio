@@ -837,6 +837,7 @@ impl Agent {
         let auto = claude_default_mode().is_some_and(|m| m["mode"] == Mode::Auto.label());
         let env: Vec<(&str, &str)> = if auto { vec![("KERNWAY_AGENT_AUTO", "1")] } else { vec![] };
         let ctx = host.ctx().clone();
+        #[cfg_attr(not(unix), allow(unused_mut))] // changed below on unix only
         let mut exe = exe.to_string_lossy().into_owned();
         // A kernway started from inside another Claude Code session (a terminal
         // `claude`, an agent) inherits that session's markers: the CLI then
