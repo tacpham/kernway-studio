@@ -25,7 +25,7 @@ ring = "0.17"
 
 [target.'cfg(windows)'.dependencies]
 # A dialog owned by the main window stays above it (src/windows_dialog.rs).
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_Time"] }
 
 [target.'cfg(windows)'.build-dependencies]
 # Icon + version resource inside kernway.exe (see build.rs).

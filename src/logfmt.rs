@@ -295,16 +295,35 @@ fn epoch_ms(date: &str, time: &str, offset_min: i32) -> Option<i64> {
 }
 
 /// The computer's UTC offset in minutes (asked once from the OS).
+///
+/// On Windows it is read through the Win32 API, never by starting
+/// PowerShell: an unsigned program that runs `powershell -Command` at start
+/// is what endpoint protection (SentinelOne, Defender) kills as malware.
+#[cfg(windows)]
+pub fn local_offset_min() -> i32 {
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    static OFF: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| {
+        // SAFETY: a zeroed TIME_ZONE_INFORMATION is valid; the call fills it.
+        let mut tz: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+        let which = unsafe { GetTimeZoneInformation(&mut tz) };
+        // Bias is minutes *west* of UTC; daylight time adds DaylightBias
+        // (1 = standard time, 2 = daylight time, 0 = no daylight saving).
+        let extra = match which {
+            2 => tz.DaylightBias,
+            1 => tz.StandardBias,
+            _ => 0,
+        };
+        -(tz.Bias + extra)
+    })
+}
+
+/// The computer's UTC offset in minutes (asked once from the OS).
+#[cfg(not(windows))]
 pub fn local_offset_min() -> i32 {
     static OFF: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| {
-        let out = if cfg!(windows) {
-            std::process::Command::new("powershell")
-                .args(["-NoProfile", "-Command", "[int][TimeZoneInfo]::Local.GetUtcOffset([DateTime]::Now).TotalMinutes"])
-                .output()
-        } else {
-            std::process::Command::new("date").arg("+%z").output()
-        };
+        let out = std::process::Command::new("date").arg("+%z").output();
         let s = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
         if let Some(sign @ ('+' | '-')) = s.chars().next() {
             let (h, m) = (s.get(1..3).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0), s.get(3..5).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0));
