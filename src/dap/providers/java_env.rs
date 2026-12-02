@@ -121,7 +121,7 @@ pub fn system_jdk() -> Option<Jdk> {
                 return Some(j);
             }
             if cfg!(target_os = "macos")
-                && let Ok(o) = std::process::Command::new("/usr/libexec/java_home").output()
+                && let Ok(o) = studio_sys::process::command("/usr/libexec/java_home").output()
                 && o.status.success()
                 && let Some(j) = jdk_at(Path::new(String::from_utf8_lossy(&o.stdout).trim()))
             {

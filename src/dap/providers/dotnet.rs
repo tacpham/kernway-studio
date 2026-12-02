@@ -51,9 +51,9 @@ fn install(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     let archive = crate::tools::fetch("netcoredbg", &crate::tools::target(), &tools.join("downloads"), log)?;
     // The archives contain a `netcoredbg/` folder. tar handles .tar.gz everywhere
     // and .zip on macOS/Windows (bsdtar); unzip as a fallback on Linux.
-    let mut ok = std::process::Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&tools).status().is_ok_and(|s| s.success());
+    let mut ok = studio_sys::process::command("tar").arg("-xf").arg(&archive).arg("-C").arg(&tools).status().is_ok_and(|s| s.success());
     if !ok && archive.extension().is_some_and(|e| e == "zip") {
-        ok = std::process::Command::new("unzip").arg("-oq").arg(&archive).arg("-d").arg(&tools).status().is_ok_and(|s| s.success());
+        ok = studio_sys::process::command("unzip").arg("-oq").arg(&archive).arg("-d").arg(&tools).status().is_ok_and(|s| s.success());
     }
     if !ok || !target.is_file() {
         return Err(format!("could not unpack {} into {}", archive.display(), tools.display()));

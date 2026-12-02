@@ -751,7 +751,7 @@ pub fn prepare(plan: &Plan, log: &dyn Fn(String)) -> Result<String, String> {
             let py = plan.python.clone().ok_or("no Python interpreter")?;
             let lib = install_coverage_py(log)?;
             let data = out.join(".coverage");
-            let has_pytest = std::process::Command::new(&py).args(["-c", "import pytest"]).current_dir(root).status().is_ok_and(|s| s.success());
+            let has_pytest = studio_sys::process::command(&py).args(["-c", "import pytest"]).current_dir(root).status().is_ok_and(|s| s.success());
             let runner = if has_pytest { "-m pytest" } else { "-m unittest discover" };
             let sep = if cfg!(windows) { ";" } else { ":" };
             let pp = match std::env::var("PYTHONPATH") {
@@ -825,7 +825,7 @@ pub fn install_cargo_llvm_cov(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     let f = crate::tools::fetch("cargo-llvm-cov", &crate::tools::target(), &cache, log)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     log("Unpacking cargo-llvm-cov…".into());
-    let st = std::process::Command::new("tar").arg("-xf").arg(&f).arg("-C").arg(&dir).status().map_err(|e| format!("tar: {e}"))?;
+    let st = studio_sys::process::command("tar").arg("-xf").arg(&f).arg("-C").arg(&dir).status().map_err(|e| format!("tar: {e}"))?;
     let _ = std::fs::remove_dir_all(&cache);
     if !st.success() || !bin.is_file() {
         return Err(format!("unpacking cargo-llvm-cov into {} failed", dir.display()));
@@ -846,8 +846,8 @@ pub fn install_coverage_py(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     log("Unpacking coverage.py…".into());
     // A wheel is a zip; bsdtar (macOS, Windows 10+) and unzip both read it.
-    let ok = std::process::Command::new("tar").arg("-xf").arg(&f).arg("-C").arg(&dir).status().is_ok_and(|s| s.success())
-        || std::process::Command::new("unzip").arg("-oq").arg(&f).arg("-d").arg(&dir).status().is_ok_and(|s| s.success());
+    let ok = studio_sys::process::command("tar").arg("-xf").arg(&f).arg("-C").arg(&dir).status().is_ok_and(|s| s.success())
+        || studio_sys::process::command("unzip").arg("-oq").arg(&f).arg("-d").arg(&dir).status().is_ok_and(|s| s.success());
     let _ = std::fs::remove_dir_all(&cache);
     if !ok || !dir.join("coverage").join("__init__.py").is_file() {
         return Err(format!("unpacking coverage.py into {} failed", dir.display()));

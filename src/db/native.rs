@@ -537,7 +537,7 @@ pub fn pg_tool(name: &str, min_major: u32) -> Result<(PathBuf, u32), String> {
         if !p.is_file() {
             continue;
         }
-        let Ok(o) = Command::new(&p).arg("--version").output() else { continue };
+        let Ok(o) = studio_sys::process::command(&p).arg("--version").output() else { continue };
         // "pg_dump (PostgreSQL) 18.1"
         let v = String::from_utf8_lossy(&o.stdout).split_whitespace().last().and_then(|v| v.split('.').next()).and_then(|m| m.parse().ok()).unwrap_or(0);
         if best.as_ref().is_none_or(|(_, b)| v > *b) {
@@ -562,7 +562,7 @@ fn install_hint(major: u32) -> String {
 }
 
 fn pg_command(tool: &Path, cfg: &ConnConfig) -> Command {
-    let mut c = Command::new(tool);
+    let mut c = studio_sys::process::command(tool);
     c.arg("--no-password").arg("--host").arg(cfg.host.trim()).arg("--port").arg((if cfg.port == 0 { 5432 } else { cfg.port }).to_string()).arg("--username").arg(&cfg.user).arg("--dbname").arg(&cfg.database);
     c.env("PGPASSWORD", cfg.resolved_password()).env("PGAPPNAME", "kernway studio").env("LC_ALL", "C");
     // TLS when the server offers it (as kernway's own connection does).
@@ -586,7 +586,7 @@ fn pg_backup(d: &mut dyn Driver, cfg: &ConnConfig, dir: &Path, m: &mut Manifest,
     }
     // The archive reads back (its table of contents).
     let (restore, _) = pg_tool("pg_restore", 0)?;
-    let l = Command::new(&restore).arg("--list").arg(dir.join("database.pgdump")).output().map_err(|e| e.to_string())?;
+    let l = studio_sys::process::command(&restore).arg("--list").arg(dir.join("database.pgdump")).output().map_err(|e| e.to_string())?;
     if !l.status.success() {
         return Err(format!("the pg_dump archive does not read back: {}", String::from_utf8_lossy(&l.stderr).trim()));
     }

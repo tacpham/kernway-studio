@@ -7,6 +7,8 @@
 //! It works on a copy of `samples/microshop` inside a throwaway Git
 //! repository (a monorepo, like the user's), in its own HOME.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;

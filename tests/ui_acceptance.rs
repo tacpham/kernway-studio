@@ -31,6 +31,8 @@
 //! window, so egui draws the dialogs inside it (the app itself always opens
 //! them as OS windows). The OS folder picker is answered by `KERNWAY_TEST_PICK_FOLDER`.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use eframe::egui::{self, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::kittest::{By, Queryable};
 use egui_kittest::Harness;

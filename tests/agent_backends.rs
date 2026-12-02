@@ -1,6 +1,8 @@
 //! Agent backends against protocol-faithful agents. The ACP test uses a mock
 //! ACP agent (tests/fixtures/acp/mock_agent.py); skipped without python3.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use kernway::agent::{self, AgentBackend, AgentEvent, Mode, Options};
 use std::time::{Duration, Instant};
 

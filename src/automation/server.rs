@@ -179,7 +179,7 @@ fn ancestors() -> Vec<u32> {
     #[cfg(unix)]
     {
         let parent = std::os::unix::process::parent_id();
-        let grand = std::process::Command::new("ps")
+        let grand = studio_sys::process::command("ps")
             .args(["-o", "ppid=", "-p", &parent.to_string()])
             .output()
             .ok()

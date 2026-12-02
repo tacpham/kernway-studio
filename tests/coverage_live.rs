@@ -5,6 +5,8 @@
 //! `KERNWAY_COVERAGE_LIVE=1`. A language whose toolchain is not installed is
 //! skipped with a note.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use kernway::coverage::{self, LineState};
 use std::path::{Path, PathBuf};
 use std::process::Command;

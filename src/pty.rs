@@ -170,7 +170,7 @@ pub fn login_path() -> Option<String> {
             return None;
         }
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        let out = std::process::Command::new(shell).args(["-ilc", "printf '\\n__KW_PATH__%s__KW_PATH__\\n' \"$PATH\""]).stdin(std::process::Stdio::null()).output().ok()?;
+        let out = studio_sys::process::command(shell).args(["-ilc", "printf '\\n__KW_PATH__%s__KW_PATH__\\n' \"$PATH\""]).stdin(std::process::Stdio::null()).output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
         let path = text.split("__KW_PATH__").nth(1)?.trim().to_string();
         (!path.is_empty()).then_some(path)

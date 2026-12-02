@@ -91,7 +91,7 @@ impl RemoteControl {
 
     fn spawn(&mut self, dir: &Path, name: &str, notify: Arc<dyn Fn() + Send + Sync>, resume: bool) -> Result<(), String> {
         let exe = claude_cli().ok_or("Claude Code is not installed (`claude` not found on PATH)")?;
-        let mut cmd = std::process::Command::new(exe);
+        let mut cmd = studio_sys::process::command(exe);
         // `--continue` cannot go with `--spawn` (Claude Code refuses it).
         if resume {
             cmd.args(["remote-control", "--continue", "--name", name]);

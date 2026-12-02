@@ -8,7 +8,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Commit {
@@ -39,7 +39,7 @@ pub struct BlameLine {
 }
 
 fn git(repo: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = studio_sys::process::command("git");
     cmd.arg("-C").arg(repo).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     // No pager, no colours, stable English messages.
@@ -236,7 +236,7 @@ mod tests {
     use super::*;
 
     fn run(dir: &Path, args: &[&str]) {
-        let st = Command::new("git")
+        let st = studio_sys::process::command("git")
             .arg("-C")
             .arg(dir)
             .args(args)

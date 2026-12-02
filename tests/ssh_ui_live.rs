@@ -5,6 +5,8 @@
 //! password, a double-click, the password and host-key questions, typing in
 //! the terminal, ⌘W. The test reads the window and, to check, the app's state.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use eframe::egui::{self, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{By, NodeT, Queryable};

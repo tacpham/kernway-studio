@@ -294,7 +294,7 @@ impl AgentBackend for Acp {
     }
     fn start(&mut self, opts: Options) -> Result<(), String> {
         self.stop();
-        let mut cmd = std::process::Command::new(&self.command);
+        let mut cmd = studio_sys::process::command(&self.command);
         cmd.args(&self.args).current_dir(&opts.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         {

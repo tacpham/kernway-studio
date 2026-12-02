@@ -7,6 +7,8 @@
 //! copy kernway downloads on the first debug session) and the dotnet SDK is
 //! present; otherwise it prints why and passes.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use kernway::dap::config::{DebugConfig, Origin, VarContext};
 use kernway::dap::providers;
 use kernway::dap::session::{self, Command, SourceBp, StartOptions, Update};

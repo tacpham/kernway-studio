@@ -31,7 +31,7 @@ use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
 use std::net::TcpStream;
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -269,11 +269,11 @@ fn forget(pid: u32) {
 fn kill_tree(pid: u32) {
     #[cfg(unix)]
     {
-        let _ = Command::new("kill").args(["-9", "--", &format!("-{pid}")]).stderr(Stdio::null()).status();
-        let _ = Command::new("kill").args(["-9", &pid.to_string()]).stderr(Stdio::null()).status();
+        let _ = studio_sys::process::command("kill").args(["-9", "--", &format!("-{pid}")]).stderr(Stdio::null()).status();
+        let _ = studio_sys::process::command("kill").args(["-9", &pid.to_string()]).stderr(Stdio::null()).status();
     }
     #[cfg(windows)]
-    let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = studio_sys::process::command("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 /// On exit: give sessions `grace` to disconnect (so adapters can end the
@@ -293,7 +293,7 @@ pub fn shutdown_adapters(grace: Duration) {
 
 /// Start an adapter process with piped output (and piped stdin for stdio mode).
 fn spawn_child(command: &str, args: &[String], cwd: &Option<PathBuf>, stdio: bool) -> Result<Child> {
-    let mut c = Command::new(command);
+    let mut c = studio_sys::process::command(command);
     c.args(args).stdin(if stdio { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(d) = cwd {
         c.current_dir(d);
@@ -316,7 +316,6 @@ fn spawn_child(command: &str, args: &[String], cwd: &Option<PathBuf>, stdio: boo
 /// gone, so a hung or killed window leaves nothing running for long.
 pub mod orphans {
     use std::path::PathBuf;
-    use std::process::Command;
 
     fn file() -> Option<PathBuf> {
         Some(studio_sys::paths::config_dir()?.join("debug-adapters.txt"))
@@ -325,9 +324,9 @@ pub mod orphans {
     /// Command line of a running process (`None`: not running).
     fn command_of(pid: u32) -> Option<String> {
         #[cfg(unix)]
-        let o = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().ok()?;
+        let o = studio_sys::process::command("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().ok()?;
         #[cfg(windows)]
-        let o = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output().ok()?;
+        let o = studio_sys::process::command("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output().ok()?;
         let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
         (o.status.success() && !t.is_empty() && !t.starts_with("INFO:")).then_some(t)
     }

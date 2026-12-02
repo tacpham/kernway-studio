@@ -38,7 +38,7 @@ fn xcrun_lldb_dap() -> bool {
     static HAS: OnceLock<bool> = OnceLock::new();
     *HAS.get_or_init(|| {
         cfg!(target_os = "macos")
-            && std::process::Command::new("xcrun").args(["-f", "lldb-dap"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+            && studio_sys::process::command("xcrun").args(["-f", "lldb-dap"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
     })
 }
 
@@ -69,9 +69,9 @@ pub fn install_codelldb(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     let vsix = crate::tools::fetch("codelldb", &crate::tools::target(), &cache, log)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // A .vsix is a zip archive: bsdtar (macOS, Windows) or unzip (Linux).
-    let mut ok = std::process::Command::new("tar").arg("-xf").arg(&vsix).arg("-C").arg(&dir).status().is_ok_and(|s| s.success());
+    let mut ok = studio_sys::process::command("tar").arg("-xf").arg(&vsix).arg("-C").arg(&dir).status().is_ok_and(|s| s.success());
     if !ok || !exe.is_file() {
-        ok = std::process::Command::new("unzip").arg("-oq").arg(&vsix).arg("-d").arg(&dir).status().is_ok_and(|s| s.success());
+        ok = studio_sys::process::command("unzip").arg("-oq").arg(&vsix).arg("-d").arg(&dir).status().is_ok_and(|s| s.success());
     }
     let _ = std::fs::remove_dir_all(&cache);
     if !ok || !exe.is_file() {
@@ -334,7 +334,7 @@ fn rust_lldb_lookup() -> Option<PathBuf> {
     static LOOKUP: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     LOOKUP
         .get_or_init(|| {
-            let out = std::process::Command::new(crate::dap::providers::which(&["rustc"], "")?).args(["--print", "sysroot"]).output().ok()?;
+            let out = studio_sys::process::command(crate::dap::providers::which(&["rustc"], "")?).args(["--print", "sysroot"]).output().ok()?;
             let root = String::from_utf8(out.stdout).ok()?;
             let f = PathBuf::from(root.trim()).join("lib/rustlib/etc/lldb_lookup.py");
             f.is_file().then_some(f)
@@ -358,7 +358,7 @@ pub fn macos_developer_mode() -> Option<bool> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    let o = std::process::Command::new("DevToolsSecurity").arg("-status").output().ok()?;
+    let o = studio_sys::process::command("DevToolsSecurity").arg("-status").output().ok()?;
     let t = String::from_utf8_lossy(&o.stdout).to_lowercase() + &String::from_utf8_lossy(&o.stderr).to_lowercase();
     if t.contains("enabled") && !t.contains("disabled") {
         Some(true)

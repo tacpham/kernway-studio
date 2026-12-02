@@ -1930,7 +1930,7 @@ impl Sh {
     /// `[[ s =~ re ]]`: an extended regex, matched by this machine's bash (a
     /// pure computation: nothing of the script runs); sets BASH_REMATCH.
     fn regex(&mut self, s: &str, re: &str) -> Result<bool, Flow> {
-        let o = std::process::Command::new("bash")
+        let o = studio_sys::process::command("bash")
             .args(["-c", r#"[[ $1 =~ $2 ]] && printf '%s\0' "${BASH_REMATCH[@]}""#, "_", s, re])
             .output()
             .map_err(|e| Flow::Fatal(format!("=~ needs bash on this machine: {e}")))?;

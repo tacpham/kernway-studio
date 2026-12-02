@@ -20,6 +20,8 @@
 //! ```
 //! The tests modify the server directories (ports, deployed WAR, a test domain).
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use kernway::dap::config::{DebugConfig, Origin, VarContext};
 use kernway::dap::session::{self, Command, SourceBp, StartOptions, Update};
 use serde_json::{Value as J, json};

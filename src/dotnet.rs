@@ -159,7 +159,7 @@ pub fn sdks() -> Vec<String> {
     CACHE
         .get_or_init(|| {
             let Some(exe) = dotnet_exe() else { return vec![] };
-            let out = std::process::Command::new(exe).arg("--list-sdks").output();
+            let out = studio_sys::process::command(exe).arg("--list-sdks").output();
             let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
             text.lines().filter_map(|l| l.split_whitespace().next().map(String::from)).collect()
         })

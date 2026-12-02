@@ -3,6 +3,8 @@
 //! its tools folder — not into the project), and debugs to a breakpoint.
 //! Needs python3 with venv and network access to PyPI; skipped otherwise.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use kernway::dap::config::{DebugConfig, Origin, VarContext};
 use kernway::dap::providers;
 use kernway::dap::session::{self, StartOptions, Update};

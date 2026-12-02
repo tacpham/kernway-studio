@@ -53,7 +53,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 pub(crate) fn curl(url: &str, out: &Path) -> Result<(), String> {
     let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
-    let o = std::process::Command::new(curl).args(["-fsSL", "--retry", "2", "-o"]).arg(out).arg(url).output().map_err(|e| format!("cannot run curl: {e}"))?;
+    let o = studio_sys::process::command(curl).args(["-fsSL", "--retry", "2", "-o"]).arg(out).arg(url).output().map_err(|e| format!("cannot run curl: {e}"))?;
     if o.status.success() { Ok(()) } else { Err(format!("{url}: {}", String::from_utf8_lossy(&o.stderr).trim())) }
 }
 

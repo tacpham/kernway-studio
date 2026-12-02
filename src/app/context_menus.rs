@@ -60,11 +60,11 @@ pub(super) enum TabAct {
 /// Show a file in Finder / Explorer / the file manager.
 pub(super) fn reveal(p: &Path) {
     #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg("-R").arg(p).spawn();
+    let _ = studio_sys::process::command("open").arg("-R").arg(p).spawn();
     #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
+    let _ = studio_sys::process::command("explorer").arg(format!("/select,{}", p.display())).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(p)).spawn();
+    let _ = studio_sys::process::command("xdg-open").arg(p.parent().unwrap_or(p)).spawn();
 }
 
 fn reveal_label() -> &'static str {

@@ -240,7 +240,7 @@ fn merge_default(mut list: Vec<ModelInfo>) -> Vec<ModelInfo> {
 /// `models` of its answer. Takes ~1–3 s, so it runs once, in the background.
 fn fetch_models() -> Option<Vec<ModelInfo>> {
     let exe = crate::automation::remote::claude_cli()?;
-    let mut child = std::process::Command::new(exe)
+    let mut child = studio_sys::process::command(exe)
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -303,7 +303,7 @@ impl AgentBackend for ClaudeCode {
     fn start(&mut self, opts: Options) -> Result<(), String> {
         self.stop();
         let exe = crate::automation::remote::claude_cli().ok_or("Claude Code is not installed (`claude` not found on PATH)")?;
-        let mut cmd = std::process::Command::new(exe);
+        let mut cmd = studio_sys::process::command(exe);
         cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
             .args(["--permission-prompt-tool", "stdio"])
             .args(["--permission-mode", match opts.mode {

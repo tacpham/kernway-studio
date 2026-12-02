@@ -22,7 +22,6 @@ use crate::dap::transport::AdapterSpec;
 use anyhow::Result;
 use serde_json::{Value as J, json};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Provider for `"type": "debugpy"` (also `python`).
 pub struct Python;
@@ -91,7 +90,7 @@ pub fn interpreter(raw: &J, ws: Option<&Path>) -> Option<(PathBuf, &'static str)
 
 /// (major, minor) of an interpreter.
 pub fn version(py: &Path) -> Option<(u32, u32)> {
-    let o = Command::new(py).args(["-c", "import sys; print(sys.version_info[0], sys.version_info[1])"]).output().ok()?;
+    let o = studio_sys::process::command(py).args(["-c", "import sys; print(sys.version_info[0], sys.version_info[1])"]).output().ok()?;
     let t = String::from_utf8_lossy(&o.stdout);
     let mut it = t.split_whitespace().filter_map(|x| x.parse().ok());
     Some((it.next()?, it.next()?))
@@ -114,7 +113,7 @@ fn cached(key: String, f: impl FnOnce() -> J) -> J {
 }
 
 fn has_debugpy(py: &Path) -> bool {
-    cached(format!("debugpy {}", py.display()), || J::Bool(Command::new(py).args(["-c", "import debugpy"]).output().is_ok_and(|o| o.status.success()))) == J::Bool(true)
+    cached(format!("debugpy {}", py.display()), || J::Bool(studio_sys::process::command(py).args(["-c", "import debugpy"]).output().is_ok_and(|o| o.status.success()))) == J::Bool(true)
 }
 
 fn version_cached(py: &Path) -> Option<(u32, u32)> {
@@ -141,7 +140,7 @@ pub fn install(py: &Path, log: &dyn Fn(String)) -> Result<PathBuf, String> {
     }
     log(format!("Installing the Python debugger (debugpy {DEBUGPY_VERSION}) into kernway's tools — once…"));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let o = Command::new(py)
+    let o = studio_sys::process::command(py)
         .args(["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--quiet", "--upgrade", "--target"])
         .arg(&dir)
         .arg(format!("debugpy=={DEBUGPY_VERSION}"))

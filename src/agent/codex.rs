@@ -123,7 +123,7 @@ impl AgentBackend for Codex {
         let opts = self.opts.clone().ok_or("the agent has no options yet")?;
         let exe = crate::dap::providers::which(&["codex"], "KERNWAY_CODEX").ok_or("Codex CLI is not installed")?;
         let (mcp_cmd, mcp_args) = super::kernway_mcp();
-        let mut cmd = std::process::Command::new(exe);
+        let mut cmd = studio_sys::process::command(exe);
         cmd.args(["exec", "--json", "--skip-git-repo-check"]);
         if self.oss {
             cmd.arg("--oss");

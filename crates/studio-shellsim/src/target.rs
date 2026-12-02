@@ -172,7 +172,7 @@ impl Runner {
                 Some(studio_ssh::Conn::open_blocking(t, Duration::from_secs(20))?)
             }
             Place::Docker(c) => {
-                let o = Command::new(docker()).args(["inspect", "-f", "{{.State.Running}}", c]).output().map_err(|e| format!("docker: {e}"))?;
+                let o = studio_sys::process::command(docker()).args(["inspect", "-f", "{{.State.Running}}", c]).output().map_err(|e| format!("docker: {e}"))?;
                 if String::from_utf8_lossy(&o.stdout).trim() != "true" {
                     return Err(format!("the container \"{c}\" is not running"));
                 }
@@ -198,7 +198,7 @@ impl Runner {
         let line = format!("Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}')))\n", base64(full.as_bytes()));
         match &self.place {
             Place::Local => {
-                let mut c = Command::new(&self.pwsh);
+                let mut c = studio_sys::process::command(&self.pwsh);
                 c.args(["-NoProfile", "-NonInteractive", "-Command", "-"]);
                 // No keypad / colour escape codes in what we read back.
                 c.env("TERM", "dumb").env("NO_COLOR", "1");
@@ -214,7 +214,7 @@ impl Runner {
     fn run(&self, shell: &str, line: &str, cwd: &str, env: &[(String, String)], stdin: &str) -> Result<Out, String> {
         match &self.place {
             Place::Local => {
-                let mut c = Command::new(shell);
+                let mut c = studio_sys::process::command(shell);
                 c.arg("-c").arg(line);
                 if std::path::Path::new(cwd).is_dir() {
                     c.current_dir(cwd);
@@ -228,7 +228,7 @@ impl Runner {
                 let exports: String = env.iter().map(|(k, v)| format!("export {k}={}; ", quote(v))).collect();
                 let script = format!("cd {} 2>/dev/null; {exports}{line}", quote(cwd));
                 if let Place::Docker(c) = &self.place {
-                    let mut cmd = Command::new(docker());
+                    let mut cmd = studio_sys::process::command(docker());
                     cmd.args(["exec", "-i", c, shell, "-c", &script]);
                     return local(cmd, stdin.as_bytes(), self.timeout);
                 }
@@ -241,7 +241,7 @@ impl Runner {
         match &self.place {
             Place::Docker(c) => {
                 // `sh -c 'pwsh …'` inside the container.
-                let mut cmd = Command::new(docker());
+                let mut cmd = studio_sys::process::command(docker());
                 cmd.args(["exec", "-i", c, "sh", "-c", command]);
                 local(cmd, input, self.timeout)
             }

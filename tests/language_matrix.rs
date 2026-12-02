@@ -33,6 +33,8 @@
 //! Only languages whose toolchain is installed run; `KERNWAY_MATRIX=java,python`
 //! limits it to some.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use eframe::egui;
 use egui_kittest::Harness;
 use kernway::app::App;

@@ -19,7 +19,6 @@ use crate::dap::transport::AdapterSpec;
 use anyhow::Result;
 use serde_json::{Value as J, json};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Provider for `"type": "go"` (also `delve`, `dlv`).
 pub struct Go;
@@ -61,7 +60,7 @@ pub fn go_exe() -> Option<PathBuf> {
 
 /// (1, 23) from `go version go1.23.4 darwin/arm64`.
 pub fn go_version(go: &Path) -> Option<(u32, u32)> {
-    let o = Command::new(go).arg("version").output().ok()?;
+    let o = studio_sys::process::command(go).arg("version").output().ok()?;
     let t = String::from_utf8_lossy(&o.stdout);
     let v = t.split_whitespace().find_map(|w| w.strip_prefix("go").filter(|r| r.starts_with(|c: char| c.is_ascii_digit())))?;
     let mut it = v.split('.').map(|x| x.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u32>().ok());
@@ -91,7 +90,7 @@ pub fn install(go: &Path, log: &dyn Fn(String)) -> Result<PathBuf, String> {
     }
     log(format!("Building the Go debugger (Delve {DLV_VERSION}) into kernway's tools — once…"));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let o = Command::new(go)
+    let o = studio_sys::process::command(go)
         .args(["install", &format!("github.com/go-delve/delve/cmd/dlv@{DLV_VERSION}")])
         .env("GOBIN", &dir)
         .env("CGO_ENABLED", "0")

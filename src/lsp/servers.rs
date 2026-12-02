@@ -252,7 +252,7 @@ impl Server {
             return;
         }
         if let Some(dotnet) = crate::dap::providers::which(&["dotnet"], "KERNWAY_DOTNET") {
-            let _ = Command::new(dotnet).args(["restore", "--verbosity", "quiet"]).current_dir(root).output();
+            let _ = studio_sys::process::command(dotnet).args(["restore", "--verbosity", "quiet"]).current_dir(root).output();
         }
     }
 
@@ -335,7 +335,7 @@ impl Server {
         let p = crate::dap::providers::which(names, "")?;
         // rustup puts a `rust-analyzer` proxy on PATH even when the component is
         // not installed: make sure it really runs.
-        if self == Server::RustAnalyzer && !Command::new(&p).arg("--version").output().is_ok_and(|o| o.status.success()) {
+        if self == Server::RustAnalyzer && !studio_sys::process::command(&p).arg("--version").output().is_ok_and(|o| o.status.success()) {
             return None;
         }
         Some(p)
@@ -403,11 +403,11 @@ impl Server {
                 let bin = dir.join(exe("rust-analyzer"));
                 let _ = std::fs::remove_file(&bin);
                 if f.extension().is_some_and(|e| e == "zip") {
-                    run(Command::new("tar").arg("-xf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
+                    run(studio_sys::process::command("tar").arg("-xf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
                 } else {
                     // .gz of the bare binary.
                     let out = std::fs::File::create(&bin).map_err(|e| e.to_string())?;
-                    let st = Command::new("gzip").arg("-dc").arg(&f).stdout(out).status().map_err(|e| format!("gzip: {e}"))?;
+                    let st = studio_sys::process::command("gzip").arg("-dc").arg(&f).stdout(out).status().map_err(|e| format!("gzip: {e}"))?;
                     if !st.success() {
                         return Err("unpacking rust-analyzer failed".into());
                     }
@@ -423,28 +423,28 @@ impl Server {
                     return Err("Node.js was not found — install it from https://nodejs.org".into());
                 }
                 let f = crate::tools::fetch(self.tool_name(), "any", &cache, log)?;
-                run(Command::new("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
+                run(studio_sys::process::command("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
                 if self == Server::TypeScript {
                     let v = crate::tools::version("typescript").ok_or("typescript missing from the manifest")?;
                     let tdir = dir.parent().and_then(Path::parent).ok_or("bad tools path")?.join("typescript").join(v);
                     std::fs::create_dir_all(&tdir).map_err(|e| e.to_string())?;
                     let t = crate::tools::fetch("typescript", "any", &cache, log)?;
-                    run(Command::new("tar").arg("-xzf").arg(&t).arg("-C").arg(&tdir), "Unpacking TypeScript")?;
+                    run(studio_sys::process::command("tar").arg("-xzf").arg(&t).arg("-C").arg(&tdir), "Unpacking TypeScript")?;
                 }
             }
             Server::Jdtls => {
                 let java = crate::dap::providers::which(&["java"], "KERNWAY_JAVA").ok_or("java was not found — jdtls needs Java 21 or newer")?;
-                let v = Command::new(&java).arg("-version").output().map(|o| String::from_utf8_lossy(&o.stderr).to_string()).unwrap_or_default();
+                let v = studio_sys::process::command(&java).arg("-version").output().map(|o| String::from_utf8_lossy(&o.stderr).to_string()).unwrap_or_default();
                 if java_major(&v).is_some_and(|m| m < 21) {
                     return Err(format!("jdtls needs Java 21 or newer (found: {})", v.lines().next().unwrap_or("")));
                 }
                 let f = crate::tools::fetch("jdtls", "any", &cache, log)?;
-                run(Command::new("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
+                run(studio_sys::process::command("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
             }
             Server::CSharpLs => {
                 let dotnet = crate::dap::providers::which(&["dotnet"], "KERNWAY_DOTNET").ok_or("dotnet was not found — install the .NET SDK (https://dot.net)")?;
                 // The csharp-ls build for the newest SDK installed.
-                let sdks = Command::new(&dotnet).arg("--list-sdks").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+                let sdks = studio_sys::process::command(&dotnet).arg("--list-sdks").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
                 let major = sdks.lines().filter_map(|l| l.split('.').next()?.trim().parse::<u32>().ok()).max().ok_or("no .NET SDK installed")?;
                 let tool = crate::tools::tool("csharp-ls").ok_or("csharp-ls missing from the manifest")?;
                 let key = (7..=major).rev().map(|m| format!("dotnet{m}")).find(|k| tool["assets"].get(k).is_some()).ok_or(format!("csharp-ls needs .NET SDK 7 or newer (found {major})"))?;
@@ -454,22 +454,22 @@ impl Server {
                 let feed = cache.join("csharp-ls-feed");
                 std::fs::create_dir_all(&feed).map_err(|e| e.to_string())?;
                 std::fs::copy(&f, feed.join(format!("csharp-ls.{ver}.nupkg"))).map_err(|e| e.to_string())?;
-                run(Command::new(&dotnet).args(["tool", "install", "csharp-ls", "--version", &ver, "--tool-path"]).arg(&dir).arg("--add-source").arg(&feed), &format!("dotnet tool install csharp-ls {ver}"))?;
+                run(studio_sys::process::command(&dotnet).args(["tool", "install", "csharp-ls", "--version", &ver, "--tool-path"]).arg(&dir).arg("--add-source").arg(&feed), &format!("dotnet tool install csharp-ls {ver}"))?;
             }
             Server::AsmLsp => match crate::tools::fetch("asm-lsp", &target, &cache, log) {
-                Ok(f) => run(Command::new("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir), "Unpacking")?,
+                Ok(f) => run(studio_sys::process::command("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir), "Unpacking")?,
                 Err(mirror_err) => {
                     let Some(cargo) = crate::dap::providers::which(&["cargo"], "KERNWAY_CARGO") else {
                         return Err(format!("{mirror_err}\nand Rust is not installed to build it — install Rust (https://rustup.rs)"));
                     };
                     let v = crate::tools::version("asm-lsp").unwrap_or("0.10.1");
-                    run(Command::new(cargo).args(["install", "asm-lsp", "--version", v, "--locked", "--root"]).arg(&dir), &format!("cargo install asm-lsp {v}"))?;
+                    run(studio_sys::process::command(cargo).args(["install", "asm-lsp", "--version", v, "--locked", "--root"]).arg(&dir), &format!("cargo install asm-lsp {v}"))?;
                 }
             },
             // .sit (macOS) and .zip (Windows) are zip archives, the rest .tar.gz: tar reads them all.
             Server::KotlinLsp => {
                 let f = crate::tools::fetch("kotlin-lsp", &target, &cache, log)?;
-                run(Command::new("tar").arg("-xf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
+                run(studio_sys::process::command("tar").arg("-xf").arg(&f).arg("-C").arg(&dir), "Unpacking")?;
             }
             // No published builds: the pinned source, built with its Gradle wrapper.
             Server::GroovyLs => {
@@ -479,13 +479,13 @@ impl Server {
                 let src = cache.join("groovy-language-server");
                 let _ = std::fs::remove_dir_all(&src);
                 std::fs::create_dir_all(&src).map_err(|e| e.to_string())?;
-                run(Command::new("tar").arg("-xzf").arg(&f).arg("-C").arg(&src).arg("--strip-components=1"), "Unpacking")?;
+                run(studio_sys::process::command("tar").arg("-xzf").arg(&f).arg("-C").arg(&src).arg("--strip-components=1"), "Unpacking")?;
                 let mut gradle = if cfg!(windows) {
-                    let mut c = Command::new("cmd");
+                    let mut c = studio_sys::process::command("cmd");
                     c.arg("/C").arg(src.join("gradlew.bat"));
                     c
                 } else {
-                    let mut c = Command::new("sh");
+                    let mut c = studio_sys::process::command("sh");
                     c.arg(src.join("gradlew"));
                     c
                 };
@@ -517,7 +517,7 @@ impl Server {
                             return Err(format!("{mirror_err}\nand Go is not installed to build it — install Go (https://go.dev/dl)"));
                         };
                         let v = crate::tools::version("gopls").unwrap_or("latest");
-                        run(Command::new(go).args(["install", &format!("golang.org/x/tools/gopls@{v}")]).env("GOBIN", &dir), &format!("go install gopls@{v}"))?;
+                        run(studio_sys::process::command(go).args(["install", &format!("golang.org/x/tools/gopls@{v}")]).env("GOBIN", &dir), &format!("go install gopls@{v}"))?;
                     }
                 }
             }
@@ -617,7 +617,7 @@ pub fn xcrun_find(name: &str) -> Option<PathBuf> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    let o = Command::new("xcrun").args(["--find", name]).output().ok().filter(|o| o.status.success())?;
+    let o = studio_sys::process::command("xcrun").args(["--find", name]).output().ok().filter(|o| o.status.success())?;
     let p = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
     p.is_file().then_some(p)
 }
@@ -650,7 +650,7 @@ fn jdk_home(javac: &Path) -> Option<PathBuf> {
     if is_jdk(&h) {
         return Some(h);
     }
-    let o = Command::new("/usr/libexec/java_home").output().ok().filter(|o| o.status.success())?;
+    let o = studio_sys::process::command("/usr/libexec/java_home").output().ok().filter(|o| o.status.success())?;
     Some(PathBuf::from(String::from_utf8_lossy(&o.stdout).trim())).filter(|h| is_jdk(h))
 }
 

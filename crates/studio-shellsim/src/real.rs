@@ -15,7 +15,7 @@ use super::core::{Bp, Control, Event, FrameSnap, Inspect, Loc, Outcome, Resume, 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 
 /// The prelude bash runs before the script (`$1`: the script, then its arguments).
 const PRELUDE: &str = r#"
@@ -421,7 +421,7 @@ fn snapshot(bash: &mut Bash) -> Vec<FrameSnap> {
 }
 
 fn mkfifo(p: &Path) -> Result<(), String> {
-    let o = Command::new("mkfifo").arg(p).output().map_err(|e| format!("mkfifo: {e}"))?;
+    let o = studio_sys::process::command("mkfifo").arg(p).output().map_err(|e| format!("mkfifo: {e}"))?;
     if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
 }
 
@@ -480,7 +480,7 @@ pub fn run(script: &Path, args: &[String], cwd: &Path, env: &[(String, String)],
     if let Err(e) = mkfifo(&to_kw).and_then(|_| mkfifo(&from_kw)).and_then(|_| std::fs::write(&prelude, PRELUDE).map_err(|e| e.to_string())) {
         return fail(e);
     }
-    let mut cmd = Command::new("bash");
+    let mut cmd = studio_sys::process::command("bash");
     cmd.arg("--noprofile").arg("--norc").arg(&prelude).arg(script).args(args).current_dir(cwd).env("KW_TO", &to_kw).env("KW_FROM", &from_kw);
     for (k, v) in env {
         cmd.env(k, v);
@@ -558,7 +558,7 @@ mod tests {
     /// somewhere it cannot write) is an error, not a session waiting forever.
     #[test]
     fn bash_stopping_before_the_pipes_is_reported() {
-        if Command::new("bash").arg("--version").output().is_err() {
+        if studio_sys::process::command("bash").arg("--version").output().is_err() {
             return;
         }
         within(30, || {
@@ -594,7 +594,7 @@ mod tests {
     /// session: the line with it was lost and both sides waited).
     #[test]
     fn a_real_bash_run_with_non_ascii_in_the_environment() {
-        if Command::new("bash").arg("--version").output().is_err() {
+        if studio_sys::process::command("bash").arg("--version").output().is_err() {
             return;
         }
         within(60, || {
@@ -622,7 +622,7 @@ mod tests {
     }
 
     fn real_bash_run_body() {
-        if Command::new("bash").arg("--version").output().is_err() || Command::new("mkfifo").arg("--version").output().is_err() && !Path::new("/usr/bin/mkfifo").exists() {
+        if studio_sys::process::command("bash").arg("--version").output().is_err() || studio_sys::process::command("mkfifo").arg("--version").output().is_err() && !Path::new("/usr/bin/mkfifo").exists() {
             return;
         }
         let dir = std::env::temp_dir().join(format!("kw-real-{}", std::process::id()));

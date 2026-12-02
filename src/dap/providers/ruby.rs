@@ -19,7 +19,6 @@ use crate::dap::transport::AdapterSpec;
 use anyhow::Result;
 use serde_json::{Value as J, json};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Provider for `"type": "rdbg"` (also `ruby`).
 pub struct Ruby;
@@ -69,7 +68,7 @@ fn exe(name: &str) -> String {
 
 /// (major, minor) of a Ruby.
 pub fn version(ruby: &Path) -> Option<(u32, u32)> {
-    let o = Command::new(ruby).args(["-e", "print RUBY_VERSION"]).output().ok()?;
+    let o = studio_sys::process::command(ruby).args(["-e", "print RUBY_VERSION"]).output().ok()?;
     let t = String::from_utf8_lossy(&o.stdout).to_string();
     let mut it = t.split('.').filter_map(|x| x.parse().ok());
     Some((it.next()?, it.next()?))
@@ -100,7 +99,7 @@ pub fn install(ruby: &Path, log: &dyn Fn(String)) -> Result<PathBuf, String> {
     log(format!("Installing the Ruby debugger (debug gem {DEBUG_GEM_VERSION}) into kernway's tools — once…"));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let gem = ruby.parent().map(|d| d.join("gem")).filter(|g| g.is_file()).unwrap_or_else(|| PathBuf::from("gem"));
-    let o = Command::new(ruby)
+    let o = studio_sys::process::command(ruby)
         .arg(&gem)
         .args(["install", "debug", "--no-document", "--version", DEBUG_GEM_VERSION, "--install-dir"])
         .arg(&dir)

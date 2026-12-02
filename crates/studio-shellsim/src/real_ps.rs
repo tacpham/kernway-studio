@@ -20,7 +20,7 @@ use super::target::{base64, unbase64};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 /// The prelude pwsh runs: `$args[0]` is the script, the rest its arguments.
@@ -320,7 +320,7 @@ pub fn run(script: &Path, args: &[String], cwd: &Path, env: &[(String, String)],
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     let tok = token();
-    let mut cmd = Command::new(&exe);
+    let mut cmd = studio_sys::process::command(&exe);
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&prelude).arg(script).args(args).current_dir(cwd);
     cmd.env("KW_PORT", port.to_string()).env("KW_TOKEN", &tok).env("TERM", "dumb").env("NO_COLOR", "1");
     for (k, v) in env {

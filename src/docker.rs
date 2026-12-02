@@ -19,7 +19,6 @@
 
 use serde_json::{Value as J, json};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub fn available() -> bool {
     crate::dap::providers::which(&["docker"], "KERNWAY_DOCKER").is_some()
@@ -34,7 +33,7 @@ fn docker() -> String {
 /// Normalised compose model (`services`, `networks`, …) of `file`.
 pub fn compose_model(file: &Path) -> Result<J, String> {
     let dir = file.parent().unwrap_or(Path::new("."));
-    let out = Command::new(docker())
+    let out = studio_sys::process::command(docker())
         .args(["compose", "-f"])
         .arg(file)
         .args(["config", "--format", "json"])
@@ -147,7 +146,7 @@ pub fn compose_command(file: &Path, action: &str, services: &[String]) -> Result
 
 /// Containers (of the compose project when `file` is given) as JSON.
 pub fn ps(file: Option<&Path>) -> Result<Vec<J>, String> {
-    let mut c = Command::new(docker());
+    let mut c = studio_sys::process::command(docker());
     match file {
         Some(f) => {
             c.args(["compose", "-f"]).arg(f).args(["ps", "-a", "--format", "json"]);
@@ -173,7 +172,7 @@ pub fn ps(file: Option<&Path>) -> Result<Vec<J>, String> {
 
 /// Last lines of a service's (or container's) logs.
 pub fn logs(file: Option<&Path>, service: &str, tail: usize, since: Option<&str>) -> Result<String, String> {
-    let mut c = Command::new(docker());
+    let mut c = studio_sys::process::command(docker());
     match file {
         Some(f) => {
             c.args(["compose", "-f"]).arg(f).args(["logs", "--no-color", "--tail"]).arg(tail.to_string());
@@ -204,7 +203,7 @@ pub fn logs(file: Option<&Path>, service: &str, tail: usize, since: Option<&str>
 
 /// The services a compose file defines, in its order (`docker compose config --services`).
 pub fn services(file: &Path) -> Result<Vec<String>, String> {
-    let out = Command::new(docker())
+    let out = studio_sys::process::command(docker())
         .args(["compose", "-f"])
         .arg(file)
         .args(["config", "--services"])

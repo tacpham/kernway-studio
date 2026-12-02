@@ -162,7 +162,7 @@ pub fn tool_specs_for(mode: Mode, profile: Profile) -> Vec<J> {
 }
 
 fn curl_cmd(url: &str, key: Option<String>) -> std::process::Command {
-    let mut c = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    let mut c = studio_sys::process::command(if cfg!(windows) { "curl.exe" } else { "curl" });
     c.args(["-sS", "-N", "--fail-with-body", "-X", "POST", url, "-H", "Content-Type: application/json", "--data-binary", "@-"]);
     if let Some(k) = key {
         c.args(["-H", &format!("Authorization: Bearer {k}")]);
@@ -177,7 +177,7 @@ pub const OLLAMA_TOO_OLD: (u32, u32) = (0, 9);
 
 /// The Ollama server's version, e.g. `(0, 9, 0)`.
 pub fn ollama_version(host: &str) -> Option<(u32, u32, u32)> {
-    let out = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" }).args(["-sS", "--max-time", "3", &format!("{host}/api/version")]).output().ok()?;
+    let out = studio_sys::process::command(if cfg!(windows) { "curl.exe" } else { "curl" }).args(["-sS", "--max-time", "3", &format!("{host}/api/version")]).output().ok()?;
     let v: J = serde_json::from_slice(&out.stdout).ok()?;
     let mut it = v["version"].as_str()?.split(['.', '-']).map(|p| p.parse::<u32>().unwrap_or(0));
     Some((it.next()?, it.next().unwrap_or(0), it.next().unwrap_or(0)))
@@ -185,7 +185,7 @@ pub fn ollama_version(host: &str) -> Option<(u32, u32, u32)> {
 
 /// Installed Ollama models, coding-capable ones first.
 pub fn ollama_models(host: &str) -> Vec<String> {
-    let out = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" }).args(["-sS", "--max-time", "3", &format!("{host}/api/tags")]).output();
+    let out = studio_sys::process::command(if cfg!(windows) { "curl.exe" } else { "curl" }).args(["-sS", "--max-time", "3", &format!("{host}/api/tags")]).output();
     let Ok(out) = out else { return vec![] };
     let v: J = serde_json::from_slice(&out.stdout).unwrap_or_default();
     let mut names: Vec<String> = v["models"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str().map(String::from)).collect();
@@ -248,7 +248,7 @@ pub fn server_model_choices(base: &str, key_env: &str) -> Choices {
 
 /// Every model id `GET {base}/models` lists.
 fn server_models(base: &str, key: Option<&str>) -> Vec<String> {
-    let mut c = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    let mut c = studio_sys::process::command(if cfg!(windows) { "curl.exe" } else { "curl" });
     c.args(["-sS", "--max-time", "5", &format!("{base}/models")]);
     if let Some(k) = key {
         c.args(["-H", &format!("Authorization: Bearer {k}")]);
@@ -260,7 +260,7 @@ fn server_models(base: &str, key: Option<&str>) -> Vec<String> {
 
 /// First model the server lists (Ollama / LM Studio: what is installed).
 fn default_model(base: &str, key: Option<&str>) -> Option<String> {
-    let mut c = std::process::Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    let mut c = studio_sys::process::command(if cfg!(windows) { "curl.exe" } else { "curl" });
     c.args(["-sS", "--max-time", "5", &format!("{base}/models")]);
     if let Some(k) = key {
         c.args(["-H", &format!("Authorization: Bearer {k}")]);

@@ -65,14 +65,14 @@ fn app_bundle(exe: &std::path::Path) -> Option<std::path::PathBuf> {
 /// front) and a later `open` of the same bundle did not reach it either —
 /// seen after an install, while agents kept calling.
 fn start_window(exe: &std::path::Path) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let mut cmd = match app_bundle(exe) {
         Some(app) if cfg!(target_os = "macos") => {
-            let mut c = Command::new("/usr/bin/open");
+            let mut c = studio_sys::process::command("/usr/bin/open");
             c.arg(app);
             c
         }
-        _ => Command::new(exe),
+        _ => studio_sys::process::command(exe),
     };
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
 }

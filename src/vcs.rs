@@ -10,7 +10,7 @@
 
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Run git in `repo`; its stdout, or its stderr as the error. One at a
 /// time: the window's refresh (`status`) must not race a commit for the
@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 fn run(repo: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut cmd = Command::new("git");
+    let mut cmd = studio_sys::process::command("git");
     // Reading never takes the index lock (a terminal's git can run alongside).
     if matches!(args.first(), Some(&"status") | Some(&"diff") | Some(&"log") | Some(&"for-each-ref") | Some(&"show") | Some(&"rev-parse") | Some(&"stash") if args.first() != Some(&"stash") || args.get(1) == Some(&"list")) {
         cmd.env("GIT_OPTIONAL_LOCKS", "0");
@@ -170,7 +170,7 @@ pub fn diff(repo: &Path, c: &Change) -> Result<String, String> {
     match c.kind {
         Kind::Untracked => {
             // `--no-index` exits 1 when there are differences.
-            let out = Command::new("git").arg("-C").arg(repo).args(["diff", "--no-color", "--no-index", "--", "/dev/null", &c.path]).env("LC_ALL", "C").output().map_err(|e| e.to_string())?;
+            let out = studio_sys::process::command("git").arg("-C").arg(repo).args(["diff", "--no-color", "--no-index", "--", "/dev/null", &c.path]).env("LC_ALL", "C").output().map_err(|e| e.to_string())?;
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         }
         _ => run(repo, &["diff", "--no-color", "HEAD", "--", &c.path], None).or_else(|_| run(repo, &["diff", "--no-color", "--cached", "--", &c.path], None)),

@@ -39,6 +39,8 @@
 //! `KERNWAY_MODULE=db` runs one module; `KERNWAY_MODULE_TRACE=1` prints a
 //! failing step's whole answer; the report is target/module-suite.md.
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;

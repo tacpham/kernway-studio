@@ -675,13 +675,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let t = shop();
-        let have = |c: &str| std::process::Command::new(c).arg("--version").output().is_ok_and(|o| o.status.success());
+        let have = |c: &str| studio_sys::process::command(c).arg("--version").output().is_ok_and(|o| o.status.success());
         // Python: syntax.
         if have("python3") {
             let f = &generate(&t, Lang::Python, "models", true)[0];
             let p = dir.join(&f.name);
             std::fs::write(&p, &f.text).unwrap();
-            let o = std::process::Command::new("python3").args(["-m", "py_compile"]).arg(&p).output().unwrap();
+            let o = studio_sys::process::command("python3").args(["-m", "py_compile"]).arg(&p).output().unwrap();
             assert!(o.status.success(), "{}\n{}", String::from_utf8_lossy(&o.stderr), f.text);
         }
         // Rust: rustc with stand-in crates.
@@ -693,7 +693,7 @@ mod tests {
             src.push_str("fn main() {}\n");
             let p = dir.join("main.rs");
             std::fs::write(&p, &src).unwrap();
-            let o = std::process::Command::new("rustc").args(["--edition", "2021", "-o"]).arg(dir.join("m")).arg(&p).output().unwrap();
+            let o = studio_sys::process::command("rustc").args(["--edition", "2021", "-o"]).arg(dir.join("m")).arg(&p).output().unwrap();
             assert!(o.status.success(), "{}\n{src}", String::from_utf8_lossy(&o.stderr));
         }
         // Java: javac with stand-in jakarta.persistence annotations.
@@ -711,7 +711,7 @@ mod tests {
                 std::fs::write(src.join(&f.name), &f.text).unwrap();
                 files.push(src.join(&f.name));
             }
-            let mut cmd = std::process::Command::new("javac");
+            let mut cmd = studio_sys::process::command("javac");
             cmd.arg("-d").arg(dir.join("classes")).arg("-sourcepath").arg(dir.join("java")).args(&files);
             let o = cmd.output().unwrap();
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -724,7 +724,7 @@ mod tests {
             for f in generate(&t, Lang::CSharp, "Shop", true) {
                 std::fs::write(cs.join(&f.name), &f.text).unwrap();
             }
-            let o = std::process::Command::new("dotnet").args(["build", "--nologo", "-v", "q"]).current_dir(&cs).output().unwrap();
+            let o = studio_sys::process::command("dotnet").args(["build", "--nologo", "-v", "q"]).current_dir(&cs).output().unwrap();
             let out = String::from_utf8_lossy(&o.stdout);
             assert!(o.status.success(), "{out}");
         }

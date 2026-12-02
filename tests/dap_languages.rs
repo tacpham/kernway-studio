@@ -5,6 +5,8 @@
 //!   Swift  : swift + lldb-dap (Xcode or the Command Line Tools on macOS)
 //!   Node   : node on PATH (22.18+ for the TypeScript test); js-debug is downloaded into kernway's tools store
 
+#![allow(clippy::disallowed_methods)] // a test starts its tools itself (no window to keep quiet)
+
 use kernway::dap::config::{DebugConfig, Origin, VarContext};
 use kernway::dap::providers;
 use kernway::dap::session::{self, StartOptions, Update, VarNode};

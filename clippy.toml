@@ -1,0 +1,6 @@
+# Every process kernway starts goes through studio_sys::process::command:
+# on Windows it opens no console window (a burst of them got kernway.exe
+# killed as malware by endpoint protection).
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "use studio_sys::process::command (no console window on Windows)" },
+]

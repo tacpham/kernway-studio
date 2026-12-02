@@ -223,7 +223,7 @@ mod tests {
         let cmd = format!("sh -c 'exec -a {marker} sleep 30' & wait");
         let mut t = spawn(&cmd, Path::new("."), buf, Arc::new(|| {})).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(400));
-        let alive = || std::process::Command::new("pgrep").args(["-f", &marker]).output().unwrap().status.success();
+        let alive = || studio_sys::process::command("pgrep").args(["-f", &marker]).output().unwrap().status.success();
         assert!(alive(), "grandchild should be running");
         kill_tree(&mut t.child);
         std::thread::sleep(std::time::Duration::from_millis(200));

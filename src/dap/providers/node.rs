@@ -50,7 +50,7 @@ pub fn install(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     log("Downloading the JavaScript debugger (vscode-js-debug) — once…".into());
     let f = crate::tools::fetch("js-debug", "any", &cache, log)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let ok = std::process::Command::new("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir).status().is_ok_and(|s| s.success());
+    let ok = studio_sys::process::command("tar").arg("-xzf").arg(&f).arg("-C").arg(&dir).status().is_ok_and(|s| s.success());
     let _ = std::fs::remove_dir_all(&cache);
     if !ok || !script.is_file() {
         return Err(format!("could not unpack js-debug into {}", dir.display()));
@@ -205,7 +205,7 @@ fn compile_ts(src: &std::path::Path, root: &std::path::Path, out: &std::path::Pa
     let tsc = ts_compiler().ok_or("TypeScript is not in kernway's tools")?;
     let node = which(&["node"], "").ok_or("node was not found")?;
     log(format!("[typescript] compiling {} (TypeScript in kernway's tools)", src.display()));
-    let o = std::process::Command::new(node)
+    let o = studio_sys::process::command(node)
         .arg(tsc)
         .arg(src)
         .args(["--outDir"])
@@ -227,7 +227,7 @@ fn compile_ts(src: &std::path::Path, root: &std::path::Path, out: &std::path::Pa
 /// properties, `namespace`…): `module.stripTypeScriptTypes` accepts it.
 fn node_strips(src: &std::path::Path) -> bool {
     let Some(node) = which(&["node"], "") else { return true };
-    std::process::Command::new(node)
+    studio_sys::process::command(node)
         .args(["-e", "require('node:module').stripTypeScriptTypes(require('fs').readFileSync(process.argv[1], 'utf8'))"])
         .arg(src)
         .output()

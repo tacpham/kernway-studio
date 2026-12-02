@@ -10,12 +10,36 @@
 pub mod process {
     use std::process::{Child, Command};
 
+    /// A command for `program` — the only way kernway starts a process
+    /// (`std::process::Command::new` is refused by clippy.toml).
+    ///
+    /// kernway is a GUI program: on Windows every console program it starts
+    /// (git, a language server, a debug adapter…) would otherwise get a
+    /// console window of its own. Opening a project ran ~10 of them, a burst
+    /// of windows flashing up, which endpoint protection (SentinelOne) killed
+    /// as malware. `CREATE_NO_WINDOW` starts them without one; their output
+    /// still comes through pipes. A GUI program (explorer, a browser) is not
+    /// affected by the flag.
+    pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+        #[allow(clippy::disallowed_methods)]
+        let mut c = Command::new(program);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            c.creation_flags(CREATE_NO_WINDOW);
+        }
+        #[cfg(not(windows))]
+        let _ = &mut c;
+        c
+    }
+
     /// Build the platform shell invocation for a command line.
     #[cfg(unix)]
     pub fn shell_command(cmd: &str) -> Command {
         use std::os::unix::process::CommandExt;
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        let mut c = Command::new(shell);
+        let mut c = command(shell);
         // Own process group, so Stop can kill mvn *and* the JVM it forked.
         c.arg("-lc").arg(cmd).process_group(0);
         c
@@ -25,10 +49,9 @@ pub mod process {
     #[cfg(windows)]
     pub fn shell_command(cmd: &str) -> Command {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        // `raw_arg` keeps cmd.exe quoting intact; CREATE_NO_WINDOW avoids a console flash.
-        let mut c = Command::new("cmd");
-        c.arg("/C").raw_arg(cmd).creation_flags(CREATE_NO_WINDOW);
+        // `raw_arg` keeps cmd.exe quoting intact; `command` opens no console window.
+        let mut c = command("cmd");
+        c.arg("/C").raw_arg(cmd);
         c
     }
 
@@ -51,7 +74,7 @@ pub mod process {
         }
         #[cfg(windows)]
         {
-            let _ = Command::new("taskkill")
+            let _ = command("taskkill")
                 .args(["/T", "/F", "/PID", &child.id().to_string()])
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
@@ -65,7 +88,7 @@ pub mod process {
 /// Where things are: kernway's configuration folder, programs on the PATH.
 pub mod paths {
     use std::path::PathBuf;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     /// `<OS config dir>/kernway`: `~/Library/Application Support` on macOS,
     /// `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere.
@@ -125,7 +148,7 @@ pub mod paths {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let out = Command::new(shell).args(["-lc", "printf %s \"$PATH\""]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+                let out = crate::process::command(shell).args(["-lc", "printf %s \"$PATH\""]).stdin(Stdio::null()).stderr(Stdio::null()).output();
                 let _ = tx.send(out);
             });
             match rx.recv_timeout(std::time::Duration::from_secs(4)) {

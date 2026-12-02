@@ -181,7 +181,7 @@ pub fn swift_test_flags() -> String {
     if !cfg!(target_os = "macos") {
         return String::new();
     }
-    let dev = std::process::Command::new("xcode-select").arg("-p").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let dev = studio_sys::process::command("xcode-select").arg("-p").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     if !dev.ends_with("CommandLineTools") {
         return String::new();
     }

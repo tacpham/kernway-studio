@@ -323,7 +323,7 @@ pub fn local_offset_min() -> i32 {
 pub fn local_offset_min() -> i32 {
     static OFF: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| {
-        let out = std::process::Command::new("date").arg("+%z").output();
+        let out = studio_sys::process::command("date").arg("+%z").output();
         let s = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
         if let Some(sign @ ('+' | '-')) = s.chars().next() {
             let (h, m) = (s.get(1..3).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0), s.get(3..5).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0));

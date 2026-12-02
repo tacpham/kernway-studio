@@ -13,7 +13,6 @@
 //! reading the tools' messages) are separate and tested on their own.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// A message of xsltproc / xmllint about a file.
 #[derive(Clone, Debug, PartialEq)]
@@ -158,7 +157,7 @@ pub fn transform(xml: &Path, xsl: &Path, params: &[(String, String)], out: &Path
     if let Some(d) = out.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    let mut c = Command::new(exe);
+    let mut c = studio_sys::process::command(exe);
     c.arg("--nonet").arg("-o").arg(out);
     for (k, v) in params {
         c.arg("--stringparam").arg(k).arg(v);
@@ -177,7 +176,7 @@ pub fn transform(xml: &Path, xsl: &Path, params: &[(String, String)], out: &Path
 pub fn validate(xml: &Path, xsd: Option<&Path>) -> Result<(Vec<XmlProblem>, Option<PathBuf>), String> {
     let exe = tool("xmllint").ok_or_else(|| missing("xmllint"))?;
     let schema = xsd.map(Path::to_path_buf).or_else(|| std::fs::read_to_string(xml).ok().and_then(|t| named_schema(xml, &t)));
-    let mut c = Command::new(exe);
+    let mut c = studio_sys::process::command(exe);
     c.arg("--noout").arg("--nonet");
     if let Some(s) = &schema {
         c.arg("--schema").arg(s);

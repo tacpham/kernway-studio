@@ -19,7 +19,7 @@ use serde_json::{Value as J, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -212,7 +212,7 @@ pub fn language_id(p: &Path) -> &'static str {
 impl Client {
     /// Start `cmd args` in `root` and run the `initialize` handshake.
     pub fn start(name: &str, cmd: &Path, args: &[String], root: &Path, env: &[(String, String)], init_options: J) -> Result<Self, String> {
-        let mut c = Command::new(cmd);
+        let mut c = studio_sys::process::command(cmd);
         c.args(args).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         for (k, v) in env {
             c.env(k, v);

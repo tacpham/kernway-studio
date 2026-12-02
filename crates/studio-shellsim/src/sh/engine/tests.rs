@@ -293,7 +293,7 @@ rm -rf /tmp/kw-sim-keep
 "#;
 
 fn container_running(name: &str) -> bool {
-    std::process::Command::new("docker").args(["inspect", "-f", "{{.State.Running}}", name]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+    studio_sys::process::command("docker").args(["inspect", "-f", "{{.State.Running}}", name]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
 }
 
 fn check_remote(r: &Run, host: &str, user: &str) {
@@ -310,7 +310,7 @@ fn reads_run_inside_a_docker_container() {
         eprintln!("{C} is not running — skipping");
         return;
     }
-    let exec = |cmd: &str| std::process::Command::new("docker").args(["exec", C, "sh", "-c", cmd]).output().unwrap();
+    let exec = |cmd: &str| studio_sys::process::command("docker").args(["exec", C, "sh", "-c", cmd]).output().unwrap();
     assert!(exec("mkdir -p /tmp/kw-sim-keep && touch /tmp/kw-sim-keep/f").status.success());
     let host = String::from_utf8_lossy(&exec("cat /etc/hostname").stdout).trim().to_string();
     let r = run_on(Place::Docker(C.into()), REMOTE_SCRIPT).unwrap();
@@ -345,7 +345,7 @@ fn reads_run_on_a_remote_host_over_ssh() {
     c.disconnect();
     t.accept = Some(fp);
     crate::target::register_host("studio-sshd", t);
-    let exec = |cmd: &str| std::process::Command::new("docker").args(["exec", "kernway-studio-sshd", "sh", "-c", cmd]).output().unwrap();
+    let exec = |cmd: &str| studio_sys::process::command("docker").args(["exec", "kernway-studio-sshd", "sh", "-c", cmd]).output().unwrap();
     assert!(exec("mkdir -p /tmp/kw-sim-keep && touch /tmp/kw-sim-keep/f && chmod -R 777 /tmp/kw-sim-keep").status.success());
     let host = String::from_utf8_lossy(&exec("cat /etc/hostname").stdout).trim().to_string();
     let r = run_on(Place::Ssh("studio-sshd".into()), REMOTE_SCRIPT).unwrap();
@@ -396,7 +396,7 @@ fn zsh_counts_arrays_from_one() {
     let script = "#!/bin/zsh\nitems=(10 20 30)\necho \"${items[1]} ${items[3]} [${items[0]}] ${#items} $items\"\ns=0\nfor ((i = 1; i <= ${#items}; i++)); do s=$((s + items[i])); done\nitems[2]=25\necho \"$s ${items[2]} ${items[-1]}\"\n";
     let r = run(script);
     assert_eq!(out(&r), "10 30 [] 3 10 20 30\n60 25 30\n");
-    if let Ok(o) = std::process::Command::new("zsh").arg("-c").arg(script).output() {
+    if let Ok(o) = studio_sys::process::command("zsh").arg("-c").arg(script).output() {
         assert_eq!(String::from_utf8_lossy(&o.stdout), out(&r), "same as zsh itself");
     }
     // The same text as bash: from 0.

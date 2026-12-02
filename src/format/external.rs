@@ -8,7 +8,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// A formatter for a kind of file: names tried in order, and its arguments
 /// (`{file}` is the file's path, for tools that pick a parser by name).
@@ -127,7 +127,7 @@ pub fn format(path: &Path, text: &str, project: Option<&Path>) -> Result<String,
         let file = path.display().to_string();
         let args: Vec<String> = t.args.iter().map(|a| a.replace("{file}", &file).replace("{edition}", &rust_edition(path))).collect();
         let dir = path.parent().filter(|d| d.is_dir()).map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-        let mut cmd = Command::new(&exe);
+        let mut cmd = studio_sys::process::command(&exe);
         cmd.args(&args).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // Node tools from node_modules/.bin need node on PATH.
         if let Some(bin) = exe.parent() {

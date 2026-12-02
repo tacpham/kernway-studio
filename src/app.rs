@@ -2089,7 +2089,7 @@ impl eframe::App for App {
         if self.mods.restart
             && let Ok(exe) = std::env::current_exe()
         {
-            let mut cmd = std::process::Command::new(exe);
+            let mut cmd = studio_sys::process::command(exe);
             if let Some(p) = self.project.as_ref().filter(|p| !scratch::is_scratch(&p.root)) {
                 cmd.arg(&p.root);
             }

@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// One recorded change.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +56,7 @@ fn run(dir: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>, Strin
 
 /// [`run`], with the commit dates set (`Some(unix seconds)`: rewriting history keeps them).
 fn run_at(dir: &Path, args: &[&str], input: Option<&[u8]>, date: Option<i64>) -> Result<Vec<u8>, String> {
-    let mut c = Command::new("git");
+    let mut c = studio_sys::process::command("git");
     if let Some(t) = date {
         c.env("GIT_AUTHOR_DATE", format!("@{t} +0000")).env("GIT_COMMITTER_DATE", format!("@{t} +0000"));
     }
@@ -584,7 +584,7 @@ pub fn merge3(now: &[u8], after: &[u8], before: &[u8]) -> Result<(Vec<u8>, usize
     std::fs::write(&a, now).map_err(|e| e.to_string())?;
     std::fs::write(&b, after).map_err(|e| e.to_string())?;
     std::fs::write(&c, before).map_err(|e| e.to_string())?;
-    let o = Command::new("git").args(["merge-file", "-p", "-L", "now", "-L", "after the change", "-L", "before the change"]).arg(&a).arg(&b).arg(&c).env("LC_ALL", "C").output().map_err(|e| e.to_string())?;
+    let o = studio_sys::process::command("git").args(["merge-file", "-p", "-L", "now", "-L", "after the change", "-L", "before the change"]).arg(&a).arg(&b).arg(&c).env("LC_ALL", "C").output().map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&tmp);
     match o.status.code() {
         Some(n) if (0..128).contains(&n) => Ok((o.stdout, n as usize)),
@@ -728,7 +728,7 @@ pub fn unified(rel: &str, a: &[u8], b: &[u8]) -> Result<String, String> {
     let (fa, fb) = (tmp.join("then"), tmp.join("now"));
     std::fs::write(&fa, a).map_err(|e| e.to_string())?;
     std::fs::write(&fb, b).map_err(|e| e.to_string())?;
-    let o = Command::new("git").args(["diff", "--no-index", "--no-color"]).arg(&fa).arg(&fb).env("LC_ALL", "C").output().map_err(|e| e.to_string())?;
+    let o = studio_sys::process::command("git").args(["diff", "--no-index", "--no-color"]).arg(&fa).arg(&fb).env("LC_ALL", "C").output().map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&tmp);
     let d = String::from_utf8_lossy(&o.stdout).into_owned();
     // The temporary names → the file's.
@@ -793,7 +793,7 @@ mod tests {
         assert_eq!(h.log(None, 5).unwrap()[0].label, "Original version");
         // What an agent's command does: rewrite, delete, create.
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let ok = Command::new("sed").args(["-i.bak", "s/9/10/", "src/a.rs"]).current_dir(&proj).status().unwrap().success();
+        let ok = studio_sys::process::command("sed").args(["-i.bak", "s/9/10/", "src/a.rs"]).current_dir(&proj).status().unwrap().success();
         assert!(ok);
         std::fs::remove_file(proj.join("src/a.rs.bak")).unwrap();
         std::fs::remove_file(proj.join("src/b.rs")).unwrap();
@@ -822,7 +822,7 @@ mod tests {
         let proj = t.join("proj");
         std::fs::create_dir_all(proj.join("src")).unwrap();
         // The project's own repository must stay untouched.
-        Command::new("git").args(["init", "-q"]).current_dir(&proj).status().unwrap();
+        studio_sys::process::command("git").args(["init", "-q"]).current_dir(&proj).status().unwrap();
         let h = LocalHistory::open_in(&proj, &t.join("store")).unwrap();
         let f = proj.join("src/a.rs");
         std::fs::write(&f, "fn a() {}\n").unwrap();
@@ -848,7 +848,7 @@ mod tests {
         h.record(&[(rel.clone(), None)], "Deleted").unwrap().unwrap();
         assert!(h.content(&h.log(None, 1).unwrap()[0].id, &rel).is_none());
         // The project's repository has no commits and no staged files.
-        let st = Command::new("git").args(["status", "--porcelain"]).current_dir(&proj).output().unwrap();
+        let st = studio_sys::process::command("git").args(["status", "--porcelain"]).current_dir(&proj).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&st.stdout).trim(), "?? src/", "the project's git only sees the new file as untracked");
         let _ = std::fs::remove_dir_all(&t);
     }
