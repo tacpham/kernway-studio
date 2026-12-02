@@ -1,0 +1,208 @@
+{
+ "module": "db",
+ "title": "Database on MongoDB",
+ "needs": [
+  "KERNWAY_MONGO_URL"
+ ],
+ "project": {
+  "vault": true,
+  "files": {}
+ },
+ "scenarios": [
+  {
+   "name": "Connect",
+   "purpose": "A MongoDB connection (users in admin)",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Save it",
+     "args": {
+      "name": "mg",
+      "type": "mongodb",
+      "host": "${KERNWAY_MONGO_URL.host}",
+      "port": "${KERNWAY_MONGO_URL.port}",
+      "database": "${KERNWAY_MONGO_URL.database}",
+      "user": "${KERNWAY_MONGO_URL.user}",
+      "password": "${env:KERNWAY_MONGO_URL_PASSWORD}"
+     },
+     "expect": [
+      "mg"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Documents",
+   "purpose": "mongosh-style commands: insert, find, count, distinct, aggregate, update",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Start clean",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.drop()"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Three orders",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.insertMany([{_id: 1, customer: 'Trần Ánh', total: 120.5, status: 'NEW', items: [{sku: 'A', qty: 2}]}, {_id: 2, customer: 'Bob', total: 8, status: 'PAID'}, {_id: 3, customer: 'Ann', total: 7.5, status: 'NEW'}])"
+     },
+     "expect": [
+      "3"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Find with a filter and a sort: columns from the fields, nested values as JSON",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.find({status: 'NEW'}).sort({_id: 1})"
+     },
+     "expect": [
+      "Trần Ánh",
+      "Ann",
+      "sku"
+     ],
+     "absent": [
+      "Bob"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Count",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.countDocuments({status: 'NEW'})"
+     },
+     "expect": [
+      "2"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Group by status",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.aggregate([{$group: {_id: '$status', n: {$sum: 1}}}, {$sort: {_id: 1}}])"
+     },
+     "expect": [
+      "NEW",
+      "PAID"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Update one",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.updateOne({_id: 2}, {$set: {status: 'SHIPPED'}})"
+     },
+     "expect": [
+      "1"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A server error comes back",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.find({$bad: 1})"
+     },
+     "error": ""
+    }
+   ]
+  },
+  {
+   "name": "Navigator",
+   "purpose": "Collections listed",
+   "steps": [
+    {
+     "tool": "db_tables",
+     "why": "The collection",
+     "args": {
+      "connection": "mg"
+     },
+     "expect": [
+      "kw_orders"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Export",
+   "purpose": "Documents exported as JSON",
+   "steps": [
+    {
+     "tool": "db_export",
+     "why": "JSON",
+     "args": {
+      "connection": "mg",
+      "format": "json",
+      "sql": "db.kw_orders.find({_id: 3})"
+     },
+     "expect": [
+      "Ann",
+      "7.5"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Read-only",
+   "purpose": "Reads, refuses writes",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Read-only",
+     "args": {
+      "name": "mg-ro",
+      "type": "mongodb",
+      "host": "${KERNWAY_MONGO_URL.host}",
+      "port": "${KERNWAY_MONGO_URL.port}",
+      "database": "${KERNWAY_MONGO_URL.database}",
+      "user": "${KERNWAY_MONGO_URL.user}",
+      "password": "${env:KERNWAY_MONGO_URL_PASSWORD}",
+      "readOnly": true
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Reading works",
+     "args": {
+      "connection": "mg-ro",
+      "sql": "db.kw_orders.countDocuments({})"
+     },
+     "expect": [
+      "3"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A write is refused",
+     "args": {
+      "connection": "mg-ro",
+      "sql": "db.kw_orders.deleteMany({})"
+     },
+     "error": "read-only"
+    }
+   ]
+  },
+  {
+   "name": "Clean up",
+   "purpose": "Leave the database as found",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Drop the collection",
+     "args": {
+      "connection": "mg",
+      "sql": "db.kw_orders.drop()"
+     }
+    }
+   ]
+  }
+ ]
+}

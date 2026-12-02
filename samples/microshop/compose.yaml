@@ -1,0 +1,78 @@
+# microshop: 6 Spring Boot services + PostgreSQL + Kafka.
+# Every service runs with a JDWP agent (suspend=n) published on 510x, so kernway
+# can attach to any or all of them ("Docker: all services").
+x-service: &service
+  build:
+    context: .
+  depends_on:
+    postgres: { condition: service_healthy }
+  environment: &env
+    JAVA_TOOL_OPTIONS: "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -Xmx256m"
+    DB_URL: jdbc:postgresql://postgres:5432/shop
+    KAFKA: kafka:9092
+    CUSTOMER_URL: http://customer-service:8080
+    CATALOG_URL: http://catalog-service:8080
+    ORDER_URL: http://order-service:8080
+    PAYMENT_URL: http://payment-service:8080
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_DB: shop, POSTGRES_USER: shop, POSTGRES_PASSWORD: shop }
+    ports: ["15432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 2s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+  gateway:
+    <<: *service
+    build: { context: ., args: { MODULE: gateway } }
+    depends_on: [order-service, customer-service, catalog-service]
+    ports: ["28080:8080", "5101:5005"]
+
+  customer-service:
+    <<: *service
+    build: { context: ., args: { MODULE: customer-service } }
+    ports: ["5102:5005"]
+
+  catalog-service:
+    <<: *service
+    build: { context: ., args: { MODULE: catalog-service } }
+    ports: ["5103:5005"]
+
+  order-service:
+    <<: *service
+    build: { context: ., args: { MODULE: order-service } }
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    ports: ["5104:5005"]
+
+  payment-service:
+    <<: *service
+    build: { context: ., args: { MODULE: payment-service } }
+    ports: ["5105:5005"]
+
+  notification-service:
+    <<: *service
+    build: { context: ., args: { MODULE: notification-service } }
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    ports: ["5106:5005"]

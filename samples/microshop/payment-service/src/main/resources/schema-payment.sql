@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS payments (order_id BIGINT PRIMARY KEY, customer_id BIGINT NOT NULL, amount_cents BIGINT NOT NULL, status VARCHAR(20) NOT NULL, reason VARCHAR(200));

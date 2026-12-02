@@ -1,0 +1,172 @@
+# CI: test and build kernway natively on macOS, Linux and Windows
+# (two CPU architectures each).
+#
+# Runs only when asked — not on every push (CI minutes are limited while the
+# repository is private, and a build per push is not needed):
+# - Pushing a tag `v*` (a release): test + build all six targets, then the
+#   `release` job zips every binary and attaches the zips to a GitHub Release.
+# - A manual run (Actions ▸ build ▸ Run workflow, or
+#   `gh workflow run build.yml -f targets=windows-x64`): `targets` picks all
+#   six or one of them; each binary is uploaded as a workflow artifact
+#   (`gh run download` fetches it).
+#
+# The editor depends on kernway framework crates by path (`../kernway/crates/…`,
+# see Cargo.toml), so the job checks out both repositories side by side:
+#
+#   $GITHUB_WORKSPACE/kernway-studio   ← this repository
+#   $GITHUB_WORKSPACE/kernway          ← github.com/tacpham/kernway
+#
+# Which framework commit is used: the `framework_ref` input of a manual run, else
+# KERNWAY_FRAMEWORK_REF below. Pin it to a tag/commit for reproducible releases.
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "What to build"
+        type: choice
+        default: windows-x64
+        options: [all, windows-x64, windows-arm64, macos-arm64, macos-x64, linux-x64, linux-arm64]
+      framework_ref:
+        description: "kernway framework branch, tag or commit"
+        required: false
+        default: ""
+
+env:
+  KERNWAY_FRAMEWORK_REF: main
+  CARGO_TERM_COLOR: always
+  # CI builds from scratch every time; incremental artifacts only cost cache space.
+  CARGO_INCREMENTAL: 0
+
+# A newer push to the same branch / PR cancels the run still in progress.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  # The targets of this run: all six for a release tag, else the one picked.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        shell: bash
+        env:
+          WANT: ${{ startsWith(github.ref, 'refs/tags/v') && 'all' || inputs.targets || 'all' }}
+        run: |
+          # Each target is built natively on its own OS + CPU architecture.
+          # Ubuntu 22.04: the binary links against glibc 2.35, so it also runs
+          # on older distributions than a 24.04 build would.
+          all='[
+            {"name":"macos-arm64","os":"macos-latest","bin":"kernway"},
+            {"name":"macos-x64","os":"macos-15-intel","bin":"kernway"},
+            {"name":"linux-x64","os":"ubuntu-22.04","bin":"kernway"},
+            {"name":"linux-arm64","os":"ubuntu-22.04-arm","bin":"kernway"},
+            {"name":"windows-x64","os":"windows-latest","bin":"kernway.exe"},
+            {"name":"windows-arm64","os":"windows-11-arm","bin":"kernway.exe"}
+          ]'
+          if [ "$WANT" = all ]; then pick="$all"; else pick=$(echo "$all" | jq -c --arg n "$WANT" '[.[] | select(.name == $n)]'); fi
+          echo "matrix=$(echo "$pick" | jq -c '{include: .}')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    defaults:
+      run:
+        working-directory: kernway-studio
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: kernway-studio
+
+      - name: Checkout kernway framework
+        uses: actions/checkout@v4
+        with:
+          repository: tacpham/kernway
+          ref: ${{ inputs.framework_ref || env.KERNWAY_FRAMEWORK_REF }}
+          path: kernway
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # JDK is only needed for the live JDWP end-to-end tests (they skip without it).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Linux system libraries (X11/Wayland/OpenGL)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kernway-studio -> target
+          # One cache per target; the framework sources are part of the key.
+          key: ${{ matrix.name }}
+
+      # Unit tests + UI acceptance tests (tests/ui_acceptance.rs: the real app
+      # driven headless through AccessKit — click, type, close the window,
+      # quick-session Save / Don't Save / Cancel…) run everywhere. Live tests
+      # (databases, .NET, debugpy, Java servers) skip themselves when their
+      # service or SDK is missing.
+      - name: Test
+        run: cargo test --release
+
+      # --portable: tuned for this OS/arch but runs on any CPU of that family
+      # (users who build locally get -C target-cpu=native instead).
+      - name: Build (macOS / Linux)
+        if: runner.os != 'Windows'
+        run: ./scripts/build.sh --portable
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build.ps1 -Portable
+
+      - name: Smoke test (binary starts and prints its version)
+        run: ./dist/${{ matrix.bin }} --version
+
+      # macOS: ship the .app bundle (icon, name in Dock/Finder) next to the bare binary.
+      - name: Zip the macOS app
+        if: runner.os == 'macOS'
+        run: cd dist && ditto -c -k --keepParent "kernway studio.app" kernway-studio-app.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernway-${{ matrix.name }}
+          path: |
+            kernway-studio/dist/${{ matrix.bin }}
+            kernway-studio/dist/kernway-studio-app.zip
+          if-no-files-found: error
+
+  # Only for version tags: collect all build artifacts into one GitHub Release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package
+        run: |
+          cd artifacts
+          for d in */; do n=${d%/}; (cd "$n" && chmod +x * 2>/dev/null; zip -q "../$n.zip" *); done
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.zip
+          generate_release_notes: true

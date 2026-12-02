@@ -1,0 +1,339 @@
+{
+ "module": "db",
+ "title": "Database on SQLite",
+ "needs": [],
+ "project": {
+  "vault": true,
+  "files": {
+   "data/customers.csv": "id,name,city,credit\n10,dan,Hue,70\n11,eve,Hanoi,900\n",
+   "data/bad.csv": "id,name,city,credit\n12,fay,Hue,10\n12,gus,Hue,20\n",
+   "sql/report.sql": "INSERT INTO kw_mod_order (id, customer_id, total) SELECT 9, id, 1 FROM kw_mod_customer WHERE city = 'Hue';\nUPDATE kw_mod_customer SET credit = 0 WHERE id = 2;\nSELECT c.name, o.total FROM kw_mod_customer c JOIN kw_mod_order o ON o.customer_id = c.id;\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Connect",
+   "purpose": "A SQLite connection is a file of the project: no server, no login",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "A file connection",
+     "args": {
+      "name": "lite",
+      "type": "sqlite",
+      "database": "${project}/data/shop.db"
+     },
+     "expect": [
+      "lite"
+     ]
+    },
+    {
+     "tool": "db_connection_set",
+     "why": "Without its file it is refused, saying what is missing",
+     "args": {
+      "name": "nofile",
+      "type": "sqlite"
+     },
+     "error": "database file"
+    },
+    {
+     "tool": "db_connections",
+     "why": "Listed as sqlite",
+     "expect": [
+      "\"lite\"",
+      "sqlite"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Tables and rows",
+   "purpose": "Statements run; the file is created; rows come back typed, NULL as null",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "A table",
+     "args": {
+      "connection": "lite",
+      "sql": "CREATE TABLE kw_mod_customer (id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT, credit NUMERIC)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A table with a foreign key",
+     "args": {
+      "connection": "lite",
+      "sql": "CREATE TABLE kw_mod_order (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES kw_mod_customer(id), total NUMERIC)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Rows, one with a NULL city",
+     "args": {
+      "connection": "lite",
+      "sql": "INSERT INTO kw_mod_customer VALUES (1, 'ann', 'Hanoi', 500), (2, 'bob', NULL, 50), (3, 'cuc', 'Hanoi', 300)"
+     },
+     "expect": [
+      "3"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "An order",
+     "args": {
+      "connection": "lite",
+      "sql": "INSERT INTO kw_mod_order VALUES (1, 1, 120.5)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Read back",
+     "args": {
+      "connection": "lite",
+      "sql": "SELECT id, name, city FROM kw_mod_customer ORDER BY id"
+     },
+     "expect": [
+      "ann",
+      "bob",
+      "cuc",
+      "null"
+     ],
+     "file": {
+      "path": "data/shop.db",
+      "expect": [
+       "SQLite format 3"
+      ]
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A wrong statement says what is wrong",
+     "args": {
+      "connection": "lite",
+      "sql": "SELECT nope FROM kw_mod_customer"
+     },
+     "error": "nope"
+    }
+   ]
+  },
+  {
+   "name": "Schema",
+   "purpose": "Tables, columns, foreign keys",
+   "steps": [
+    {
+     "tool": "db_tables",
+     "why": "Both tables",
+     "args": {
+      "connection": "lite"
+     },
+     "expect": [
+      "kw_mod_customer",
+      "kw_mod_order"
+     ]
+    },
+    {
+     "tool": "db_columns",
+     "why": "Columns and types",
+     "args": {
+      "connection": "lite",
+      "table": "kw_mod_customer"
+     },
+     "expect": [
+      "credit",
+      "NUMERIC"
+     ]
+    },
+    {
+     "tool": "db_table_details",
+     "why": "The order's foreign key",
+     "args": {
+      "connection": "lite",
+      "table": "kw_mod_order"
+     },
+     "expect": [
+      "kw_mod_customer",
+      "customer_id"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Plan",
+   "purpose": "SQLite's query plan",
+   "steps": [
+    {
+     "tool": "db_explain",
+     "why": "A scan of the table",
+     "args": {
+      "connection": "lite",
+      "sql": "SELECT * FROM kw_mod_customer WHERE city = 'Hanoi'"
+     },
+     "expect": [
+      "SCAN"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Export and import",
+   "purpose": "Typed exports; an import is all rows or none",
+   "steps": [
+    {
+     "tool": "db_export",
+     "why": "JSON keeps numbers and NULL",
+     "args": {
+      "connection": "lite",
+      "format": "json",
+      "sql": "SELECT id, city FROM kw_mod_customer WHERE id = 2"
+     },
+     "expect": [
+      "\\\"id\\\": 2",
+      "null"
+     ]
+    },
+    {
+     "tool": "db_import_data",
+     "why": "Two new customers",
+     "args": {
+      "connection": "lite",
+      "table": "kw_mod_customer",
+      "path": "data/customers.csv"
+     },
+     "expect": [
+      "2"
+     ]
+    },
+    {
+     "tool": "db_import_data",
+     "why": "A duplicate key fails…",
+     "args": {
+      "connection": "lite",
+      "table": "kw_mod_customer",
+      "path": "data/bad.csv"
+     },
+     "error": ""
+    },
+    {
+     "tool": "db_query",
+     "why": "…and leaves nothing behind",
+     "args": {
+      "connection": "lite",
+      "sql": "SELECT COUNT(*) AS n FROM kw_mod_customer WHERE id = 12"
+     },
+     "expect": [
+      "\"0\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Backup and restore",
+   "purpose": "A copy of the file restores the database exactly",
+   "steps": [
+    {
+     "tool": "db_backup",
+     "why": "Back up",
+     "args": {
+      "connection": "lite",
+      "dir": "backups",
+      "name": "before"
+     },
+     "timeout": 120,
+     "expect": [
+      "before.kwbackup",
+      "\"path\""
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Change it",
+     "args": {
+      "connection": "lite",
+      "sql": "DELETE FROM kw_mod_order"
+     }
+    },
+    {
+     "tool": "db_restore",
+     "why": "Restore: identical to the backup",
+     "args": {
+      "connection": "lite",
+      "path": "backups/before.kwbackup"
+     },
+     "timeout": 120,
+     "expect": [
+      "\"identical\":true"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "The order is back",
+     "args": {
+      "connection": "lite",
+      "sql": "SELECT COUNT(*) AS n FROM kw_mod_order"
+     },
+     "expect": [
+      "\"1\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Read-only",
+   "purpose": "A read-only connection reads but refuses writes",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "The same file, read-only",
+     "args": {
+      "name": "lite-ro",
+      "type": "sqlite",
+      "database": "${project}/data/shop.db",
+      "readOnly": true
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Reading works",
+     "args": {
+      "connection": "lite-ro",
+      "sql": "SELECT name FROM kw_mod_customer WHERE id = 1"
+     },
+     "expect": [
+      "ann"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A write is refused",
+     "args": {
+      "connection": "lite-ro",
+      "sql": "DELETE FROM kw_mod_order"
+     },
+     "error": "read-only"
+    }
+   ]
+  },
+  {
+   "name": "Code from the schema",
+   "purpose": "Entities from SQLite's tables",
+   "steps": [
+    {
+     "tool": "db_generate_entities",
+     "why": "Java entities with the relation",
+     "args": {
+      "connection": "lite",
+      "tables": [
+       "kw_mod_customer",
+       "kw_mod_order"
+      ],
+      "language": "java"
+     },
+     "expect": [
+      "@Entity",
+      "@ManyToOne"
+     ]
+    }
+   ]
+  }
+ ]
+}

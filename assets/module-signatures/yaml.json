@@ -1,0 +1,13 @@
+{
+  "format": "kernway-module-signature/1",
+  "module": "yaml",
+  "version": "1.0.0",
+  "author": {
+    "name": "tacpham",
+    "email": "tac.pham.programmer@gmail.com"
+  },
+  "digest": "sha256:010052868d85bc1481b1a0069b7c83acccdd0672e7499c590de1a035a49c8c0a",
+  "key": "58fbb925d6af114bf12e1c76d6b88f7eefef92d3c2ac64acca6f1ddac3a98a88",
+  "signed_at": 1796186687,
+  "signature": "037fb27e3b82ee3a97a785368e279736a2c79d014488be70c909b5981c23100d50ae1a7be5e137eaed256fb301b95f91187e6df1b34a1b25a9a1067512b36705"
+}

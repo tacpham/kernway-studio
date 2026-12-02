@@ -1,0 +1,18 @@
+[
+  { "concept": "int", "purpose": "A whole number reads as written", "var": "count", "input": "let count = 3", "glance": ["3"] },
+  { "concept": "float", "purpose": "A decimal keeps its fraction", "var": "price", "input": "let price = 12.5", "glance": ["12.5"] },
+  { "concept": "bool", "purpose": "true / false", "var": "vip", "input": "let vip = true", "glance": ["true"] },
+  { "concept": "string", "purpose": "Text in quotes", "var": "name", "input": "let name = \"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "option (None)", "purpose": "An empty option says None (or null)", "var": "nickname", "input": "let nickname: string option = None", "glance": ["null"] },
+  { "concept": "option (Some)", "purpose": "A Some shows its value", "var": "coupon", "input": "Some \"TET\"", "glance": ["TET"] },
+  { "concept": "ResizeArray", "purpose": "A List<T> shows its elements", "var": "items", "input": "ResizeArray [ 10; 20; 30 ]", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "list", "purpose": "An F# list shows its elements, not its cons cells", "var": "readOnly", "input": "[ \"a\"; \"b\" ]", "glance": ["a", "b"] },
+  { "concept": "Set", "purpose": "A set shows its members", "var": "roles", "input": "set [ \"admin\"; \"dev\" ]", "glance": ["admin", "dev"] },
+  { "concept": "Map", "purpose": "A map shows its entries", "var": "prices", "input": "Map [ \"tea\", 4 ]", "glance": ["tea", "4"] },
+  { "concept": "array", "purpose": "An array shows its elements", "var": "nums", "input": "[| 4; 5; 6 |]", "glance": ["4", "5", "6"] },
+  { "concept": "record", "purpose": "A record shows its fields", "var": "order", "input": "{ Id = 7; Customer = \"ann\" }", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "union (case)", "purpose": "A union shows its case", "var": "status", "input": "Paid", "glance": ["Paid"] },
+  { "concept": "union (with data)", "purpose": "A case with data shows which one and the data", "var": "payment", "input": "Card \"4242\"", "glance": ["Card", "4242"] },
+  { "concept": "tuple", "purpose": "A tuple shows both values", "var": "pair", "input": "(\"tea\", 4)", "glance": ["tea", "4"] },
+  { "concept": "function value", "purpose": "A lambda is recognisable as one", "var": "square", "input": "fun x -> x * x", "glance": ["square"] }
+]

@@ -1,0 +1,12 @@
+[package]
+name = "studio-sqlsim"
+version = "0.1.0"
+edition = "2024"
+description = "kernway studio: SQL / PL/SQL program simulation — lexer, parser, table access, stepping engine, debug adapter"
+publish = false
+license-file = "../../LICENSE.md"
+
+[dependencies]
+studio-dap = { path = "../studio-dap" }
+anyhow = "1.0.105"
+serde_json = { version = "1.0.154", features = ["raw_value", "preserve_order"] }

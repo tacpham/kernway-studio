@@ -1,0 +1,13 @@
+[
+  { "concept": "number", "purpose": "A typed number reads as written", "var": "count", "input": "const count: number = 3", "glance": ["3"] },
+  { "concept": "string", "purpose": "Typed text in quotes", "var": "name", "input": "const name: string = \"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "number[]", "purpose": "A typed array shows its elements", "var": "items", "input": "const items: number[] = [10, 20, 30]", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "interface object (optional field unset)", "purpose": "An object typed by an interface shows its fields", "var": "customer", "input": "const customer: Customer = { id: 7, name: \"ann\" }", "glance": ["7", "ann"] },
+  { "concept": "tuple", "purpose": "A tuple shows its elements in order", "var": "pair", "input": "const pair: [string, number] = [\"tea\", 4]", "glance": ["tea", "4"] },
+  { "concept": "discriminated union", "purpose": "A union value shows its tag and fields", "var": "shape", "input": "{ kind: \"circle\", r: 2 }", "glance": ["circle", "2"] },
+  { "concept": "as const", "purpose": "A readonly array shows its elements", "var": "sizes", "input": "[\"S\", \"M\", \"L\"] as const", "glance": ["S", "M", "L"] },
+  { "concept": "generic class", "purpose": "A generic instance shows its value", "var": "boxed", "input": "new Box<string>(\"gift\")", "glance": ["gift"] },
+  { "concept": "string | undefined", "purpose": "An unset union says undefined", "var": "maybe", "input": "const maybe: string | undefined = undefined", "glance": ["undefined"] },
+  { "concept": "Record<string, number>", "purpose": "A record shows its keys and values", "var": "prices", "input": "{ tea: 4 }", "glance": ["tea", "4"] },
+  { "concept": "class instance", "purpose": "An instance shows its class and fields", "var": "order", "input": "new Order(7, \"ann\")", "glance": ["Order"], "children": ["7", "ann"] }
+]

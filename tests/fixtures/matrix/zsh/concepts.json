@@ -1,0 +1,8 @@
+[
+  { "concept": "string", "purpose": "Text as the script set it", "var": "name", "input": "name=\"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "typeset -i", "purpose": "An integer variable holds the computed value", "var": "qty", "input": "typeset -i qty=2+3", "glance": ["5"] },
+  { "concept": "array (1-based)", "purpose": "An array shows its elements", "var": "items", "input": "items=(10 20 30)", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "first element is [1]", "purpose": "zsh counts from 1: items[1] is the first", "var": "first", "input": "first=${items[1]}", "glance": ["10"] },
+  { "concept": "typeset -A from pairs", "purpose": "A map assigned as key value pairs shows its entries", "var": "prices", "input": "typeset -A prices; prices=(tea 4)", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "map (record-like)", "purpose": "A record kept as a map shows its fields", "var": "order", "input": "order=(id 7 customer ann)", "glance": ["7", "ann"] }
+]

@@ -1,0 +1,86 @@
+{
+  "Tag": {
+    "prefix": "tag",
+    "body": "<${1:tag}>$0</$1>",
+    "description": "<tag></tag>"
+  },
+  "Self-closing tag": {
+    "prefix": "tags",
+    "body": "<${1:tag} />$0",
+    "description": "<tag />"
+  },
+  "CDATA": {
+    "prefix": "cdata",
+    "body": "<![CDATA[$0]]>",
+    "description": "<![CDATA[ ]]>"
+  },
+  "Comment": {
+    "prefix": "comment",
+    "body": "<!-- $0 -->",
+    "description": "<!-- -->"
+  },
+  "XML declaration": {
+    "prefix": "xmlh",
+    "body": [
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+      "$0"
+    ],
+    "description": "<?xml version=\"1.0\"?>"
+  },
+  "Maven dependency": {
+    "prefix": "dep",
+    "body": [
+      "<dependency>",
+      "\t<groupId>${1:org.example}</groupId>",
+      "\t<artifactId>${2:artifact}</artifactId>",
+      "\t<version>${3:1.0.0}</version>",
+      "</dependency>$0"
+    ],
+    "description": "Maven <dependency>"
+  },
+  "Maven plugin": {
+    "prefix": "plugin",
+    "body": [
+      "<plugin>",
+      "\t<groupId>${1:org.apache.maven.plugins}</groupId>",
+      "\t<artifactId>${2:maven-compiler-plugin}</artifactId>",
+      "\t<version>${3:3.13.0}</version>",
+      "\t<configuration>",
+      "\t\t$0",
+      "\t</configuration>",
+      "</plugin>"
+    ],
+    "description": "Maven <plugin>"
+  },
+  "Maven property": {
+    "prefix": "prop",
+    "body": "<${1:my.property}>${2:value}</$1>$0",
+    "description": "Maven property"
+  },
+  "Surround: Tag": {
+    "kind": "surround",
+    "prefix": "tag",
+    "body": [
+      "<${1:div}>",
+      "\t${SELECTION}",
+      "</$1>$0"
+    ],
+    "description": "<tag>selection</tag>"
+  },
+  "Surround: CDATA": {
+    "kind": "surround",
+    "prefix": "cdata",
+    "body": "<![CDATA[${SELECTION}]]>$0",
+    "description": "<![CDATA[ selection ]]>"
+  },
+  "Surround: Comment": {
+    "kind": "surround",
+    "prefix": "comment",
+    "body": [
+      "<!--",
+      "${SELECTION}",
+      "-->$0"
+    ],
+    "description": "<!-- selection -->"
+  }
+}

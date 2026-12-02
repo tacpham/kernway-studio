@@ -1,0 +1,362 @@
+{
+  "shebang": {
+    "prefix": "shebang",
+    "body": [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      "",
+      "$0"
+    ],
+    "description": "#!/usr/bin/env bash with strict mode"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if [ ${1:condition} ]; then",
+      "\t$0",
+      "fi"
+    ],
+    "description": "if statement"
+  },
+  "if else": {
+    "prefix": "ife",
+    "body": [
+      "if [ ${1:condition} ]; then",
+      "\t$2",
+      "else",
+      "\t$0",
+      "fi"
+    ],
+    "description": "if / else statement"
+  },
+  "elif": {
+    "prefix": "elif",
+    "body": [
+      "elif [ ${1:condition} ]; then",
+      "\t$0"
+    ],
+    "description": "elif branch"
+  },
+  "for in": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:\"\\$@\"}; do",
+      "\techo \"\\$$1\"$0",
+      "done"
+    ],
+    "description": "for item in list"
+  },
+  "for with index": {
+    "prefix": "fori",
+    "body": [
+      "for ((${1:i} = 0; $1 < ${2:10}; $1++)); do",
+      "\t$0",
+      "done"
+    ],
+    "description": "for ((i = 0; i < n; i++)) (bash)"
+  },
+  "for files": {
+    "prefix": "forf",
+    "body": [
+      "for ${1:file} in *.${2:txt}; do",
+      "\techo \"\\$$1\"$0",
+      "done"
+    ],
+    "description": "for file in *.ext"
+  },
+  "while": {
+    "prefix": "while",
+    "body": [
+      "while [ ${1:condition} ]; do",
+      "\t$0",
+      "done"
+    ],
+    "description": "while loop"
+  },
+  "while read": {
+    "prefix": "wr",
+    "body": [
+      "while IFS= read -r ${1:line}; do",
+      "\techo \"\\$$1\"$0",
+      "done < \"${2:file}\""
+    ],
+    "description": "Read a file line by line"
+  },
+  "until": {
+    "prefix": "until",
+    "body": [
+      "until [ ${1:condition} ]; do",
+      "\t$0",
+      "done"
+    ],
+    "description": "until loop"
+  },
+  "case": {
+    "prefix": "case",
+    "body": [
+      "case \"\\$${1:var}\" in",
+      "\t${2:pattern})",
+      "\t\t$0",
+      "\t\t;;",
+      "\t*)",
+      "\t\t;;",
+      "esac"
+    ],
+    "description": "case statement"
+  },
+  "function": {
+    "prefix": "func",
+    "body": [
+      "${1:name}() {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function"
+  },
+  "read": {
+    "prefix": "read",
+    "body": "read -r -p \"${1:Answer}: \" ${2:answer}$0",
+    "description": "Read user input"
+  },
+  "heredoc": {
+    "prefix": "here",
+    "body": [
+      "cat <<${1:EOF}",
+      "$0",
+      "$1"
+    ],
+    "description": "Here document"
+  },
+  "array": {
+    "prefix": "arr",
+    "body": "${1:items}=(${2:one two three})$0",
+    "description": "Array"
+  },
+  "variable": {
+    "prefix": "var",
+    "body": "${1:name}=\"${2:value}\"$0",
+    "description": "Variable assignment"
+  },
+  "echo": {
+    "prefix": "echo",
+    "body": "echo \"$0\"",
+    "description": "echo"
+  },
+  "log": {
+    "prefix": "log",
+    "body": "echo \"[\\$(date '+%H:%M:%S')] $0\"",
+    "description": "echo with timestamp"
+  },
+  "echo to stderr": {
+    "prefix": "err",
+    "body": "echo \"$0\" >&2",
+    "description": "echo to stderr"
+  },
+  "die": {
+    "prefix": "die",
+    "body": [
+      "die() {",
+      "\techo \"\\$*\" >&2",
+      "\texit 1",
+      "}$0"
+    ],
+    "description": "die() helper: print error and exit"
+  },
+  "trap": {
+    "prefix": "trap",
+    "body": "trap '${1:cleanup}' ${2:EXIT}$0",
+    "description": "trap a signal"
+  },
+  "getopts": {
+    "prefix": "getopts",
+    "body": [
+      "while getopts \"${1:hv}\" opt; do",
+      "\tcase \"\\$opt\" in",
+      "\t\th) usage ;;",
+      "\t\tv) verbose=1 ;;",
+      "\t\t*) usage ;;",
+      "\tesac",
+      "done",
+      "shift \\$((OPTIND - 1))$0"
+    ],
+    "description": "Parse options with getopts"
+  },
+  "usage": {
+    "prefix": "usage",
+    "body": [
+      "usage() {",
+      "\techo \"Usage: \\$(basename \"\\$0\") ${1:[options]}\" >&2",
+      "\texit 1",
+      "}$0"
+    ],
+    "description": "usage() function"
+  },
+  "command exists": {
+    "prefix": "exists",
+    "body": [
+      "if command -v ${1:git} >/dev/null 2>&1; then",
+      "\t$0",
+      "fi"
+    ],
+    "description": "if command -v cmd exists"
+  },
+  "file exists": {
+    "prefix": "fexists",
+    "body": [
+      "if [ -f \"${1:file}\" ]; then",
+      "\t$0",
+      "fi"
+    ],
+    "description": "if file exists"
+  },
+  "directory exists": {
+    "prefix": "dexists",
+    "body": [
+      "if [ -d \"${1:dir}\" ]; then",
+      "\t$0",
+      "fi"
+    ],
+    "description": "if directory exists"
+  },
+  "script dir": {
+    "prefix": "sdir",
+    "body": "SCRIPT_DIR=\"\\$(cd \"\\$(dirname \"\\${BASH_SOURCE[0]}\")\" && pwd)\"$0",
+    "description": "Directory of the current script"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if [ ${EXPR} ]; then",
+      "\t$0",
+      "fi"
+    ],
+    "description": "if [ expr ]; then"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "! ${EXPR}$0",
+    "description": "! expr"
+  },
+  "Postfix: quote": {
+    "kind": "postfix",
+    "prefix": "quote",
+    "body": "\"${EXPR}\"$0",
+    "description": "\"expr\""
+  },
+  "Postfix: echo": {
+    "kind": "postfix",
+    "prefix": "echo",
+    "body": "echo \"${EXPR}\"$0",
+    "description": "echo \"expr\""
+  },
+  "Postfix: err": {
+    "kind": "postfix",
+    "prefix": "err",
+    "body": "echo \"${EXPR}\" >&2$0",
+    "description": "echo \"expr\" >&2"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "${1:${NAME}}=${EXPR}$0",
+    "description": "name=expr"
+  },
+  "Postfix: sub": {
+    "kind": "postfix",
+    "prefix": "sub",
+    "body": "\\$(${EXPR})$0",
+    "description": "$(expr)"
+  },
+  "Postfix: while": {
+    "kind": "postfix",
+    "prefix": "while",
+    "body": [
+      "while ${EXPR}; do",
+      "\t$0",
+      "done"
+    ],
+    "description": "while expr; do"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${EXPR}; do",
+      "\t$0",
+      "done"
+    ],
+    "description": "for item in expr; do"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if [ ${1:condition} ]; then",
+      "\t${SELECTION}",
+      "fi$0"
+    ],
+    "description": "if"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:\"\\$@\"}; do",
+      "\t${SELECTION}",
+      "done$0"
+    ],
+    "description": "for"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while [ ${1:condition} ]; do",
+      "\t${SELECTION}",
+      "done$0"
+    ],
+    "description": "while"
+  },
+  "Surround: function": {
+    "kind": "surround",
+    "prefix": "func",
+    "body": [
+      "${1:name}() {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "Wrap in function"
+  },
+  "Surround: subshell": {
+    "kind": "surround",
+    "prefix": "subshell",
+    "body": [
+      "(",
+      "\t${SELECTION}",
+      ")$0"
+    ],
+    "description": "( subshell )"
+  },
+  "Surround: group": {
+    "kind": "surround",
+    "prefix": "group",
+    "body": [
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "{ command group; }"
+  },
+  "Surround: debug trace": {
+    "kind": "surround",
+    "prefix": "debug",
+    "body": [
+      "set -x",
+      "${SELECTION}",
+      "set +x$0"
+    ],
+    "description": "set -x ... set +x"
+  }
+}

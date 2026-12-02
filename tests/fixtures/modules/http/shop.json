@@ -1,0 +1,329 @@
+{
+ "module": "http",
+ "title": "HTTP client and load tests",
+ "server": true,
+ "project": {
+  "files": {
+   "http/shop.http": "@host = {{baseUrl}}\n\n### Place an order\n# @name placeOrder\n# @assert status == 201\n# @assert json.id > 0\n# @capture orderId = json.id\nPOST {{host}}/api/orders\nContent-Type: application/json\n\n{\"customerId\": 7, \"lines\": [{\"sku\": \"KB-01\", \"qty\": 1}]}\n\n### Read it back\n# @name getOrder\n# @assert status == 200\n# @assert json.lines[0].sku == \"KB-01\"\nGET {{host}}/api/orders/{{orderId}}\n\n### A missing order\n# @name missing\n# @assert status == 200\nGET {{host}}/api/orders/1\n\n### Who am I\n# @name me\n# @assert status == 200\nGET {{host}}/api/me\nAuthorization: Bearer {{token}}\n\n### Echo, body from a file, dynamic values\n# @name echo\nPOST {{host}}/echo?tag=a%20b\nX-Trace: {{$uuid}}\nContent-Type: application/json\n\n< ./body.json\n\n### A response handler script\n# @name handled\nGET {{host}}/api/orders/1004\n\n> {%\n  client.test(\"total is big\", () => client.assert(response.body.total > 1000, \"total \" + response.body.total));\n  client.test(\"one line\", () => client.assert(response.body.lines.length === 1));\n  client.test(\"status NEW\", () => client.assert(response.body.status === \"PAID\", \"status \" + response.body.status));\n  client.global.set(\"sku\", response.body.lines[0].sku);\n  client.log(\"sku\", response.body.lines[0].sku);\n%}\n\n### Uses the handler's global\n# @name useGlobal\nGET {{host}}/echo?sku={{sku}}\n\n### Too slow\n# @name slow\n# @timeout 500ms\nGET {{host}}/slow\n\n### Ping\n# @name ping\n# @assert status == 200\n# @load users=3 duration=2s\nGET {{host}}/api/ping\n",
+   "http/body.json": "{\"note\": \"from a file\"}",
+   "http/http-client.env.json": "{ \"dev\": { \"baseUrl\": \"${server.url}\" }, \"prod\": { \"baseUrl\": \"http://127.0.0.1:1\" } }",
+   "http/http-client.private.env.json": "{ \"dev\": { \"token\": \"s3cret\" } }"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "The file and its environments",
+   "purpose": "An agent sees the requests of a .http file, their checks, and the environments",
+   "steps": [
+    {
+     "tool": "http_requests",
+     "why": "Every request by name, the environments dev and prod",
+     "args": {
+      "path": "http/shop.http"
+     },
+     "expect": [
+      "placeOrder",
+      "getOrder",
+      "handled",
+      "ping",
+      "dev",
+      "prod"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Create, capture, read back",
+   "purpose": "A value captured from one response is used by the next request",
+   "steps": [
+    {
+     "tool": "http_run",
+     "why": "Create an order: 201, checks pass, its id captured",
+     "args": {
+      "path": "http/shop.http",
+      "request": "placeOrder",
+      "env": "dev"
+     },
+     "expect": [
+      "201",
+      "1004",
+      "orderId"
+     ],
+     "absent": [
+      "\"passed\":false"
+     ]
+    },
+    {
+     "tool": "http_run",
+     "why": "Read it with the captured id",
+     "args": {
+      "path": "http/shop.http",
+      "request": "getOrder",
+      "env": "dev"
+     },
+     "expect": [
+      "200",
+      "KB-01"
+     ],
+     "absent": [
+      "\"passed\":false"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A check that fails",
+   "purpose": "A request whose answer is not what its @assert says is reported as a failed check, with the actual status",
+   "steps": [
+    {
+     "tool": "http_run",
+     "why": "404 where 200 is asserted",
+     "args": {
+      "path": "http/shop.http",
+      "request": "missing",
+      "env": "dev"
+     },
+     "expect": [
+      "404",
+      "no order",
+      "false"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Private environment",
+   "purpose": "A token kept in the git-ignored private env file is sent",
+   "steps": [
+    {
+     "tool": "http_run",
+     "why": "The Bearer token from http-client.private.env.json",
+     "args": {
+      "path": "http/shop.http",
+      "request": "me",
+      "env": "dev"
+     },
+     "expect": [
+      "200",
+      "ann"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Body file, query, dynamic values",
+   "purpose": "< ./body.json is the body; the query string and a {{$uuid}} header arrive",
+   "steps": [
+    {
+     "tool": "http_run",
+     "why": "The server echoes what it got",
+     "args": {
+      "path": "http/shop.http",
+      "request": "echo",
+      "env": "dev"
+     },
+     "expect": [
+      "from a file",
+      "tag=a%20b",
+      "x-trace",
+      "POST"
+     ],
+     "absent": [
+      "{{$uuid}}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Response handler",
+   "purpose": "IntelliJ's > {% %} script: its tests (one fails, with its message), its log, and a global for later requests",
+   "steps": [
+    {
+     "tool": "http_run",
+     "why": "Two tests pass, one fails with 'status NEW'",
+     "args": {
+      "path": "http/shop.http",
+      "request": "handled",
+      "env": "dev"
+     },
+     "expect": [
+      "total is big",
+      "one line",
+      "status NEW",
+      "sku KB-01"
+     ]
+    },
+    {
+     "tool": "http_run",
+     "why": "The global set by the script fills {{sku}}",
+     "args": {
+      "path": "http/shop.http",
+      "request": "useGlobal",
+      "env": "dev"
+     },
+     "expect": [
+      "sku=KB-01"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Timeout",
+   "purpose": "@timeout ends a slow request with an error, not a hang",
+   "steps": [
+    {
+     "tool": "http_run",
+     "why": "@timeout 500ms (a bare number is seconds, as in IntelliJ); the server takes 1.5 s",
+     "args": {
+      "path": "http/shop.http",
+      "request": "slow",
+      "env": "dev"
+     },
+     "expect": [
+      "\"passed\":false",
+      "time"
+     ],
+     "absent": [
+      "late"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Without a file",
+   "purpose": "A request given directly, with checks",
+   "steps": [
+    {
+     "tool": "http_run",
+     "why": "GET with a body check",
+     "args": {
+      "method": "GET",
+      "url": "${server.url}/text",
+      "asserts": [
+       "status == 200",
+       "body == \"hello\""
+      ]
+     },
+     "expect": [
+      "hello",
+      "200"
+     ],
+     "absent": [
+      "\"passed\":false"
+     ]
+    },
+    {
+     "tool": "http_run",
+     "why": "Another environment whose server is down: the error says so",
+     "args": {
+      "path": "http/shop.http",
+      "request": "getOrder",
+      "env": "prod"
+     },
+     "expect": [
+      "Connection refused",
+      "\"passed\":false"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Load test",
+   "purpose": "N users for a duration: requests, throughput, latencies, no errors",
+   "steps": [
+    {
+     "tool": "http_load",
+     "why": "The ping request with its @load defaults (3 users, 2 s)",
+     "args": {
+      "path": "http/shop.http",
+      "request": "ping",
+      "env": "dev",
+      "wait": true
+     },
+     "timeout": 60,
+     "expect": [
+      "p95",
+      "\"errors\""
+     ]
+    },
+    {
+     "tool": "http_load_status",
+     "why": "The last run's statistics",
+     "expect": [
+      "\"running\":false"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Load test with failing checks",
+   "purpose": "A request whose @assert fails counts every response as an error",
+   "steps": [
+    {
+     "tool": "http_load",
+     "why": "2 users × 3 iterations of the missing order",
+     "args": {
+      "path": "http/shop.http",
+      "request": "missing",
+      "env": "dev",
+      "users": 2,
+      "iterations": 3,
+      "wait": true
+     },
+     "timeout": 60,
+     "expect": [
+      "\"requests\":6"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stop a load test",
+   "purpose": "A long load test can be stopped",
+   "steps": [
+    {
+     "tool": "http_load",
+     "why": "Start 60 s of load, not waiting",
+     "args": {
+      "path": "http/shop.http",
+      "request": "ping",
+      "env": "dev",
+      "users": 2,
+      "duration": "60s"
+     }
+    },
+    {
+     "tool": "http_load_status",
+     "why": "It is running",
+     "expect": [
+      "\"running\":true"
+     ]
+    },
+    {
+     "tool": "http_load_stop",
+     "why": "Stop it"
+    },
+    {
+     "tool": "http_load_status",
+     "why": "Stopped",
+     "expect": [
+      "\"running\":false"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "State",
+   "purpose": "The HTTP window's state for an agent",
+   "steps": [
+    {
+     "tool": "http_state",
+     "why": "The last response and the captured values",
+     "expect": [
+      "orderId"
+     ]
+    }
+   ]
+  }
+ ]
+}

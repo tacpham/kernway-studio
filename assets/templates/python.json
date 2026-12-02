@@ -1,0 +1,380 @@
+{
+  "main guard": {
+    "prefix": "main",
+    "body": [
+      "if __name__ == \"__main__\":",
+      "\t${1:main()}$0"
+    ],
+    "description": "if __name__ == \"__main__\":"
+  },
+  "def": {
+    "prefix": "def",
+    "body": [
+      "def ${1:name}($2):",
+      "\t${3:pass}$0"
+    ],
+    "description": "Function definition"
+  },
+  "def method": {
+    "prefix": "defs",
+    "body": [
+      "def ${1:name}(self$2):",
+      "\t${3:pass}$0"
+    ],
+    "description": "Method definition (with self)"
+  },
+  "async def": {
+    "prefix": "adef",
+    "body": [
+      "async def ${1:name}($2):",
+      "\t${3:pass}$0"
+    ],
+    "description": "Async function definition"
+  },
+  "class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:${FILE_STEM}}:",
+      "\t${2:pass}$0"
+    ],
+    "description": "Class definition"
+  },
+  "__init__": {
+    "prefix": "init",
+    "body": [
+      "def __init__(self$1):",
+      "\t${2:pass}$0"
+    ],
+    "description": "__init__ method"
+  },
+  "staticmethod": {
+    "prefix": "sm",
+    "body": [
+      "@staticmethod",
+      "def ${1:name}($2):",
+      "\t${3:pass}$0"
+    ],
+    "description": "@staticmethod"
+  },
+  "classmethod": {
+    "prefix": "cm",
+    "body": [
+      "@classmethod",
+      "def ${1:name}(cls$2):",
+      "\t${3:pass}$0"
+    ],
+    "description": "@classmethod"
+  },
+  "property": {
+    "prefix": "prop",
+    "body": [
+      "@property",
+      "def ${1:name}(self):",
+      "\treturn self._$1$0"
+    ],
+    "description": "@property getter"
+  },
+  "dataclass": {
+    "prefix": "dc",
+    "body": [
+      "@dataclass",
+      "class ${1:Name}:",
+      "\t${2:field}: ${3:int}$0"
+    ],
+    "description": "@dataclass class"
+  },
+  "for": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items}:",
+      "\t${3:pass}$0"
+    ],
+    "description": "for loop"
+  },
+  "for range": {
+    "prefix": "fori",
+    "body": [
+      "for ${1:i} in range(${2:n}):",
+      "\t${3:pass}$0"
+    ],
+    "description": "for i in range(n)"
+  },
+  "iterate": {
+    "prefix": "iter",
+    "body": [
+      "for ${1:x} in ${2:iterable}:",
+      "\t${3:pass}$0"
+    ],
+    "description": "Iterate (for ... in ...)"
+  },
+  "enumerate": {
+    "prefix": "itere",
+    "body": [
+      "for ${1:i}, ${2:x} in enumerate(${3:iterable}):",
+      "\t${4:pass}$0"
+    ],
+    "description": "Iterate with enumerate()"
+  },
+  "while": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition}:",
+      "\t${2:pass}$0"
+    ],
+    "description": "while loop"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition}:",
+      "\t${2:pass}$0"
+    ],
+    "description": "if statement"
+  },
+  "if else": {
+    "prefix": "ife",
+    "body": [
+      "if ${1:condition}:",
+      "\t${2:pass}",
+      "else:",
+      "\t${3:pass}$0"
+    ],
+    "description": "if / else statement"
+  },
+  "try / except": {
+    "prefix": "try",
+    "body": [
+      "try:",
+      "\t${1:pass}",
+      "except ${2:Exception} as ${3:e}:",
+      "\t${4:raise}$0"
+    ],
+    "description": "try / except"
+  },
+  "with": {
+    "prefix": "with",
+    "body": [
+      "with ${1:open(path)} as ${2:f}:",
+      "\t${3:pass}$0"
+    ],
+    "description": "with statement"
+  },
+  "lambda": {
+    "prefix": "lambda",
+    "body": "lambda ${1:x}: ${2:x}$0",
+    "description": "lambda expression"
+  },
+  "list comprehension": {
+    "prefix": "compl",
+    "body": "[${1:x} for $1 in ${2:iterable}]$0",
+    "description": "List comprehension"
+  },
+  "print": {
+    "prefix": "p",
+    "body": "print($0)",
+    "description": "print()"
+  },
+  "print f-string": {
+    "prefix": "pf",
+    "body": "print(f\"$1\")$0",
+    "description": "print(f\"...\")"
+  },
+  "import": {
+    "prefix": "imp",
+    "body": "import ${1:module}$0",
+    "description": "import module"
+  },
+  "from import": {
+    "prefix": "fimp",
+    "body": "from ${1:module} import ${2:name}$0",
+    "description": "from module import name"
+  },
+  "TODO comment": {
+    "prefix": "todo",
+    "body": "# TODO: $0",
+    "description": "Adds # TODO"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "${1:${NAME}} = ${EXPR}$0",
+    "description": "name = expr"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR}$0",
+    "description": "return expr"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if ${EXPR}:",
+      "\t${1:pass}$0"
+    ],
+    "description": "if expr:"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if not (${EXPR}):",
+      "\t${1:pass}$0"
+    ],
+    "description": "if not expr:"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${EXPR}:",
+      "\t${2:pass}$0"
+    ],
+    "description": "for item in expr:"
+  },
+  "Postfix: fori": {
+    "kind": "postfix",
+    "prefix": "fori",
+    "body": [
+      "for ${1:i} in range(${EXPR}):",
+      "\t${2:pass}$0"
+    ],
+    "description": "for i in range(expr):"
+  },
+  "Postfix: while": {
+    "kind": "postfix",
+    "prefix": "while",
+    "body": [
+      "while ${EXPR}:",
+      "\t${1:pass}$0"
+    ],
+    "description": "while expr:"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "not (${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: print": {
+    "kind": "postfix",
+    "prefix": "print",
+    "body": "print(${EXPR})$0",
+    "description": "print(expr)"
+  },
+  "Postfix: len": {
+    "kind": "postfix",
+    "prefix": "len",
+    "body": "len(${EXPR})$0",
+    "description": "len(expr)"
+  },
+  "Postfix: isnone": {
+    "kind": "postfix",
+    "prefix": "isnone",
+    "body": [
+      "if ${EXPR} is None:",
+      "\t${1:pass}$0"
+    ],
+    "description": "if expr is None:"
+  },
+  "Postfix: isnotnone": {
+    "kind": "postfix",
+    "prefix": "isnotnone",
+    "body": [
+      "if ${EXPR} is not None:",
+      "\t${1:pass}$0"
+    ],
+    "description": "if expr is not None:"
+  },
+  "Postfix: str": {
+    "kind": "postfix",
+    "prefix": "str",
+    "body": "str(${EXPR})$0",
+    "description": "str(expr)"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if ${1:condition}:",
+      "\t${SELECTION}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: if / else": {
+    "kind": "surround",
+    "prefix": "ifelse",
+    "body": [
+      "if ${1:condition}:",
+      "\t${SELECTION}",
+      "else:",
+      "\t${2:pass}$0"
+    ],
+    "description": "if / else"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while ${1:condition}:",
+      "\t${SELECTION}$0"
+    ],
+    "description": "while"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items}:",
+      "\t${SELECTION}$0"
+    ],
+    "description": "for"
+  },
+  "Surround: try / except": {
+    "kind": "surround",
+    "prefix": "try",
+    "body": [
+      "try:",
+      "\t${SELECTION}",
+      "except ${1:Exception} as ${2:e}:",
+      "\t${3:raise}$0"
+    ],
+    "description": "try / except"
+  },
+  "Surround: try / finally": {
+    "kind": "surround",
+    "prefix": "tryf",
+    "body": [
+      "try:",
+      "\t${SELECTION}",
+      "finally:",
+      "\t${1:pass}$0"
+    ],
+    "description": "try / finally"
+  },
+  "Surround: with": {
+    "kind": "surround",
+    "prefix": "with",
+    "body": [
+      "with ${1:open(path)} as ${2:f}:",
+      "\t${SELECTION}$0"
+    ],
+    "description": "with"
+  },
+  "Surround: def": {
+    "kind": "surround",
+    "prefix": "def",
+    "body": [
+      "def ${1:name}($2):",
+      "\t${SELECTION}$0"
+    ],
+    "description": "Wrap in function"
+  }
+}

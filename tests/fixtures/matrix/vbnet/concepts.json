@@ -1,0 +1,16 @@
+[
+  { "concept": "Integer", "purpose": "A whole number reads as written", "var": "count", "input": "Dim count As Integer = 3", "glance": ["3"] },
+  { "concept": "Decimal", "purpose": "A decimal keeps its exact digits", "var": "amount", "input": "19.99D", "glance": ["19.99"] },
+  { "concept": "Boolean", "purpose": "True / False", "var": "vip", "input": "Dim vip As Boolean = True", "glance": ["true"] },
+  { "concept": "String", "purpose": "Text in quotes", "var": "name", "input": "\"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "Nothing", "purpose": "A reference without a value says so", "var": "none", "input": "Dim none As String = Nothing", "glance": ["null"] },
+  { "concept": "Integer()", "purpose": "An array shows its elements", "var": "nums", "input": "{4, 5, 6}", "glance": ["4", "5", "6"], "children": ["4", "5", "6"] },
+  { "concept": "List(Of Integer)", "purpose": "A list shows its elements", "var": "items", "input": "New List(Of Integer) From {10, 20, 30}", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "Dictionary", "purpose": "A dictionary shows its entries", "var": "prices", "input": "From {{\"tea\", 4}}", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "Class", "purpose": "An object shows its properties", "var": "order", "input": "New Order With {.Id = 7, .Customer = \"ann\"}", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "Enum", "purpose": "An enum shows its member's name", "var": "status", "input": "Status.Paid", "glance": ["Paid"] },
+  { "concept": "Structure", "purpose": "A structure opens to its fields", "var": "point", "input": "New Point With {.X = 1, .Y = 2}", "children": ["1", "2"] },
+  { "concept": "Integer? (with a value)", "purpose": "A nullable with a value shows the value", "var": "maybe", "input": "Dim maybe As Integer? = 5", "glance": ["5"] },
+  { "concept": "Date", "purpose": "A date reads as a date", "var": "day", "input": "New Date(2026, 12, 1)", "glance": ["2026"] },
+  { "concept": "Func (lambda)", "purpose": "A delegate is recognisable", "var": "square", "input": "Function(x) x * x", "glance": ["Func"] }
+]

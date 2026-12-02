@@ -1,0 +1,325 @@
+{
+  "function": {
+    "prefix": "func",
+    "body": [
+      "function ${1:Verb-Noun} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function"
+  },
+  "advanced function": {
+    "prefix": "adv",
+    "body": [
+      "function ${1:Verb-Noun} {",
+      "\t[CmdletBinding()]",
+      "\tparam(",
+      "\t\t[Parameter(Mandatory)]",
+      "\t\t[${2:string}] \\$${3:Name}",
+      "\t)",
+      "",
+      "\tprocess {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Advanced function with CmdletBinding and param()"
+  },
+  "param": {
+    "prefix": "param",
+    "body": [
+      "param(",
+      "\t[${1:string}] \\$${2:Name}",
+      ")$0"
+    ],
+    "description": "param() block"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if (${1:\\$condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if statement"
+  },
+  "if else": {
+    "prefix": "ife",
+    "body": [
+      "if (${1:\\$condition}) {",
+      "\t$2",
+      "}",
+      "else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else statement"
+  },
+  "elseif": {
+    "prefix": "elseif",
+    "body": [
+      "elseif (${1:\\$condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "elseif branch"
+  },
+  "for": {
+    "prefix": "for",
+    "body": [
+      "for (\\$${1:i} = 0; \\$$1 -lt ${2:10}; \\$$1++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for loop"
+  },
+  "foreach": {
+    "prefix": "foreach",
+    "body": [
+      "foreach (\\$${1:item} in \\$${2:items}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "foreach loop"
+  },
+  "while": {
+    "prefix": "while",
+    "body": [
+      "while (${1:\\$condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while loop"
+  },
+  "do while": {
+    "prefix": "do",
+    "body": [
+      "do {",
+      "\t$0",
+      "} while (${1:\\$condition})"
+    ],
+    "description": "do / while loop"
+  },
+  "switch": {
+    "prefix": "switch",
+    "body": [
+      "switch (${1:\\$value}) {",
+      "\t${2:'a'} { $3 }",
+      "\tdefault { $0 }",
+      "}"
+    ],
+    "description": "switch statement"
+  },
+  "try catch finally": {
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t$1",
+      "}",
+      "catch {",
+      "\tWrite-Error \\$_",
+      "}",
+      "finally {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch / finally"
+  },
+  "class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name} {",
+      "\t[${2:string}] \\$${3:Property}",
+      "",
+      "\t$0",
+      "}"
+    ],
+    "description": "Class"
+  },
+  "enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "\t${2:Value}",
+      "}$0"
+    ],
+    "description": "Enum"
+  },
+  "Write-Host": {
+    "prefix": "wh",
+    "body": "Write-Host \"$0\"",
+    "description": "Write-Host"
+  },
+  "Write-Output": {
+    "prefix": "wo",
+    "body": "Write-Output $0",
+    "description": "Write-Output"
+  },
+  "Write-Verbose": {
+    "prefix": "wv",
+    "body": "Write-Verbose \"$0\"",
+    "description": "Write-Verbose"
+  },
+  "Write-Error": {
+    "prefix": "we",
+    "body": "Write-Error \"$0\"",
+    "description": "Write-Error"
+  },
+  "PSCustomObject": {
+    "prefix": "pscustom",
+    "body": [
+      "[PSCustomObject]@{",
+      "\t${1:Name} = ${2:'value'}",
+      "}$0"
+    ],
+    "description": "[PSCustomObject]@{ }"
+  },
+  "hashtable": {
+    "prefix": "ht",
+    "body": [
+      "\\$${1:table} = @{",
+      "\t${2:Key} = ${3:'value'}",
+      "}$0"
+    ],
+    "description": "Hashtable @{ }"
+  },
+  "array": {
+    "prefix": "arr",
+    "body": "\\$${1:items} = @(${2:'a', 'b'})$0",
+    "description": "Array @( )"
+  },
+  "splatting": {
+    "prefix": "splat",
+    "body": [
+      "\\$${1:params} = @{",
+      "\t${2:Path} = ${3:'.'}",
+      "}",
+      "${4:Get-ChildItem} @$1$0"
+    ],
+    "description": "Splat a hashtable of parameters"
+  },
+  "region": {
+    "prefix": "region",
+    "body": [
+      "#region ${1:Name}",
+      "$0",
+      "#endregion"
+    ],
+    "description": "#region ... #endregion"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr) { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "-not (${EXPR})$0",
+    "description": "-not (expr)"
+  },
+  "Postfix: foreach": {
+    "kind": "postfix",
+    "prefix": "foreach",
+    "body": [
+      "${EXPR} | ForEach-Object {",
+      "\t\\$_$0",
+      "}"
+    ],
+    "description": "expr | ForEach-Object { $_ }"
+  },
+  "Postfix: where": {
+    "kind": "postfix",
+    "prefix": "where",
+    "body": "${EXPR} | Where-Object { \\$_.${1:Name} -eq ${2:'value'} }$0",
+    "description": "expr | Where-Object { }"
+  },
+  "Postfix: select": {
+    "kind": "postfix",
+    "prefix": "select",
+    "body": "${EXPR} | Select-Object ${1:Name}$0",
+    "description": "expr | Select-Object"
+  },
+  "Postfix: wh": {
+    "kind": "postfix",
+    "prefix": "wh",
+    "body": "Write-Host ${EXPR}$0",
+    "description": "Write-Host expr"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "\\$${1:${NAME}} = ${EXPR}$0",
+    "description": "$name = expr"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR}$0",
+    "description": "return expr"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if (${1:\\$condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: try / catch": {
+    "kind": "surround",
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "}",
+      "catch {",
+      "\tWrite-Error \\$_$0",
+      "}"
+    ],
+    "description": "try / catch"
+  },
+  "Surround: foreach": {
+    "kind": "surround",
+    "prefix": "foreach",
+    "body": [
+      "foreach (\\$${1:item} in \\$${2:items}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "foreach"
+  },
+  "Surround: function": {
+    "kind": "surround",
+    "prefix": "func",
+    "body": [
+      "function ${1:Verb-Noun} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "Wrap in function"
+  },
+  "Surround: region": {
+    "kind": "surround",
+    "prefix": "region",
+    "body": [
+      "#region ${1:Name}",
+      "${SELECTION}",
+      "#endregion$0"
+    ],
+    "description": "#region ... #endregion"
+  }
+}

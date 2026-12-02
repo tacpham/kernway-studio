@@ -1,0 +1,12 @@
+[package]
+name = "studio-ssh"
+version = "0.1.0"
+edition = "2024"
+description = "kernway studio: Remote Hosts — saved hosts, ~/.ssh/config, known_hosts, a login per thread (on the kernway framework's SSH client)"
+publish = false
+license-file = "../../LICENSE.md"
+
+[dependencies]
+kernway-ssh = { path = "../../../kernway/crates/kernway-ssh" }
+rt-core = { path = "../../../kernway/crates/rt-core" }
+serde_json = { version = "1.0.154", features = ["raw_value", "preserve_order"] }

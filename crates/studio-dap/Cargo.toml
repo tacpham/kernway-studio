@@ -1,0 +1,12 @@
+[package]
+name = "studio-dap"
+version = "0.1.0"
+edition = "2024"
+description = "kernway studio: the Debug Adapter Protocol — client session, adapter server framework, transports, launch.json, expressions"
+publish = false
+license-file = "../../LICENSE.md"
+
+[dependencies]
+studio-sys = { path = "../studio-sys" }
+anyhow = "1.0.105"
+serde_json = { version = "1.0.154", features = ["raw_value", "preserve_order"] }

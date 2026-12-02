@@ -1,0 +1,20 @@
+[
+  { "concept": "Int", "purpose": "A whole number reads as written", "var": "count", "input": "val count = 3", "glance": ["3"] },
+  { "concept": "Double", "purpose": "A decimal keeps its fraction", "var": "price", "input": "val price = 12.5", "glance": ["12.5"] },
+  { "concept": "Boolean", "purpose": "true / false", "var": "vip", "input": "val vip = true", "glance": ["true"] },
+  { "concept": "String", "purpose": "Text in quotes", "var": "name", "input": "val name = \"VIP-7\"", "glance": ["\"VIP-7\""] },
+  { "concept": "nullable (null)", "purpose": "A null String? says null", "var": "nickname", "input": "val nickname: String? = null", "glance": ["null"] },
+  { "concept": "MutableList", "purpose": "A list shows its elements", "var": "items", "input": "mutableListOf(10, 20, 30)", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "List (read-only)", "purpose": "listOf shows its elements", "var": "readOnly", "input": "listOf(\"a\", \"b\")", "glance": ["a", "b"] },
+  { "concept": "Set", "purpose": "A set shows its members", "var": "roles", "input": "setOf(\"admin\", \"dev\")", "glance": ["admin", "dev"] },
+  { "concept": "Map", "purpose": "A map shows its entries", "var": "prices", "input": "hashMapOf(\"tea\" to 4)", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "IntArray", "purpose": "A primitive array shows its elements", "var": "nums", "input": "intArrayOf(4, 5, 6)", "glance": ["4", "5", "6"] },
+  { "concept": "data class", "purpose": "A data class shows its properties", "var": "order", "input": "Order(7, \"ann\")", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "enum class", "purpose": "An enum shows its constant's name", "var": "status", "input": "Status.PAID", "glance": ["PAID"] },
+  { "concept": "sealed class (data subclass)", "purpose": "A sealed subclass shows which one and its data", "var": "payment", "input": "Payment.Card(\"4242\")", "glance": ["Card", "4242"] },
+  { "concept": "sealed class (object)", "purpose": "An object subclass is recognisable", "var": "cash", "input": "Payment.Cash", "glance": ["Cash"] },
+  { "concept": "Pair", "purpose": "A pair shows both values", "var": "pair", "input": "\"tea\" to 4", "glance": ["tea", "4"] },
+  { "concept": "IntRange", "purpose": "A range shows its bounds", "var": "range", "input": "1..5", "glance": ["1", "5"] },
+  { "concept": "object (singleton) value", "purpose": "A value read from an object", "var": "currency", "input": "Config.currency", "glance": ["VND"] },
+  { "concept": "lambda", "purpose": "A lambda is recognisable as one", "var": "square", "input": "{ x: Int -> x * x }", "glance": ["lambda"] }
+]

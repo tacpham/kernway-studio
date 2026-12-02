@@ -1,0 +1,22 @@
+[
+  { "concept": "int", "purpose": "A whole number reads as written", "var": "count", "input": "int count = 3", "glance": ["3"] },
+  { "concept": "long", "purpose": "A long shows its full value", "var": "big", "input": "long big = 9_000_000_000L", "glance": ["9000000000"] },
+  { "concept": "double", "purpose": "A decimal keeps its fraction", "var": "price", "input": "double price = 12.5", "glance": ["12.5"] },
+  { "concept": "char", "purpose": "A character is shown as a character", "var": "grade", "input": "char grade = 'A'", "glance": ["'A'"] },
+  { "concept": "boolean", "purpose": "A boolean is true / false", "var": "vip", "input": "boolean vip = true", "glance": ["true"] },
+  { "concept": "String", "purpose": "Text in quotes", "var": "name", "input": "String name = \"VIP-7\"", "glance": ["\"VIP-7\""] },
+  { "concept": "null", "purpose": "A null reference says null", "var": "none", "input": "String none = null", "glance": ["null"] },
+  { "concept": "int[]", "purpose": "A primitive array shows its elements", "var": "nums", "input": "int[] nums = {4, 5, 6}", "glance": ["4", "5", "6"], "children": ["4", "5", "6"] },
+  { "concept": "String[]", "purpose": "An object array shows its elements", "var": "tags", "input": "String[] tags = {\"vip\", \"new\"}", "glance": ["vip", "new"], "children": ["vip", "new"] },
+  { "concept": "List", "purpose": "A list shows its elements, not ArrayList's fields", "var": "items", "input": "List<Integer> items = [10, 20, 30]", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "Set", "purpose": "A set shows its members", "var": "roles", "input": "Set<String> roles = {admin, dev}", "glance": ["admin", "dev"], "children": ["admin", "dev"] },
+  { "concept": "Map", "purpose": "A map shows its entries, not its buckets", "var": "prices", "input": "Map<String, Integer> prices = {tea=4}", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "record", "purpose": "A record shows its components", "var": "order", "input": "Order order = new Order(7, \"ann\")", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "List of records", "purpose": "A list of objects shows each object", "var": "orders", "input": "List<Order> orders = [Order(7, ann), Order(8, bob)]", "glance": ["ann", "bob"], "children": ["ann", "bob"] },
+  { "concept": "enum", "purpose": "An enum shows its constant's name", "var": "status", "input": "Status status = Status.PAID", "glance": ["PAID"] },
+  { "concept": "Optional (present)", "purpose": "An Optional shows what it holds", "var": "coupon", "input": "Optional.of(\"SAVE10\")", "glance": ["SAVE10"] },
+  { "concept": "Optional (empty)", "purpose": "An empty Optional says it is empty", "var": "noCoupon", "input": "Optional.empty()", "glance": ["empty"] },
+  { "concept": "class (fields)", "purpose": "An object opens to its fields", "var": "home", "input": "Address home (city = \"Hanoi\", zip = 10000)", "children": ["Hanoi", "10000"] },
+  { "concept": "LocalDate", "purpose": "A date reads as a date, not as an object id", "var": "day", "input": "LocalDate.of(2026, 12, 1)", "glance": ["2026-12-01"] },
+  { "concept": "lambda", "purpose": "A lambda is recognisable as one", "var": "task", "input": "Runnable task = () -> …", "glance": ["lambda"] }
+]

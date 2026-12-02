@@ -1,0 +1,105 @@
+{
+ "module": "core",
+ "title": "Core: quick fixes, opening files, tool windows, screenshots",
+ "project": {
+  "files": {
+   "tsconfig.json": "{ \"compilerOptions\": { \"module\": \"nodenext\", \"target\": \"es2022\", \"strict\": true, \"types\": [\"node\"] } }\n",
+   "shop.ts": "export function total(items: number[]): number {\n  return items.reduce((a, b) => a + b, 0);\n}\n\nconst text = readFileSync(\"prices.txt\", \"utf8\");\nconsole.log(total(text.split(\",\").map(Number)));\n",
+   "package.json": "{ \"name\": \"shop\", \"type\": \"module\" }\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Quick fixes",
+   "purpose": "The language server's fixes for a problem (Alt+Enter): listed, then one applied",
+   "steps": [
+    {
+     "tool": "code_problems",
+     "why": "readFileSync is used but not imported (line 5)",
+     "args": {
+      "path": "shop.ts"
+     },
+     "timeout": 180,
+     "expect": [
+      "readFileSync",
+      "\"line\":5"
+     ]
+    },
+    {
+     "tool": "code_fixes",
+     "why": "The fixes offered there (no @types/node in this project: a declaration, not an import)",
+     "args": {
+      "path": "shop.ts",
+      "line": 5
+     },
+     "timeout": 180,
+     "expect": [
+      "Add missing function declaration 'readFileSync'"
+     ],
+     "save": {
+      "fix": "/fixes/0"
+     }
+    },
+    {
+     "tool": "code_fixes",
+     "why": "Apply it: the declaration is added in the editor (not yet saved)",
+     "args": {
+      "path": "shop.ts",
+      "line": 5,
+      "apply": "${fix}"
+     },
+     "timeout": 180
+    },
+    {
+     "tool": "read_file",
+     "why": "The file in the editor has the new function",
+     "args": {
+      "path": "shop.ts"
+     },
+     "expect": [
+      "function readFileSync(arg0: string, arg1: string)"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Files and windows",
+   "purpose": "Open a file at a line; show a tool window; see the window",
+   "steps": [
+    {
+     "tool": "open_file",
+     "why": "Open shop.go at line 4",
+     "args": {
+      "path": "shop.ts",
+      "line": 5
+     }
+    },
+    {
+     "tool": "app_state",
+     "why": "It is the active tab",
+     "expect": [
+      "shop.ts"
+     ]
+    },
+    {
+     "tool": "show_tool_window",
+     "why": "The Terminal window",
+     "args": {
+      "name": "terminal"
+     },
+     "expect": [
+      "terminal"
+     ]
+    },
+    {
+     "tool": "screenshot",
+     "why": "A screenshot of the main window",
+     "expect": [
+      "png_base64",
+      "iVBORw0KGgo"
+     ]
+    }
+   ]
+  }
+ ]
+}

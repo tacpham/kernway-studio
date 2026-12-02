@@ -1,0 +1,394 @@
+{
+ "module": "ssh",
+ "title": "SSH tunnels and databases through SSH",
+ "needs_port": "127.0.0.1:2232",
+ "server": true,
+ "project": {
+  "vault": true,
+  "files": {}
+ },
+ "scenarios": [
+  {
+   "name": "Tunnels of a host",
+   "purpose": "A host's tunnels are saved with it, written as OpenSSH writes them",
+   "steps": [
+    {
+     "tool": "ssh_host_set",
+     "why": "The SSH test server; behind it (a private network) a cache and a database",
+     "args": {
+      "name": "box",
+      "host": "127.0.0.1",
+      "port": 2232,
+      "user": "kw",
+      "auth": "key",
+      "key": "${repo}/target/ssh-studio/keys/id_ed25519"
+     }
+    },
+    {
+     "tool": "ssh_tunnel_set",
+     "why": "-L: port 46379 here reaches the cache behind the server",
+     "args": {
+      "host": "box",
+      "kind": "local",
+      "listen_port": 46379,
+      "to_host": "kwstudio-tunnel-cache",
+      "to_port": 6379
+     },
+     "expect": [
+      "\"index\":0"
+     ]
+    },
+    {
+     "tool": "ssh_tunnel_set",
+     "why": "-D: a SOCKS proxy on 41080",
+     "args": {
+      "host": "box",
+      "kind": "dynamic",
+      "listen_port": 41080
+     },
+     "expect": [
+      "\"index\":1"
+     ]
+    },
+    {
+     "tool": "ssh_tunnel_set",
+     "why": "-R: port 48080 on the server reaches this computer's test web server",
+     "args": {
+      "host": "box",
+      "kind": "remote",
+      "listen_port": 48080,
+      "to_host": "127.0.0.1",
+      "to_port": "${server.port}"
+     },
+     "expect": [
+      "\"index\":2"
+     ]
+    },
+    {
+     "tool": "ssh_tunnel_set",
+     "why": "A local tunnel without where it goes is refused",
+     "args": {
+      "host": "box",
+      "kind": "local",
+      "listen_port": 5000
+     },
+     "error": "to_host"
+    },
+    {
+     "tool": "ssh_tunnels",
+     "why": "All three, stopped, in OpenSSH's words",
+     "args": {
+      "host": "box"
+     },
+     "expect": [
+      "-L 46379:kwstudio-tunnel-cache:6379",
+      "-D 41080",
+      "-R 48080:127.0.0.1:",
+      "\"state\":\"stopped\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Local forward (-L)",
+   "purpose": "Starting it logs in (the host key is asked once), then a port here reaches the cache behind the server",
+   "steps": [
+    {
+     "run": [
+      "sh",
+      "-c",
+      "printf 'PING\\r\\n' | nc -w 3 127.0.0.1 46379"
+     ],
+     "why": "Before: nothing listens on 46379",
+     "absent": [
+      "+PONG"
+     ]
+    },
+    {
+     "tool": "ssh_tunnel_start",
+     "why": "Start: the first login asks the person to check the host key",
+     "args": {
+      "host": "box",
+      "index": 0,
+      "timeout_ms": 5000
+     },
+     "timeout": 20
+    },
+    {
+     "click": "Connect",
+     "why": "The person accepts the host key"
+    },
+    {
+     "tool": "ssh_tunnels",
+     "why": "Listening on 127.0.0.1:46379",
+     "args": {
+      "host": "box"
+     },
+     "retry": 20,
+     "expect": [
+      "\"listening_on\":\"127.0.0.1:46379\""
+     ]
+    },
+    {
+     "run": [
+      "sh",
+      "-c",
+      "printf 'PING\\r\\n' | nc -w 3 127.0.0.1 46379"
+     ],
+     "why": "The cache answers through the tunnel",
+     "expect": [
+      "+PONG"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dynamic forward (-D)",
+   "purpose": "A SOCKS proxy: a name only the server can resolve is reached through it",
+   "steps": [
+    {
+     "tool": "ssh_tunnel_start",
+     "why": "Start the proxy (the login is up already)",
+     "args": {
+      "host": "box",
+      "index": 1
+     },
+     "expect": [
+      "listening_on"
+     ]
+    },
+    {
+     "run": [
+      "sh",
+      "-c",
+      "printf 'PING\\r\\n' | nc -w 3 -X 5 -x 127.0.0.1:41080 kwstudio-tunnel-cache 6379"
+     ],
+     "why": "kwstudio-tunnel-cache is resolved and reached by the server",
+     "expect": [
+      "+PONG"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Remote forward (-R)",
+   "purpose": "A port on the server reaches this computer",
+   "steps": [
+    {
+     "tool": "ssh_tunnel_start",
+     "why": "The server listens on 48080",
+     "args": {
+      "host": "box",
+      "index": 2
+     },
+     "expect": [
+      "48080"
+     ]
+    },
+    {
+     "tool": "ssh_terminal_open",
+     "why": "A terminal on the server",
+     "args": {
+      "host": "box"
+     },
+     "timeout": 40,
+     "save": {
+      "term": "/terminal"
+     }
+    },
+    {
+     "tool": "ssh_terminal_type",
+     "why": "From the server, the test web server here answers",
+     "args": {
+      "terminal": "${term}",
+      "text": "curl -s http://localhost:48080/text; echo\n",
+      "wait_for": "hello"
+     },
+     "timeout": 40,
+     "expect": [
+      "hello"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stop and remove",
+   "purpose": "A stopped tunnel no longer carries anything; removing one moves the others up",
+   "steps": [
+    {
+     "tool": "ssh_tunnel_stop",
+     "why": "Stop -L",
+     "args": {
+      "host": "box",
+      "index": 0
+     },
+     "expect": [
+      "\"state\":\"stopped\""
+     ]
+    },
+    {
+     "run": [
+      "sh",
+      "-c",
+      "printf 'PING\\r\\n' | nc -w 3 127.0.0.1 46379"
+     ],
+     "why": "Nothing answers on 46379 any more",
+     "absent": [
+      "+PONG"
+     ]
+    },
+    {
+     "tool": "ssh_tunnel_remove",
+     "why": "Remove it",
+     "args": {
+      "host": "box",
+      "index": 0
+     }
+    },
+    {
+     "tool": "ssh_tunnels",
+     "why": "-D is now index 0, still listening",
+     "args": {
+      "host": "box"
+     },
+     "expect": [
+      "\"index\":0",
+      "-D 41080",
+      "listening"
+     ],
+     "absent": [
+      "46379"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A database through SSH",
+   "purpose": "A database with no port open to this computer, reached through the host; directly it cannot be",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Through an unknown host: refused, saying why",
+     "args": {
+      "name": "nowhere",
+      "type": "postgres",
+      "host": "kwstudio-tunnel-pg",
+      "port": 5432,
+      "database": "behind",
+      "user": "postgres",
+      "password": "tunnel-only",
+      "ssh": "no-such-host"
+     },
+     "error": "no Remote Host named no-such-host"
+    },
+    {
+     "tool": "db_connection_set",
+     "why": "The database as the server sees it, through box",
+     "args": {
+      "name": "behind",
+      "type": "postgres",
+      "host": "kwstudio-tunnel-pg",
+      "port": 5432,
+      "database": "behind",
+      "user": "postgres",
+      "password": "tunnel-only",
+      "ssh": "box"
+     }
+    },
+    {
+     "tool": "db_connections",
+     "why": "Saved with its SSH host",
+     "expect": [
+      "\"ssh\":\"box\""
+     ],
+     "absent": [
+      "tunnel-only"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A query runs on the database behind the server",
+     "args": {
+      "connection": "behind",
+      "sql": "SELECT current_database() AS db, 6 * 7 AS answer"
+     },
+     "timeout": 60,
+     "expect": [
+      "behind",
+      "42"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Writes work too (it is a normal session)",
+     "args": {
+      "connection": "behind",
+      "sql": "CREATE TABLE IF NOT EXISTS kw_tunnel_probe (id INT)"
+     },
+     "timeout": 60
+    },
+    {
+     "tool": "db_tables",
+     "why": "The navigator's information through the tunnel",
+     "args": {
+      "connection": "behind"
+     },
+     "expect": [
+      "kw_tunnel_probe"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Clean up",
+     "args": {
+      "connection": "behind",
+      "sql": "DROP TABLE kw_tunnel_probe"
+     }
+    },
+    {
+     "tool": "db_connection_set",
+     "why": "The same database without SSH…",
+     "args": {
+      "name": "direct",
+      "type": "postgres",
+      "host": "kwstudio-tunnel-pg",
+      "port": 5432,
+      "database": "behind",
+      "user": "postgres",
+      "password": "tunnel-only"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "…cannot be reached: it is only on the private network",
+     "args": {
+      "connection": "direct",
+      "sql": "SELECT 1"
+     },
+     "timeout": 60,
+     "error": ""
+    }
+   ]
+  },
+  {
+   "name": "The window",
+   "purpose": "The host's Tunnels dialog shows the tunnels",
+   "steps": [
+    {
+     "tool": "ssh_tunnels_show",
+     "why": "Show it",
+     "args": {
+      "host": "box"
+     },
+     "expect": [
+      "Tunnels — box"
+     ]
+    }
+   ]
+  }
+ ],
+ "needs_containers": [
+  "kwstudio-tunnel-pg",
+  "kwstudio-tunnel-cache"
+ ]
+}

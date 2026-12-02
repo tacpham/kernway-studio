@@ -1,0 +1,9 @@
+[package]
+name = "studio-sys"
+version = "0.1.0"
+edition = "2024"
+description = "kernway studio: OS helpers (shell commands, process trees, PATH lookup, config folder)"
+publish = false
+license-file = "../../LICENSE.md"
+
+[dependencies]

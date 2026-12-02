@@ -1,0 +1,414 @@
+{
+  "main": {
+    "prefix": "main",
+    "body": [
+      "fn main() {",
+      "\t$0",
+      "}"
+    ],
+    "description": "main() function"
+  },
+  "fn": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function"
+  },
+  "fn with return": {
+    "prefix": "fnr",
+    "body": [
+      "fn ${1:name}($2) -> ${3:i32} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function with return type"
+  },
+  "pub fn": {
+    "prefix": "pfn",
+    "body": [
+      "pub fn ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Public function"
+  },
+  "Test function": {
+    "prefix": "tfn",
+    "body": [
+      "#[test]",
+      "fn ${1:test_name}() {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Test function"
+  },
+  "Test module": {
+    "prefix": "tmod",
+    "body": [
+      "#[cfg(test)]",
+      "mod tests {",
+      "\tuse super::*;",
+      "",
+      "\t#[test]",
+      "\tfn ${1:it_works}() {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Test module"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "\t${2:field}: ${3:i32},",
+      "}$0"
+    ],
+    "description": "Struct"
+  },
+  "enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "\t${2:Variant},",
+      "}$0"
+    ],
+    "description": "Enum"
+  },
+  "impl": {
+    "prefix": "impl",
+    "body": [
+      "impl ${1:Type} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "impl block"
+  },
+  "impl trait": {
+    "prefix": "impl_for",
+    "body": [
+      "impl ${1:Trait} for ${2:Type} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "impl Trait for Type"
+  },
+  "trait": {
+    "prefix": "trait",
+    "body": [
+      "trait ${1:Name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Trait"
+  },
+  "mod": {
+    "prefix": "mod",
+    "body": [
+      "mod ${1:name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Module"
+  },
+  "if let": {
+    "prefix": "ifl",
+    "body": [
+      "if let ${1:Some(x)} = ${2:option} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if let pattern"
+  },
+  "while let": {
+    "prefix": "whilel",
+    "body": [
+      "while let ${1:Some(x)} = ${2:iter.next()} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while let pattern"
+  },
+  "match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:expr} {",
+      "\t${2:_} => {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "match expression"
+  },
+  "loop": {
+    "prefix": "loop",
+    "body": [
+      "loop {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Infinite loop"
+  },
+  "while": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while loop"
+  },
+  "for": {
+    "prefix": "for",
+    "body": [
+      "for ${1:x} in ${2:iter} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for loop"
+  },
+  "println!": {
+    "prefix": "p",
+    "body": "println!(\"$0\");",
+    "description": "println!(\"\")"
+  },
+  "println! debug": {
+    "prefix": "pd",
+    "body": "println!(\"{:?}\", $0);",
+    "description": "println!(\"{:?}\", ...)"
+  },
+  "println! pretty debug": {
+    "prefix": "ppd",
+    "body": "println!(\"{:#?}\", $0);",
+    "description": "println!(\"{:#?}\", ...)"
+  },
+  "dbg!": {
+    "prefix": "d",
+    "body": "dbg!($0);",
+    "description": "dbg!(...)"
+  },
+  "assert_eq!": {
+    "prefix": "ae",
+    "body": "assert_eq!($1, $2);$0",
+    "description": "assert_eq!(left, right)"
+  },
+  "#[allow]": {
+    "prefix": "allow",
+    "body": "#[allow(${1:dead_code})]$0",
+    "description": "#[allow(...)] attribute"
+  },
+  "#[derive]": {
+    "prefix": "derive",
+    "body": "#[derive(${1:Debug, Clone})]$0",
+    "description": "#[derive(...)] attribute"
+  },
+  "const": {
+    "prefix": "const",
+    "body": "const ${1:NAME}: ${2:u32} = ${3:0};$0",
+    "description": "Constant"
+  },
+  "todo!": {
+    "prefix": "todo",
+    "body": "todo!($0)",
+    "description": "todo!()"
+  },
+  "Postfix: let": {
+    "kind": "postfix",
+    "prefix": "let",
+    "body": "let ${1:${NAME}} = ${EXPR};$0",
+    "description": "let name = expr;"
+  },
+  "Postfix: letm": {
+    "kind": "postfix",
+    "prefix": "letm",
+    "body": "let mut ${1:${NAME}} = ${EXPR};$0",
+    "description": "let mut name = expr;"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if expr { }"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if !(${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if !expr { }"
+  },
+  "Postfix: match": {
+    "kind": "postfix",
+    "prefix": "match",
+    "body": [
+      "match ${EXPR} {",
+      "\t${1:_} => {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "match expr { }"
+  },
+  "Postfix: while": {
+    "kind": "postfix",
+    "prefix": "while",
+    "body": [
+      "while ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while expr { }"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for ${1:x} in ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for x in expr { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: ref": {
+    "kind": "postfix",
+    "prefix": "ref",
+    "body": "&${EXPR}$0",
+    "description": "&expr"
+  },
+  "Postfix: refm": {
+    "kind": "postfix",
+    "prefix": "refm",
+    "body": "&mut ${EXPR}$0",
+    "description": "&mut expr"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR};$0",
+    "description": "return expr;"
+  },
+  "Postfix: ok": {
+    "kind": "postfix",
+    "prefix": "ok",
+    "body": "Ok(${EXPR})$0",
+    "description": "Ok(expr)"
+  },
+  "Postfix: err": {
+    "kind": "postfix",
+    "prefix": "err",
+    "body": "Err(${EXPR})$0",
+    "description": "Err(expr)"
+  },
+  "Postfix: some": {
+    "kind": "postfix",
+    "prefix": "some",
+    "body": "Some(${EXPR})$0",
+    "description": "Some(expr)"
+  },
+  "Postfix: box": {
+    "kind": "postfix",
+    "prefix": "box",
+    "body": "Box::new(${EXPR})$0",
+    "description": "Box::new(expr)"
+  },
+  "Postfix: dbg": {
+    "kind": "postfix",
+    "prefix": "dbg",
+    "body": "dbg!(${EXPR})$0",
+    "description": "dbg!(expr)"
+  },
+  "Postfix: print": {
+    "kind": "postfix",
+    "prefix": "print",
+    "body": "println!(\"{}\", ${EXPR});$0",
+    "description": "println!(\"{}\", expr);"
+  },
+  "Postfix: lambda": {
+    "kind": "postfix",
+    "prefix": "lambda",
+    "body": "|| ${EXPR}$0",
+    "description": "|| expr"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "while"
+  },
+  "Surround: loop": {
+    "kind": "surround",
+    "prefix": "loop",
+    "body": [
+      "loop {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "loop"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for ${1:x} in ${2:iter} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "for"
+  },
+  "Surround: unsafe": {
+    "kind": "surround",
+    "prefix": "unsafe",
+    "body": [
+      "unsafe {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "unsafe block"
+  },
+  "Surround: block": {
+    "kind": "surround",
+    "prefix": "block",
+    "body": [
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "{ } block"
+  }
+}

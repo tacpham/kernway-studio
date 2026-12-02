@@ -1,0 +1,14 @@
+[
+  { "concept": "int", "purpose": "A number reads as written", "var": "count", "input": "$count = 3", "glance": ["3"] },
+  { "concept": "double", "purpose": "A decimal keeps its fraction", "var": "price", "input": "$price = 12.5", "glance": ["12.5"] },
+  { "concept": "$true", "purpose": "A boolean, as PowerShell writes it", "var": "vip", "input": "$vip = $true", "glance": ["True"] },
+  { "concept": "string", "purpose": "Text in quotes", "var": "name", "input": "$name = \"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "$null", "purpose": "$null is shown as null", "var": "nothing", "input": "$nothing = $null", "glance": ["null"] },
+  { "concept": "array @()", "purpose": "An array shows its elements", "var": "items", "input": "@(10, 20, 30)", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "hashtable @{}", "purpose": "A hashtable shows its entries", "var": "prices", "input": "@{ tea = 4 }", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "[ordered] hashtable", "purpose": "An ordered dictionary keeps its order", "var": "ordered", "input": "[ordered]@{ first = 1; second = 2 }", "glance": ["first", "second"] },
+  { "concept": "[pscustomobject]", "purpose": "A custom object shows its properties", "var": "order", "input": "[pscustomobject]@{ id = 7; customer = \"ann\" }", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "ArrayList", "purpose": "A .NET list shows its elements", "var": "list", "input": "[System.Collections.ArrayList]@(\"a\", \"b\")", "glance": ["a", "b"] },
+  { "concept": "DateTime (Get-Date)", "purpose": "A date reads as a date", "var": "day", "input": "Get-Date -Year 2026 -Month 12 -Day 1", "glance": ["2026"] },
+  { "concept": "scriptblock", "purpose": "A script block shows its code", "var": "block", "input": "{ param($x) $x * $x }", "glance": ["$x * $x"] }
+]

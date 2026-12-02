@@ -1,0 +1,12 @@
+[
+  { "concept": "i32", "purpose": "A whole number reads as written", "var": "count", "input": "var count: i32 = 3", "glance": ["3"] },
+  { "concept": "f64", "purpose": "A decimal keeps its fraction", "var": "price", "input": "var price: f64 = 12.5", "glance": ["12.5"] },
+  { "concept": "bool", "purpose": "true / false", "var": "vip", "input": "var vip = true", "glance": ["true"] },
+  { "concept": "slice of bytes (string)", "purpose": "A []const u8 reads as text, not as a pointer and a length", "var": "name", "input": "\"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "optional (null)", "purpose": "An empty optional says null", "var": "nickname", "input": "?[]const u8 = null", "glance": ["null"] },
+  { "concept": "optional (value)", "purpose": "An optional with a value shows it", "var": "coupon", "input": "?[]const u8 = \"TET\"", "glance": ["TET"] },
+  { "concept": "array", "purpose": "An array shows its elements", "var": "items", "input": "[_]i32{ 10, 20, 30 }", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "struct", "purpose": "A struct opens to its fields", "var": "order", "input": "Order{ .id = 7, .customer = \"ann\" }", "children": ["7", "ann"] },
+  { "concept": "enum", "purpose": "An enum shows its tag's name", "var": "status", "input": "Status.paid", "glance": ["paid"] },
+  { "concept": "tagged union", "purpose": "A union shows its active field and value", "var": "payment", "input": "Payment{ .card = \"4242\" }", "glance": ["card"], "children": ["4242"] }
+]

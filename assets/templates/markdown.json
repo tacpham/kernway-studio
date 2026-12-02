@@ -1,0 +1,101 @@
+{
+  "Link": {
+    "prefix": "link",
+    "body": "[${1:text}](${2:url})$0",
+    "description": "[text](url)"
+  },
+  "Image": {
+    "prefix": "img",
+    "body": "![${1:alt}](${2:url})$0",
+    "description": "![alt](url)"
+  },
+  "Code block": {
+    "prefix": "code",
+    "body": [
+      "```${1|java,kotlin,rust,go,python,javascript,typescript,bash,sql,json,yaml,xml|}",
+      "$0",
+      "```"
+    ],
+    "description": "Fenced code block"
+  },
+  "Table": {
+    "prefix": "table",
+    "body": [
+      "| ${1:Column} | ${2:Column} |",
+      "| --- | --- |",
+      "| ${3:value} | ${4:value} |$0"
+    ],
+    "description": "Table"
+  },
+  "Heading 1": {
+    "prefix": "h1",
+    "body": "# $0",
+    "description": "Heading level 1"
+  },
+  "Heading 2": {
+    "prefix": "h2",
+    "body": "## $0",
+    "description": "Heading level 2"
+  },
+  "Heading 3": {
+    "prefix": "h3",
+    "body": "### $0",
+    "description": "Heading level 3"
+  },
+  "Task": {
+    "prefix": "todo",
+    "body": "- [ ] $0",
+    "description": "- [ ] task"
+  },
+  "Quote": {
+    "prefix": "quote",
+    "body": "> $0",
+    "description": "> quote"
+  },
+  "Details": {
+    "prefix": "details",
+    "body": [
+      "<details>",
+      "<summary>${1:Summary}</summary>",
+      "",
+      "$0",
+      "",
+      "</details>"
+    ],
+    "description": "<details> collapsible section"
+  },
+  "Surround: Bold": {
+    "kind": "surround",
+    "prefix": "bold",
+    "body": "**${SELECTION}**$0",
+    "description": "**selection**"
+  },
+  "Surround: Italic": {
+    "kind": "surround",
+    "prefix": "italic",
+    "body": "*${SELECTION}*$0",
+    "description": "*selection*"
+  },
+  "Surround: Inline code": {
+    "kind": "surround",
+    "prefix": "code",
+    "body": "`${SELECTION}`$0",
+    "description": "`selection`"
+  },
+  "Surround: Code block": {
+    "kind": "surround",
+    "prefix": "codeblock",
+    "body": [
+      "```${1|java,kotlin,rust,go,python,javascript,typescript,bash,sql,json,yaml,xml|}",
+      "${SELECTION}",
+      "```$0"
+    ],
+    "description": "Fenced code block"
+  },
+  "Surround: Link": {
+    "kind": "surround",
+    "prefix": "link",
+    "body": "[${SELECTION}](${1:url})$0",
+    "description": "[selection](url)"
+  }
+}

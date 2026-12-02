@@ -1,0 +1,561 @@
+{
+  "Auto property": {
+    "prefix": "prop",
+    "body": "public ${1:int} ${2:MyProperty} { get; set; }$0",
+    "description": "Simple property"
+  },
+  "Auto property, private setter": {
+    "prefix": "propg",
+    "body": "public ${1:int} ${2:MyProperty} { get; private set; }$0",
+    "description": "Property with private setter"
+  },
+  "Property with backing field": {
+    "prefix": "propfull",
+    "body": [
+      "private ${1:int} ${2:myField};",
+      "",
+      "public $1 ${3:MyProperty}",
+      "{",
+      "\tget => $2;",
+      "\tset => $2 = value;",
+      "}$0"
+    ],
+    "description": "Property with backing field"
+  },
+  "Constructor": {
+    "prefix": "ctor",
+    "body": [
+      "public ${1:${FILE_STEM}}($2)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Constructor"
+  },
+  "Console.WriteLine": {
+    "prefix": "cw",
+    "body": "Console.WriteLine($0);",
+    "description": "Console.WriteLine"
+  },
+  "for": {
+    "prefix": "for",
+    "body": [
+      "for (var ${1:i} = 0; $1 < ${2:length}; $1++)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Simple for loop"
+  },
+  "for reverse": {
+    "prefix": "forr",
+    "body": [
+      "for (var ${1:i} = ${2:length} - 1; $1 >= 0; $1--)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Reverse for loop"
+  },
+  "foreach": {
+    "prefix": "foreach",
+    "body": [
+      "foreach (var ${1:item} in ${2:collection})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "foreach block"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "if statement"
+  },
+  "else": {
+    "prefix": "else",
+    "body": [
+      "else",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "else statement"
+  },
+  "while": {
+    "prefix": "while",
+    "body": [
+      "while (${1:condition})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "while loop"
+  },
+  "do": {
+    "prefix": "do",
+    "body": [
+      "do",
+      "{",
+      "\t$0",
+      "} while (${1:condition});"
+    ],
+    "description": "do...while loop"
+  },
+  "try / catch": {
+    "prefix": "try",
+    "body": [
+      "try",
+      "{",
+      "\t$1",
+      "}",
+      "catch (${2:Exception} ${3:e})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "try catch"
+  },
+  "try / finally": {
+    "prefix": "tryf",
+    "body": [
+      "try",
+      "{",
+      "\t$1",
+      "}",
+      "finally",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "try finally"
+  },
+  "using": {
+    "prefix": "using",
+    "body": [
+      "using (var ${1:resource} = ${2:Create()})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "using statement"
+  },
+  "switch": {
+    "prefix": "switch",
+    "body": [
+      "switch (${1:expression})",
+      "{",
+      "\tcase ${2:value}:",
+      "\t\t$0",
+      "\t\tbreak;",
+      "\tdefault:",
+      "\t\tbreak;",
+      "}"
+    ],
+    "description": "switch statement"
+  },
+  "class": {
+    "prefix": "class",
+    "body": [
+      "public class ${1:${FILE_STEM}}",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Class"
+  },
+  "interface": {
+    "prefix": "interface",
+    "body": [
+      "public interface ${1:I${FILE_STEM}}",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Interface"
+  },
+  "enum": {
+    "prefix": "enum",
+    "body": [
+      "public enum ${1:Name}",
+      "{",
+      "\t${2:Value}$0",
+      "}"
+    ],
+    "description": "Enum"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": [
+      "public struct ${1:Name}",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Struct"
+  },
+  "record": {
+    "prefix": "record",
+    "body": "public record ${1:Name}(${2:int Id});$0",
+    "description": "Record"
+  },
+  "static int Main": {
+    "prefix": "sim",
+    "body": [
+      "static int Main(string[] args)",
+      "{",
+      "\t$0",
+      "\treturn 0;",
+      "}"
+    ],
+    "description": "static int Main"
+  },
+  "static void Main": {
+    "prefix": "svm",
+    "body": [
+      "static void Main(string[] args)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "static void Main"
+  },
+  "namespace": {
+    "prefix": "ns",
+    "body": [
+      "namespace ${1:MyNamespace}",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Namespace"
+  },
+  "throw new": {
+    "prefix": "thr",
+    "body": "throw new ${1:InvalidOperationException}($2);$0",
+    "description": "throw new"
+  },
+  "lock": {
+    "prefix": "lock",
+    "body": [
+      "lock (${1:this})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "lock statement"
+  },
+  "Region": {
+    "prefix": "region",
+    "body": [
+      "#region ${1:Name}",
+      "$0",
+      "#endregion"
+    ],
+    "description": "#region"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "var ${1:${NAME}} = ${EXPR};$0",
+    "description": "var name = expr;"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR};$0",
+    "description": "return expr;"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if (${EXPR})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr) { }"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if (!(${EXPR}))",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (!expr) { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: null": {
+    "kind": "postfix",
+    "prefix": "null",
+    "body": [
+      "if (${EXPR} == null)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr == null) { }"
+  },
+  "Postfix: notnull": {
+    "kind": "postfix",
+    "prefix": "notnull",
+    "body": [
+      "if (${EXPR} != null)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != null) { }"
+  },
+  "Postfix: nn": {
+    "kind": "postfix",
+    "prefix": "nn",
+    "body": [
+      "if (${EXPR} != null)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != null) { }"
+  },
+  "Postfix: foreach": {
+    "kind": "postfix",
+    "prefix": "foreach",
+    "body": [
+      "foreach (var ${1:item} in ${EXPR})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "foreach (var x in expr) { }"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for (var ${1:i} = 0; $1 < ${EXPR}; $1++)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (var i = 0; i < expr; i++) { }"
+  },
+  "Postfix: forr": {
+    "kind": "postfix",
+    "prefix": "forr",
+    "body": [
+      "for (var ${1:i} = ${EXPR} - 1; $1 >= 0; $1--)",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (var i = expr - 1; i >= 0; i--) { }"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: cast": {
+    "kind": "postfix",
+    "prefix": "cast",
+    "body": "((${1:object}) ${EXPR})$0",
+    "description": "Surrounds expression with cast"
+  },
+  "Postfix: throw": {
+    "kind": "postfix",
+    "prefix": "throw",
+    "body": "throw ${EXPR};$0",
+    "description": "throw expr;"
+  },
+  "Postfix: using": {
+    "kind": "postfix",
+    "prefix": "using",
+    "body": [
+      "using (${EXPR})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "using (expr) { }"
+  },
+  "Postfix: await": {
+    "kind": "postfix",
+    "prefix": "await",
+    "body": "await ${EXPR}$0",
+    "description": "await expr"
+  },
+  "Postfix: while": {
+    "kind": "postfix",
+    "prefix": "while",
+    "body": [
+      "while (${EXPR})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "while (expr) { }"
+  },
+  "Postfix: lock": {
+    "kind": "postfix",
+    "prefix": "lock",
+    "body": [
+      "lock (${EXPR})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "lock (expr) { }"
+  },
+  "Postfix: arg": {
+    "kind": "postfix",
+    "prefix": "arg",
+    "body": "${1:Method}(${EXPR})$0",
+    "description": "Method(expr)"
+  },
+  "Postfix: cw": {
+    "kind": "postfix",
+    "prefix": "cw",
+    "body": "Console.WriteLine(${EXPR});$0",
+    "description": "Console.WriteLine(expr);"
+  },
+  "Postfix: switch": {
+    "kind": "postfix",
+    "prefix": "switch",
+    "body": [
+      "switch (${EXPR})",
+      "{",
+      "\tcase ${1:value}:",
+      "\t\t$0",
+      "\t\tbreak;",
+      "\tdefault:",
+      "\t\tbreak;",
+      "}"
+    ],
+    "description": "switch (expr) { }"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if (${1:condition})",
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: if / else": {
+    "kind": "surround",
+    "prefix": "ifelse",
+    "body": [
+      "if (${1:condition})",
+      "{",
+      "\t${SELECTION}",
+      "}",
+      "else",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while (${1:condition})",
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "while"
+  },
+  "Surround: try / catch": {
+    "kind": "surround",
+    "prefix": "try",
+    "body": [
+      "try",
+      "{",
+      "\t${SELECTION}",
+      "}",
+      "catch (${1:Exception} ${2:e})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch"
+  },
+  "Surround: try / finally": {
+    "kind": "surround",
+    "prefix": "tryf",
+    "body": [
+      "try",
+      "{",
+      "\t${SELECTION}",
+      "}",
+      "finally",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / finally"
+  },
+  "Surround: using": {
+    "kind": "surround",
+    "prefix": "using",
+    "body": [
+      "using (var ${1:resource} = ${2:Create()})",
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "using"
+  },
+  "Surround: lock": {
+    "kind": "surround",
+    "prefix": "lock",
+    "body": [
+      "lock (${1:this})",
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "lock"
+  },
+  "Surround: region": {
+    "kind": "surround",
+    "prefix": "region",
+    "body": [
+      "#region ${1:Name}",
+      "${SELECTION}",
+      "#endregion$0"
+    ],
+    "description": "#region"
+  },
+  "Surround: braces": {
+    "kind": "surround",
+    "prefix": "braces",
+    "body": [
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "{ }"
+  }
+}

@@ -1,0 +1,421 @@
+{
+  "about": "External tools kernway installs on demand (pinned, verified). Written by scripts/tools-manifest.py.",
+  "mirror": "",
+  "tools": {
+    "rust-analyzer": {
+      "version": "2026-11-23",
+      "license": "MIT OR Apache-2.0",
+      "homepage": "https://rust-analyzer.github.io",
+      "source": "https://github.com/rust-lang/rust-analyzer",
+      "assets": {
+        "macos-aarch64": {
+          "upstream": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-23/rust-analyzer-aarch64-apple-darwin.gz",
+          "file": "rust-analyzer-2026-11-23-aarch64-apple-darwin.gz",
+          "sha256": "9d996784c9bc811642edd9d993c8c85e12c7111463a8e426d5e74c27da1bc0a5",
+          "size": 14346545
+        },
+        "macos-x86_64": {
+          "upstream": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-23/rust-analyzer-x86_64-apple-darwin.gz",
+          "file": "rust-analyzer-2026-11-23-x86_64-apple-darwin.gz",
+          "sha256": "4673e51749f937567b77813ef12621b6e11e6ba9c1b591c58f8a98fbbc9f5bac",
+          "size": 15030141
+        },
+        "linux-x86_64": {
+          "upstream": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-23/rust-analyzer-x86_64-unknown-linux-gnu.gz",
+          "file": "rust-analyzer-2026-11-23-x86_64-unknown-linux-gnu.gz",
+          "sha256": "99748126069cc1360e2729e45ae7b563a2b885def41c0d600de8e5977a7adf13",
+          "size": 15737791
+        },
+        "linux-aarch64": {
+          "upstream": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-23/rust-analyzer-aarch64-unknown-linux-gnu.gz",
+          "file": "rust-analyzer-2026-11-23-aarch64-unknown-linux-gnu.gz",
+          "sha256": "cf7e9c2cd34540da92473d47f0866c9515425da01116e7aaca988c9b19408285",
+          "size": 15161142
+        },
+        "windows-x86_64": {
+          "upstream": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-23/rust-analyzer-x86_64-pc-windows-msvc.zip",
+          "file": "rust-analyzer-2026-11-23-x86_64-pc-windows-msvc.zip",
+          "sha256": "6d0c3835155bb1fbee9d93d1eca4270251e08cb9a4621dbcadaf7450a6a4add2",
+          "size": 18147240
+        },
+        "windows-aarch64": {
+          "upstream": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-23/rust-analyzer-aarch64-pc-windows-msvc.zip",
+          "file": "rust-analyzer-2026-11-23-aarch64-pc-windows-msvc.zip",
+          "sha256": "c4bee363bec04ca721beb3a90a996d799ecfd94fe8128d65814f6d1ca844343d",
+          "size": 16194559
+        }
+      }
+    },
+    "netcoredbg": {
+      "version": "3.2.0-1092",
+      "license": "MIT",
+      "homepage": "https://github.com/Samsung/netcoredbg",
+      "source": "https://github.com/Samsung/netcoredbg",
+      "assets": {
+        "macos-aarch64": {
+          "upstream": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-osx-arm64.zip",
+          "file": "netcoredbg-3.2.0-1092-osx-arm64.zip",
+          "sha256": "f4fa33b3ff874910cc184b4bb3b9c56d0abdf5c6521cee0b144d7c6e4a6e59ea",
+          "size": 3389504
+        },
+        "linux-x86_64": {
+          "upstream": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-amd64.tar.gz",
+          "file": "netcoredbg-3.2.0-1092-linux-amd64.tar.gz",
+          "sha256": "080eb3b2d2152465f599d3b33d1ee6e747794e11cc0a3773ec689f5e5f2c5afa",
+          "size": 3510717
+        },
+        "linux-aarch64": {
+          "upstream": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-arm64.tar.gz",
+          "file": "netcoredbg-3.2.0-1092-linux-arm64.tar.gz",
+          "sha256": "065ff49badec8a695dbea2de6ab6a330c774a191e426a217ab8cc05250627ccb",
+          "size": 3424271
+        },
+        "windows-x86_64": {
+          "upstream": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-win64.zip",
+          "file": "netcoredbg-3.2.0-1092-win64.zip",
+          "sha256": "3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a",
+          "size": 3524161
+        }
+      }
+    },
+    "jdtls": {
+      "version": "1.63.0",
+      "license": "EPL-2.0",
+      "requires": "java21",
+      "homepage": "https://github.com/eclipse-jdtls/eclipse.jdt.ls",
+      "source": "https://github.com/eclipse-jdtls/eclipse.jdt.ls",
+      "assets": {
+        "any": {
+          "upstream": "https://download.eclipse.org/jdtls/milestones/1.63.0/jdt-language-server-1.63.0-202610191322.tar.gz",
+          "file": "jdt-language-server-1.63.0-202610191322.tar.gz",
+          "sha256": "b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4",
+          "size": 51143565
+        }
+      }
+    },
+    "pyright": {
+      "version": "1.1.414",
+      "license": "MIT",
+      "requires": "node",
+      "homepage": "https://github.com/microsoft/pyright",
+      "source": "https://github.com/microsoft/pyright",
+      "entry": "package/langserver.index.js",
+      "assets": {
+        "any": {
+          "upstream": "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz",
+          "file": "pyright-1.1.414.tgz",
+          "sha256": "bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42",
+          "size": 4226827
+        }
+      }
+    },
+    "typescript-language-server": {
+      "version": "6.1.0",
+      "license": "Apache-2.0",
+      "requires": "node",
+      "homepage": "https://github.com/typescript-language-server/typescript-language-server",
+      "source": "https://github.com/typescript-language-server/typescript-language-server",
+      "entry": "package/lib/cli.mjs",
+      "assets": {
+        "any": {
+          "upstream": "https://registry.npmjs.org/typescript-language-server/-/typescript-language-server-6.1.0.tgz",
+          "file": "typescript-language-server-6.1.0.tgz",
+          "sha256": "7e32f3958f4ce9f6e5d7169dd091602456896d2768a62a32b5abc62ea51767b0",
+          "size": 523059
+        }
+      }
+    },
+    "typescript": {
+      "version": "5.9.3",
+      "license": "Apache-2.0",
+      "requires": "node",
+      "homepage": "https://www.typescriptlang.org",
+      "source": "https://github.com/microsoft/TypeScript",
+      "assets": {
+        "any": {
+          "upstream": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+          "file": "typescript-5.9.3.tgz",
+          "sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+          "size": 4377468
+        }
+      }
+    },
+    "csharp-ls": {
+      "version": "0.29.0",
+      "license": "MIT",
+      "requires": "dotnet",
+      "homepage": "https://github.com/razzmatazz/csharp-language-server",
+      "source": "https://github.com/razzmatazz/csharp-language-server",
+      "assets": {
+        "dotnet11": {
+          "upstream": "https://api.nuget.org/v3-flatcontainer/csharp-ls/0.29.0/csharp-ls.0.29.0.nupkg",
+          "file": "csharp-ls.0.29.0.nupkg",
+          "sha256": "461bf3070d9656254d1f881f648450289178ea07b262f5aa39ef0e744e91c543",
+          "size": 22073392
+        },
+        "dotnet10": {
+          "upstream": "https://api.nuget.org/v3-flatcontainer/csharp-ls/0.20.0/csharp-ls.0.20.0.nupkg",
+          "file": "csharp-ls.0.20.0.nupkg",
+          "sha256": "3aa6a91990a7e2af12659879363f062dac5c66835d30e78d54fc38ddbc4c120d",
+          "size": 24629729
+        },
+        "dotnet9": {
+          "upstream": "https://api.nuget.org/v3-flatcontainer/csharp-ls/0.20.0/csharp-ls.0.20.0.nupkg",
+          "file": "csharp-ls.0.20.0.nupkg",
+          "sha256": "3aa6a91990a7e2af12659879363f062dac5c66835d30e78d54fc38ddbc4c120d",
+          "size": 24629729
+        },
+        "dotnet8": {
+          "upstream": "https://api.nuget.org/v3-flatcontainer/csharp-ls/0.15.0/csharp-ls.0.15.0.nupkg",
+          "file": "csharp-ls.0.15.0.nupkg",
+          "sha256": "169d43db3e31d9ef39cf820ee3141e9ed4bb75baa1153ddefc13d99b47792f93",
+          "size": 39963402
+        },
+        "dotnet7": {
+          "upstream": "https://api.nuget.org/v3-flatcontainer/csharp-ls/0.10.0/csharp-ls.0.10.0.nupkg",
+          "file": "csharp-ls.0.10.0.nupkg",
+          "sha256": "d6df14d90e252258f64306e77af00c30672ab693e1e7393405dec41daeeabc22",
+          "size": 20074241
+        }
+      }
+    },
+    "gopls": {
+      "version": "v0.24.0",
+      "license": "BSD-3-Clause",
+      "homepage": "https://pkg.go.dev/golang.org/x/tools/gopls",
+      "source": "https://go.googlesource.com/tools",
+      "build": "go install golang.org/x/tools/gopls@v0.24.0",
+      "assets": {
+        "macos-aarch64": {
+          "upstream": null,
+          "file": "gopls-v0.24.0-macos-aarch64",
+          "sha256": null
+        },
+        "macos-x86_64": {
+          "upstream": null,
+          "file": "gopls-v0.24.0-macos-x86_64",
+          "sha256": null
+        },
+        "linux-x86_64": {
+          "upstream": null,
+          "file": "gopls-v0.24.0-linux-x86_64",
+          "sha256": null
+        },
+        "linux-aarch64": {
+          "upstream": null,
+          "file": "gopls-v0.24.0-linux-aarch64",
+          "sha256": null
+        },
+        "windows-x86_64": {
+          "upstream": null,
+          "file": "gopls-v0.24.0-windows-x86_64.exe",
+          "sha256": null
+        }
+      }
+    },
+    "cargo-llvm-cov": {
+      "version": "0.9.2",
+      "license": "Apache-2.0 OR MIT",
+      "requires": "rustup",
+      "homepage": "https://github.com/taiki-e/cargo-llvm-cov",
+      "source": "https://github.com/taiki-e/cargo-llvm-cov",
+      "assets": {
+        "macos-aarch64": {
+          "upstream": "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-aarch64-apple-darwin.tar.gz",
+          "file": "cargo-llvm-cov-0.9.2-aarch64-apple-darwin.tar.gz",
+          "sha256": "5cd0bf7da3ccedd8cfbd7bf4eaad9083d3f1d47e6633e0c5fab2aeae3d1b2d2e",
+          "size": 1501869
+        },
+        "macos-x86_64": {
+          "upstream": "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-x86_64-apple-darwin.tar.gz",
+          "file": "cargo-llvm-cov-0.9.2-x86_64-apple-darwin.tar.gz",
+          "sha256": "07dbf196c2ad47ca6b30af993c19a6f487989c4986dc963d347d256bf814acd5",
+          "size": 1623888
+        },
+        "linux-x86_64": {
+          "upstream": "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz",
+          "file": "cargo-llvm-cov-0.9.2-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "1e0ed5c64f11e9217f7b9d7c776b3125eab26f27d49313919c909881a2fc7cff",
+          "size": 1726124
+        },
+        "linux-aarch64": {
+          "upstream": "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-aarch64-unknown-linux-gnu.tar.gz",
+          "file": "cargo-llvm-cov-0.9.2-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "150331cd34177e52ec9aed2e32dfe624714030752b5436595281af15c778e38e",
+          "size": 1616398
+        },
+        "windows-x86_64": {
+          "upstream": "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-x86_64-pc-windows-msvc.zip",
+          "file": "cargo-llvm-cov-0.9.2-x86_64-pc-windows-msvc.zip",
+          "sha256": "cba914b8099201f4133706856fb155926b1dbbb54fb4e309c7af85cd3a3ef8b6",
+          "size": 1603676
+        },
+        "windows-aarch64": {
+          "upstream": "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.2/cargo-llvm-cov-aarch64-pc-windows-msvc.zip",
+          "file": "cargo-llvm-cov-0.9.2-aarch64-pc-windows-msvc.zip",
+          "sha256": "0f40a1693673ffa16e28df5b2f632343e71659a70aaca2e381f0f822b6b291a2",
+          "size": 1452371
+        }
+      }
+    },
+    "coverage.py": {
+      "version": "7.17.5",
+      "license": "Apache-2.0",
+      "requires": "python3",
+      "homepage": "https://coverage.readthedocs.io",
+      "source": "https://github.com/nedbat/coveragepy",
+      "assets": {
+        "any": {
+          "upstream": "https://files.pythonhosted.org/packages/6e/df/233499b340a1ddbd177ef662e3f98d20989b4ebe76e0ab676afc4541a400/coverage-7.17.5-py3-none-any.whl",
+          "file": "coverage-7.17.5-py3-none-any.whl",
+          "sha256": "6365cc9f34508faeaaf59ff82b45f6bbda0c823c731039edabc2bd8e774879a7",
+          "size": 221196
+        }
+      }
+    },
+    "js-debug": {
+      "version": "1.140.1",
+      "license": "MIT",
+      "requires": "node",
+      "homepage": "https://github.com/microsoft/vscode-js-debug",
+      "source": "https://github.com/microsoft/vscode-js-debug",
+      "entry": "js-debug/src/dapDebugServer.js",
+      "assets": {
+        "any": {
+          "upstream": "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.1/js-debug-dap-v1.140.1.tar.gz",
+          "file": "js-debug-dap-v1.140.1.tar.gz",
+          "sha256": "c72fab31bcbfdce6ad1f42adfd28eff8d4681dd3b03b5e2e6f9e72e6f9927faf",
+          "size": 1249566
+        }
+      }
+    },
+    "asm-lsp": {
+      "version": "0.10.1",
+      "license": "BSD-2-Clause",
+      "homepage": "https://github.com/bergercookie/asm-lsp",
+      "source": "https://github.com/bergercookie/asm-lsp",
+      "build": "cargo install asm-lsp --version 0.10.1 --locked",
+      "assets": {
+        "macos-aarch64": {
+          "upstream": "https://github.com/bergercookie/asm-lsp/releases/download/v0.10.1/asm-lsp-aarch64-apple-darwin.tar.gz",
+          "file": "asm-lsp-0.10.1-aarch64-apple-darwin.tar.gz",
+          "sha256": "affc8917d5bb6f44805c2e964ad07cf7e0799ecfaa7686f7a5cea9efa00bc575",
+          "size": 3077825
+        },
+        "macos-x86_64": {
+          "upstream": "https://github.com/bergercookie/asm-lsp/releases/download/v0.10.1/asm-lsp-x86_64-apple-darwin.tar.gz",
+          "file": "asm-lsp-0.10.1-x86_64-apple-darwin.tar.gz",
+          "sha256": "900c0c95bb2cf0a65102beb09031496e3ed2d31b85dbbe3ef8cae5ffbe493a07",
+          "size": 3201681
+        },
+        "linux-x86_64": {
+          "upstream": "https://github.com/bergercookie/asm-lsp/releases/download/v0.10.1/asm-lsp-x86_64-unknown-linux-gnu.tar.gz",
+          "file": "asm-lsp-0.10.1-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "2a2f386c10348e365df484d5c66d084813e7dbf8ab4e9eb7a7cc0bb0acf2f8f8",
+          "size": 3467525
+        }
+      }
+    },
+    "kotlin-lsp": {
+      "version": "271.2085.0",
+      "license": "Apache-2.0 (with proprietary JetBrains components)",
+      "homepage": "https://github.com/Kotlin/kotlin-lsp",
+      "source": "https://github.com/Kotlin/kotlin-lsp",
+      "assets": {
+        "macos-aarch64": {
+          "upstream": "https://download.jetbrains.com/language-server/kotlin-server/271.2085.0/kotlin-server-271.2085.0-aarch64.sit",
+          "file": "kotlin-server-271.2085.0-aarch64.sit",
+          "sha256": "2d22388f58be6f4dfa7a8f18c1e231871164dcacc16e407559029d7232816b4a",
+          "size": 364034034
+        },
+        "macos-x86_64": {
+          "upstream": "https://download.jetbrains.com/language-server/kotlin-server/271.2085.0/kotlin-server-271.2085.0.sit",
+          "file": "kotlin-server-271.2085.0.sit",
+          "sha256": "68457ab1825331e3eac85191b7c32737cbd8993867f5a9c50dfe012c5509e8f7",
+          "size": 366007900
+        },
+        "linux-x86_64": {
+          "upstream": "https://download.jetbrains.com/language-server/kotlin-server/271.2085.0/kotlin-server-271.2085.0.tar.gz",
+          "file": "kotlin-server-271.2085.0.tar.gz",
+          "sha256": "e398e799027f41749ea33faa57470307d13d40f910961858c7e30adbd778ae08",
+          "size": 373436172
+        },
+        "linux-aarch64": {
+          "upstream": "https://download.jetbrains.com/language-server/kotlin-server/271.2085.0/kotlin-server-271.2085.0-aarch64.tar.gz",
+          "file": "kotlin-server-271.2085.0-aarch64.tar.gz",
+          "sha256": "877aee612a17dab48144466282a6414ec58ab428a10b97c7e13edd9b6b3dc96e",
+          "size": 372388749
+        },
+        "windows-x86_64": {
+          "upstream": "https://download.jetbrains.com/language-server/kotlin-server/271.2085.0/kotlin-server-271.2085.0.win.zip",
+          "file": "kotlin-server-271.2085.0.win.zip",
+          "sha256": "da210a7d84a06f855b8b7b04c5bd54936d270e79f3ea13a9c6ddc2f1046b2a98",
+          "size": 367152145
+        },
+        "windows-aarch64": {
+          "upstream": "https://download.jetbrains.com/language-server/kotlin-server/271.2085.0/kotlin-server-271.2085.0-aarch64.win.zip",
+          "file": "kotlin-server-271.2085.0-aarch64.win.zip",
+          "sha256": "7cce2ebb1a28e2500e2093015f9f862f39c99c2a626073272604c57bb57ec23b",
+          "size": 346701213
+        }
+      }
+    },
+    "groovy-language-server": {
+      "version": "2026-05-19-347d098",
+      "commit": "347d098a928707223ce44b52cc45174a6327a5f3",
+      "license": "Apache-2.0",
+      "requires": "jdk",
+      "homepage": "https://github.com/GroovyLanguageServer/groovy-language-server",
+      "source": "https://github.com/GroovyLanguageServer/groovy-language-server",
+      "build": "./gradlew shadowJar",
+      "entry": "build/libs/groovy-language-server-all.jar",
+      "assets": {
+        "any": {
+          "upstream": "https://codeload.github.com/GroovyLanguageServer/groovy-language-server/tar.gz/347d098a928707223ce44b52cc45174a6327a5f3",
+          "file": "groovy-language-server-347d098.tar.gz",
+          "sha256": "65b92676edf3e57df2afb6703bd40cbeada166fcea3bd4345605babb6e2036f4",
+          "size": 212325
+        }
+      }
+    },
+    "codelldb": {
+      "version": "1.12.3",
+      "license": "MIT (bundles LLVM LLDB: Apache-2.0 WITH LLVM-exception)",
+      "homepage": "https://github.com/vadimcn/codelldb",
+      "source": "https://github.com/vadimcn/codelldb",
+      "entry": "extension/adapter/codelldb",
+      "assets": {
+        "macos-aarch64": {
+          "upstream": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-arm64.vsix",
+          "file": "codelldb-1.12.3-darwin-arm64.vsix",
+          "sha256": "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91",
+          "size": 45390048
+        },
+        "macos-x86_64": {
+          "upstream": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix",
+          "file": "codelldb-1.12.3-darwin-x64.vsix",
+          "sha256": "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8",
+          "size": 47735596
+        },
+        "linux-x86_64": {
+          "upstream": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-x64.vsix",
+          "file": "codelldb-1.12.3-linux-x64.vsix",
+          "sha256": "1cd7f386598022b51a5b93b9ffa23e812b23f519cfe1833384ec4bef4bfd1be1",
+          "size": 55571094
+        },
+        "linux-aarch64": {
+          "upstream": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-arm64.vsix",
+          "file": "codelldb-1.12.3-linux-arm64.vsix",
+          "sha256": "0887f67d440554617894266f80706b700907c36b95e6e49d23b95a0e05318101",
+          "size": 54544514
+        },
+        "windows-x86_64": {
+          "upstream": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-win32-x64.vsix",
+          "file": "codelldb-1.12.3-win32-x64.vsix",
+          "sha256": "a916e509308dac817732f63ca604a8b93ed29cd16f38a2fa9f0b64ed58e8f51a",
+          "size": 50943475
+        }
+      }
+    }
+  }
+}

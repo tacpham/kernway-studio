@@ -1,0 +1,118 @@
+{
+ "module": "vault",
+ "title": "Encrypted project settings",
+ "needs": [],
+ "project": {
+  "vault": true,
+  "files": {}
+ },
+ "scenarios": [
+  {
+   "name": "Unlocked",
+   "purpose": "Opened with the password typed: settings usable",
+   "steps": [
+    {
+     "tool": "vault_state",
+     "why": "Unlocked",
+     "expect": [
+      "\"status\":\"unlocked\""
+     ]
+    },
+    {
+     "tool": "db_connection_set",
+     "why": "A secret can be saved",
+     "args": {
+      "name": "local",
+      "type": "mysql",
+      "host": "127.0.0.1",
+      "port": 3306,
+      "user": "u",
+      "password": "p"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Lock",
+   "purpose": "Locked again: tools needing secrets refuse, and say how to go on",
+   "steps": [
+    {
+     "tool": "vault_lock",
+     "why": "Lock"
+    },
+    {
+     "tool": "vault_state",
+     "why": "Locked",
+     "expect": [
+      "\"status\":\"locked\""
+     ]
+    },
+    {
+     "tool": "db_connection_set",
+     "why": "Saving a secret is refused while locked",
+     "args": {
+      "name": "other",
+      "type": "mysql",
+      "host": "127.0.0.1",
+      "port": 3306,
+      "user": "u",
+      "password": "p"
+     },
+     "error": "lock"
+    }
+   ]
+  },
+  {
+   "name": "Unlock through the dialog",
+   "purpose": "An agent asks; only the person types the password",
+   "steps": [
+    {
+     "tool": "vault_unlock_dialog",
+     "why": "Show the dialog"
+    },
+    {
+     "tool": "vault_state",
+     "why": "The dialog is the unlock one",
+     "expect": [
+      "unlock"
+     ]
+    },
+    {
+     "unlock": true,
+     "why": "The person types the password"
+    },
+    {
+     "tool": "vault_state",
+     "why": "Unlocked again",
+     "expect": [
+      "\"status\":\"unlocked\""
+     ]
+    },
+    {
+     "tool": "db_connections",
+     "why": "The connection saved before is still there",
+     "expect": [
+      "\"local\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Remembered key",
+   "purpose": "Forget what this computer remembers",
+   "steps": [
+    {
+     "tool": "vault_forget",
+     "why": "Forget"
+    },
+    {
+     "tool": "vault_state",
+     "why": "Not remembered",
+     "expect": [
+      "\"remembered\":false"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+{
+  "format": "kernway-module-signature/1",
+  "module": "coverage",
+  "version": "1.0.0",
+  "author": {
+    "name": "tacpham",
+    "email": "tac.pham.programmer@gmail.com"
+  },
+  "digest": "sha256:72028d9e04964c9dcefb7589e80e68b2dc1cb172ef3c64be82f45c5d09d98dfc",
+  "key": "58fbb925d6af114bf12e1c76d6b88f7eefef92d3c2ac64acca6f1ddac3a98a88",
+  "signed_at": 1796186687,
+  "signature": "6c882c10b19c9a285b3cb75b8b18ce6402dc789975f9aac85654f921671532ea8b860670f15e1527cc42547d16cf9b869361200e40530cd1f0dbe8b176405b06"
+}

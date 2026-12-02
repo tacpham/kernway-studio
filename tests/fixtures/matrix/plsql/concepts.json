@@ -1,0 +1,18 @@
+[
+  { "concept": "NUMBER", "purpose": "A number reads as written", "var": "v_count", "input": "v_count NUMBER := 3", "glance": ["3"] },
+  { "concept": "NUMBER(6, 2)", "purpose": "A decimal keeps its fraction", "var": "v_price", "input": "v_price NUMBER(6, 2) := 12.5", "glance": ["12.5"] },
+  { "concept": "VARCHAR2", "purpose": "Text in quotes", "var": "v_name", "input": "v_name VARCHAR2(20) := 'VIP-7'", "glance": ["VIP-7"] },
+  { "concept": "NULL", "purpose": "An unset variable is NULL", "var": "v_none", "input": "v_none VARCHAR2(20)", "glance": ["NULL"] },
+  { "concept": "BOOLEAN", "purpose": "TRUE / FALSE", "var": "v_vip", "input": "v_vip BOOLEAN := TRUE", "glance": ["TRUE"] },
+  { "concept": "DATE", "purpose": "A date reads as a date", "var": "v_day", "input": "DATE '2026-12-01'", "glance": ["2026-12-01"] },
+  { "concept": "nested table", "purpose": "A collection shows its elements", "var": "v_items", "input": "num_list(10, 20, 30)", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "VARRAY", "purpose": "A varray shows its elements", "var": "v_sizes", "input": "size_arr('S', 'M', 'L')", "glance": ["S", "M", "L"] },
+  { "concept": "associative array (INDEX BY VARCHAR2)", "purpose": "An index-by table shows its keys and values", "var": "v_prices", "input": "v_prices('tea') := 4", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "RECORD type", "purpose": "A record shows its fields", "var": "v_order", "input": "v_order.id := 7; v_order.customer := 'ann'", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "%ROWTYPE (SELECT INTO)", "purpose": "A row read from the table shows its columns", "var": "v_cust", "input": "SELECT * INTO v_cust FROM kw_matrix_customer WHERE id = 1", "glance": ["ann", "Hanoi"], "children": ["ann", "Hanoi"] },
+  { "concept": "%TYPE", "purpose": "A variable typed like a column holds its value", "var": "v_city", "input": "v_city kw_matrix_customer.city%TYPE := v_cust.city", "glance": ["Hanoi"] },
+  { "concept": "SELECT COUNT(*) INTO", "purpose": "A read runs on the database", "var": "v_rows", "input": "SELECT COUNT(*) INTO v_rows FROM kw_matrix_customer", "glance": ["2"] },
+  { "concept": "BULK COLLECT", "purpose": "Rows collected into a collection", "var": "v_names", "input": "SELECT id BULK COLLECT INTO v_names …", "glance": ["1", "2"] },
+  { "concept": "IN parameter", "purpose": "The argument the run was given", "var": "p_env", "input": "p_env => 'prod'", "glance": ["prod"] },
+  { "concept": "OUT parameter (before set)", "purpose": "An OUT parameter is NULL until assigned", "var": "p_result", "input": "p_result OUT NUMBER", "glance": ["NULL"] }
+]

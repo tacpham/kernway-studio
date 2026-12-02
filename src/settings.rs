@@ -1,0 +1,153 @@
+//! Tiny persisted settings (key=value text file in the OS config dir).
+//!
+//! Stored in `<config dir>/kernway/settings.txt`, e.g.
+//!
+//! ```text
+//! theme=dracula
+//! font_size=14
+//! select_opened_file=true
+//! ```
+//!
+//! A hand-rolled `key=value` format keeps the dependency list short and the
+//! file trivially editable by hand. Parsing is forgiving: unknown keys and
+//! malformed lines are ignored and values are clamped, so a broken file can
+//! never prevent kernway from starting. [`config_dir`] is also where other
+//! per-user state lives (e.g. per-workspace breakpoints), so nothing is ever
+//! written into the user's project.
+
+use std::path::PathBuf;
+
+/// Editor font size (points) used until the user zooms.
+pub const DEFAULT_FONT_SIZE: f32 = 13.0;
+/// Bounds for Ctrl/⌘ + wheel / `+` / `-` zoom.
+pub const MIN_FONT_SIZE: f32 = 6.0;
+pub const MAX_FONT_SIZE: f32 = 48.0;
+
+/// User preferences.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Dracula when true, IntelliJ Light otherwise.
+    pub dark: bool,
+    /// Editor font size in points.
+    pub font_size: f32,
+    /// Project view follows the active editor tab (IntelliJ "Always Select Opened File").
+    pub select_opened_file: bool,
+    /// Start Claude Code Remote Control together with kernway.
+    pub agent_remote_control: bool,
+    /// Folder opened last (used by scripts/kernway-agent.command).
+    pub last_project: String,
+    /// Projects opened before, newest first (File ▸ Open Recent), at most
+    /// [`RECENT_MAX`].
+    pub recent_projects: Vec<String>,
+    /// Modules the person turned off (Main Menu ▸ Modules…): not loaded at
+    /// the next start, nor the modules that need them.
+    pub disabled_modules: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { dark: false, font_size: DEFAULT_FONT_SIZE, select_opened_file: false, agent_remote_control: false, last_project: String::new(), recent_projects: vec![], disabled_modules: vec![] }
+    }
+}
+
+pub use studio_sys::paths::config_dir;
+
+/// How many projects File ▸ Open Recent keeps (IntelliJ shows about as many).
+pub const RECENT_MAX: usize = 10;
+
+fn path() -> Option<PathBuf> {
+    Some(config_dir()?.join("settings.txt"))
+}
+
+impl Settings {
+    /// Parse the settings file; anything unrecognised falls back to defaults.
+    pub fn parse(text: &str) -> Self {
+        let mut s = Settings::default();
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            match k.trim() {
+                "theme" => s.dark = matches!(v.trim(), "dracula" | "dark"),
+                "font_size" => {
+                    if let Ok(f) = v.trim().parse::<f32>() {
+                        s.font_size = f.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+                    }
+                }
+                "select_opened_file" => s.select_opened_file = v.trim() == "true",
+                "agent_remote_control" => s.agent_remote_control = v.trim() == "true",
+                "last_project" => s.last_project = v.trim().to_string(),
+                // One line each: a path may hold any other separator.
+                "recent_project" if s.recent_projects.len() < RECENT_MAX && !v.trim().is_empty() => s.recent_projects.push(v.trim().to_string()),
+                "disabled_modules" => s.disabled_modules = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect(),
+                _ => {}
+            }
+        }
+        s
+    }
+
+    /// Render as the `key=value` file format read by [`Settings::parse`].
+    pub fn serialize(&self) -> String {
+        let mut out = format!(
+            "theme={}\nfont_size={}\nselect_opened_file={}\nagent_remote_control={}\nlast_project={}\ndisabled_modules={}\n",
+            if self.dark { "dracula" } else { "intellij-light" },
+            self.font_size,
+            self.select_opened_file,
+            self.agent_remote_control,
+            self.last_project,
+            self.disabled_modules.join(",")
+        );
+        for p in &self.recent_projects {
+            out.push_str(&format!("recent_project={p}\n"));
+        }
+        out
+    }
+
+    /// `dir` was opened: first in the recent list (once), the list cut to [`RECENT_MAX`].
+    pub fn remember_project(&mut self, dir: &str) {
+        self.recent_projects.retain(|p| p != dir);
+        self.recent_projects.insert(0, dir.to_string());
+        self.recent_projects.truncate(RECENT_MAX);
+    }
+
+    /// Load from disk, or defaults if the file is missing/unreadable.
+    pub fn load() -> Self {
+        path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| Self::parse(&t)).unwrap_or_default()
+    }
+
+    /// Write to disk (best effort: errors are ignored, settings are not critical).
+    pub fn save(&self) {
+        if let Some(p) = path() {
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(p, self.serialize());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn roundtrip_and_clamp() {
+        let s = Settings { dark: true, font_size: 17.5, select_opened_file: true, agent_remote_control: false, last_project: "/w/shop".into(), recent_projects: vec!["/w/shop".into(), "/w/a, b=c".into()], disabled_modules: vec!["docker".into(), "ssh".into()] };
+        assert_eq!(Settings::parse(&s.serialize()), s);
+        assert_eq!(Settings::parse("font_size=999").font_size, MAX_FONT_SIZE);
+        assert_eq!(Settings::parse("garbage"), Settings::default());
+    }
+
+    /// Purpose: File ▸ Open Recent lists the newest first, each once, at most
+    /// ten. Input: twelve projects opened, one of them again. Expected: it is
+    /// first, no duplicate, ten kept.
+    #[test]
+    fn recent_projects_newest_first_once_at_most_ten() {
+        let mut s = Settings::default();
+        for i in 0..12 {
+            s.remember_project(&format!("/w/p{i}"));
+        }
+        s.remember_project("/w/p5");
+        assert_eq!(s.recent_projects.len(), RECENT_MAX);
+        assert_eq!(s.recent_projects[0], "/w/p5");
+        assert_eq!(s.recent_projects.iter().filter(|p| *p == "/w/p5").count(), 1);
+        assert_eq!(s.recent_projects[1], "/w/p11");
+    }
+}

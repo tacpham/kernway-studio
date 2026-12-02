@@ -1,0 +1,530 @@
+{
+ "module": "db",
+ "title": "Database on MySQL",
+ "needs": [
+  "KERNWAY_MYSQL_URL"
+ ],
+ "project": {
+  "vault": true,
+  "files": {
+   "data/customers.csv": "id,name,city,credit\n10,dan,Hue,70\n11,eve,Hanoi,900\n",
+   "data/bad.csv": "id,name,city,credit\n12,fay,Hue,10\n12,gus,Hue,20\n",
+   "sql/report.sql": "INSERT INTO kw_mod_order (id, customer_id, total) SELECT 9, id, 1 FROM kw_mod_customer WHERE city = 'Hue';\nUPDATE kw_mod_customer SET credit = 0 WHERE id = 2;\nSELECT c.name, o.total FROM kw_mod_customer c JOIN kw_mod_order o ON o.customer_id = c.id;\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Connect",
+   "purpose": "A connection made by an agent is saved in the encrypted settings, its password never shown",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Save a connection; the password comes from the environment",
+     "args": {
+      "name": "my",
+      "type": "mysql",
+      "host": "${KERNWAY_MYSQL_URL.host}",
+      "port": "${KERNWAY_MYSQL_URL.port}",
+      "database": "${KERNWAY_MYSQL_URL.database}",
+      "user": "${KERNWAY_MYSQL_URL.user}",
+      "password": "${env:KERNWAY_MYSQL_URL_PASSWORD}"
+     },
+     "expect": [
+      "my"
+     ]
+    },
+    {
+     "tool": "db_connections",
+     "why": "Listed with its type, without its password",
+     "expect": [
+      "\"my\"",
+      "mysql"
+     ],
+     "absent": [
+      "KERNWAY_MYSQL_URL_PASSWORD"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Tables and rows",
+   "purpose": "Statements run on the connection; rows come back typed, NULL as null",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Start clean",
+     "args": {
+      "connection": "my",
+      "sql": "DROP TABLE IF EXISTS kw_mod_order, kw_mod_customer"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A table",
+     "args": {
+      "connection": "my",
+      "sql": "CREATE TABLE kw_mod_customer (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, city VARCHAR(20), credit DECIMAL(10, 2))"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A table with a foreign key",
+     "args": {
+      "connection": "my",
+      "sql": "CREATE TABLE kw_mod_order (id INT PRIMARY KEY, customer_id INT, total DECIMAL(10, 2), FOREIGN KEY (customer_id) REFERENCES kw_mod_customer(id))"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Rows, one with a NULL city",
+     "args": {
+      "connection": "my",
+      "sql": "INSERT INTO kw_mod_customer VALUES (1, 'ann', 'Hanoi', 500), (2, 'bob', NULL, 50), (3, 'cuc', 'Hanoi', 300)"
+     },
+     "expect": [
+      "3"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "An order",
+     "args": {
+      "connection": "my",
+      "sql": "INSERT INTO kw_mod_order VALUES (1, 1, 120.50)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Read them back",
+     "args": {
+      "connection": "my",
+      "sql": "SELECT id, name, city FROM kw_mod_customer ORDER BY id"
+     },
+     "expect": [
+      "ann",
+      "bob",
+      "cuc",
+      "null"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A wrong statement says what is wrong",
+     "args": {
+      "connection": "my",
+      "sql": "SELECT nope FROM kw_mod_customer"
+     },
+     "error": "nope"
+    }
+   ]
+  },
+  {
+   "name": "Schema",
+   "purpose": "The navigator's information: tables, columns, keys, foreign keys",
+   "steps": [
+    {
+     "tool": "db_tables",
+     "why": "Both tables",
+     "args": {
+      "connection": "my"
+     },
+     "expect": [
+      "kw_mod_customer",
+      "kw_mod_order"
+     ]
+    },
+    {
+     "tool": "db_columns",
+     "why": "Columns and types",
+     "args": {
+      "connection": "my",
+      "table": "kw_mod_customer"
+     },
+     "expect": [
+      "credit",
+      "decimal"
+     ]
+    },
+    {
+     "tool": "db_table_details",
+     "why": "The order's foreign key",
+     "args": {
+      "connection": "my",
+      "table": "kw_mod_order"
+     },
+     "expect": [
+      "kw_mod_customer",
+      "customer_id"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Plan and measure",
+   "purpose": "A statement's plan without running it; a measured run with MySQL's counters",
+   "steps": [
+    {
+     "tool": "db_explain",
+     "why": "A full scan on city",
+     "args": {
+      "connection": "my",
+      "sql": "SELECT * FROM kw_mod_customer WHERE city = 'Hanoi'"
+     },
+     "expect": [
+      "ALL"
+     ]
+    },
+    {
+     "tool": "db_measure",
+     "why": "Elapsed time, rows, handler reads",
+     "args": {
+      "connection": "my",
+      "sql": "SELECT * FROM kw_mod_customer"
+     },
+     "expect": [
+      "3"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stored routines",
+   "purpose": "A procedure and a function: listed, read back, found, analysed, simulated without writing",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "A function",
+     "args": {
+      "connection": "my",
+      "sql": "CREATE FUNCTION kw_mod_discount(p DECIMAL(10, 2)) RETURNS DECIMAL(10, 2) DETERMINISTIC RETURN p * 0.1"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A procedure that reads and writes",
+     "args": {
+      "connection": "my",
+      "sql": "CREATE PROCEDURE kw_mod_reward(IN p_id INT) BEGIN DECLARE v DECIMAL(10, 2); SELECT credit INTO v FROM kw_mod_customer WHERE id = p_id; UPDATE kw_mod_customer SET credit = credit + kw_mod_discount(v) WHERE id = p_id; END"
+     }
+    },
+    {
+     "tool": "db_routines",
+     "why": "Both are listed",
+     "args": {
+      "connection": "my"
+     },
+     "expect": [
+      "kw_mod_reward",
+      "kw_mod_discount"
+     ]
+    },
+    {
+     "tool": "db_routine_source",
+     "why": "Its source as a runnable script",
+     "args": {
+      "connection": "my",
+      "name": "kw_mod_reward",
+      "kind": "procedure"
+     },
+     "expect": [
+      "CREATE",
+      "kw_mod_reward",
+      "UPDATE kw_mod_customer"
+     ]
+    },
+    {
+     "tool": "db_find_in_source",
+     "why": "Where the function is used",
+     "args": {
+      "connection": "my",
+      "word": "kw_mod_discount"
+     },
+     "expect": [
+      "kw_mod_reward"
+     ]
+    },
+    {
+     "tool": "db_dependencies",
+     "why": "What the procedure uses",
+     "args": {
+      "connection": "my",
+      "name": "kw_mod_reward"
+     },
+     "expect": [
+      "kw_mod_customer"
+     ]
+    },
+    {
+     "tool": "db_simulate",
+     "why": "Step through it: the read runs, the update is only previewed",
+     "args": {
+      "connection": "my",
+      "program": "kw_mod_reward",
+      "args": {
+       "p_id": "1"
+      },
+      "stopOnEntry": false
+     },
+     "timeout": 60
+    },
+    {
+     "tool": "debug_wait",
+     "why": "It runs to the end",
+     "args": {
+      "timeout_ms": 30000
+     },
+     "timeout": 40
+    },
+    {
+     "tool": "debug_events",
+     "why": "The update was previewed, with the row it would change",
+     "args": {},
+     "expect": [
+      "db-write",
+      "kw_mod_customer"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Nothing was written",
+     "args": {
+      "connection": "my",
+      "sql": "SELECT credit FROM kw_mod_customer WHERE id = 1"
+     },
+     "expect": [
+      "500.00"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Clean up",
+     "args": {
+      "connection": "my",
+      "sql": "DROP PROCEDURE kw_mod_reward"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Clean up",
+     "args": {
+      "connection": "my",
+      "sql": "DROP FUNCTION kw_mod_discount"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Export and import",
+   "purpose": "Typed exports; an import is all rows or none",
+   "steps": [
+    {
+     "tool": "db_export",
+     "why": "JSON keeps numbers and NULL",
+     "args": {
+      "connection": "my",
+      "format": "json",
+      "sql": "SELECT id, city, credit FROM kw_mod_customer WHERE id = 2"
+     },
+     "expect": [
+      "\\\"id\\\": 2",
+      "null",
+      "50"
+     ]
+    },
+    {
+     "tool": "db_export",
+     "why": "XML to a file",
+     "args": {
+      "connection": "my",
+      "format": "xml",
+      "sql": "SELECT id, name FROM kw_mod_customer ORDER BY id",
+      "path": "exports/customers.xml"
+     },
+     "file": {
+      "path": "exports/customers.xml",
+      "expect": [
+       "<row>",
+       "ann"
+      ]
+     }
+    },
+    {
+     "tool": "db_import_data",
+     "why": "Two new customers",
+     "args": {
+      "connection": "my",
+      "table": "kw_mod_customer",
+      "path": "data/customers.csv"
+     },
+     "expect": [
+      "2"
+     ]
+    },
+    {
+     "tool": "db_import_data",
+     "why": "A duplicate key fails…",
+     "args": {
+      "connection": "my",
+      "table": "kw_mod_customer",
+      "path": "data/bad.csv"
+     },
+     "error": ""
+    },
+    {
+     "tool": "db_query",
+     "why": "…and leaves nothing behind",
+     "args": {
+      "connection": "my",
+      "sql": "SELECT COUNT(*) AS n FROM kw_mod_customer WHERE id = 12"
+     },
+     "expect": [
+      "\"0\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Backup and restore",
+   "purpose": "A whole-database backup restores to exactly what was backed up",
+   "steps": [
+    {
+     "tool": "db_backup",
+     "why": "Back up the database",
+     "args": {
+      "connection": "my",
+      "dir": "backups",
+      "name": "before"
+     },
+     "timeout": 300,
+     "expect": [
+      "before.kwbackup",
+      "\"path\""
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Change it after the backup",
+     "args": {
+      "connection": "my",
+      "sql": "DELETE FROM kw_mod_order"
+     }
+    },
+    {
+     "tool": "db_restore",
+     "why": "Restore: identical to the backup's inventory",
+     "args": {
+      "connection": "my",
+      "path": "backups/before.kwbackup"
+     },
+     "timeout": 300,
+     "expect": [
+      "\"identical\":true"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "The deleted order is back",
+     "args": {
+      "connection": "my",
+      "sql": "SELECT COUNT(*) AS n FROM kw_mod_order"
+     },
+     "expect": [
+      "\"1\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Read-only connection",
+   "purpose": "A read-only connection reads but refuses writes",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "The same database, read-only",
+     "args": {
+      "name": "my-ro",
+      "type": "mysql",
+      "host": "${KERNWAY_MYSQL_URL.host}",
+      "port": "${KERNWAY_MYSQL_URL.port}",
+      "database": "${KERNWAY_MYSQL_URL.database}",
+      "user": "${KERNWAY_MYSQL_URL.user}",
+      "password": "${env:KERNWAY_MYSQL_URL_PASSWORD}",
+      "readOnly": true
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Reading works",
+     "args": {
+      "connection": "my-ro",
+      "sql": "SELECT name FROM kw_mod_customer WHERE id = 1"
+     },
+     "expect": [
+      "ann"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A write is refused",
+     "args": {
+      "connection": "my-ro",
+      "sql": "DELETE FROM kw_mod_order"
+     },
+     "error": "read-only"
+    }
+   ]
+  },
+  {
+   "name": "Code from the schema",
+   "purpose": "Entity classes from the tables",
+   "steps": [
+    {
+     "tool": "db_generate_entities",
+     "why": "C# EF Core with the relation",
+     "args": {
+      "connection": "my",
+      "tables": [
+       "kw_mod_customer",
+       "kw_mod_order"
+      ],
+      "language": "csharp"
+     },
+     "expect": [
+      "class KwModCustomer",
+      "decimal",
+      "[Key]"
+     ]
+    },
+    {
+     "tool": "db_generate_entities",
+     "why": "Go structs",
+     "args": {
+      "connection": "my",
+      "tables": [
+       "kw_mod_customer"
+      ],
+      "language": "go"
+     },
+     "expect": [
+      "type KwModCustomer struct",
+      "db:\\\"credit\\\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Clean up",
+   "purpose": "Leave the database as found",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Drop the tables",
+     "args": {
+      "connection": "my",
+      "sql": "DROP TABLE kw_mod_order, kw_mod_customer"
+     }
+    }
+   ]
+  }
+ ]
+}

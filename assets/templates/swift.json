@@ -1,0 +1,303 @@
+{
+  "func": {
+    "prefix": "func",
+    "body": [
+      "func ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function"
+  },
+  "func with return": {
+    "prefix": "funcr",
+    "body": [
+      "func ${1:name}($2) -> ${3:Int} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function with return type"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if statement"
+  },
+  "if else": {
+    "prefix": "ife",
+    "body": [
+      "if ${1:condition} {",
+      "\t$2",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else statement"
+  },
+  "if let": {
+    "prefix": "ifl",
+    "body": [
+      "if let ${1:value} = ${2:optional} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if let binding"
+  },
+  "guard": {
+    "prefix": "guard",
+    "body": [
+      "guard ${1:condition} else {",
+      "\t${2:return}",
+      "}$0"
+    ],
+    "description": "guard statement"
+  },
+  "guard let": {
+    "prefix": "guardl",
+    "body": [
+      "guard let ${1:value} = ${2:optional} else {",
+      "\t${3:return}",
+      "}$0"
+    ],
+    "description": "guard let binding"
+  },
+  "for in": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for-in loop"
+  },
+  "while": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while loop"
+  },
+  "repeat while": {
+    "prefix": "repeat",
+    "body": [
+      "repeat {",
+      "\t$0",
+      "} while ${1:condition}"
+    ],
+    "description": "repeat-while loop"
+  },
+  "switch": {
+    "prefix": "switch",
+    "body": [
+      "switch ${1:value} {",
+      "case ${2:pattern}:",
+      "\t$0",
+      "default:",
+      "\tbreak",
+      "}"
+    ],
+    "description": "switch statement"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Struct"
+  },
+  "class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Class"
+  },
+  "enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "\tcase ${2:first}",
+      "}$0"
+    ],
+    "description": "Enum"
+  },
+  "protocol": {
+    "prefix": "protocol",
+    "body": [
+      "protocol ${1:Name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Protocol"
+  },
+  "extension": {
+    "prefix": "ext",
+    "body": [
+      "extension ${1:Type} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Extension"
+  },
+  "init": {
+    "prefix": "init",
+    "body": [
+      "init($1) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Initializer"
+  },
+  "print": {
+    "prefix": "print",
+    "body": "print($0)",
+    "description": "print(...)"
+  },
+  "do catch": {
+    "prefix": "do",
+    "body": [
+      "do {",
+      "\ttry $1",
+      "} catch {",
+      "\t$0",
+      "}"
+    ],
+    "description": "do / catch"
+  },
+  "closure": {
+    "prefix": "closure",
+    "body": [
+      "{ ${1:value} in",
+      "\t$0",
+      "}"
+    ],
+    "description": "Closure"
+  },
+  "Postfix: let": {
+    "kind": "postfix",
+    "prefix": "let",
+    "body": "let ${1:${NAME}} = ${EXPR}$0",
+    "description": "let name = expr"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "var ${1:${NAME}} = ${EXPR}$0",
+    "description": "var name = expr"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if expr { }"
+  },
+  "Postfix: iflet": {
+    "kind": "postfix",
+    "prefix": "iflet",
+    "body": [
+      "if let ${1:${NAME}} = ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if let name = expr { }"
+  },
+  "Postfix: guard": {
+    "kind": "postfix",
+    "prefix": "guard",
+    "body": [
+      "guard ${EXPR} else {",
+      "\t${1:return}",
+      "}$0"
+    ],
+    "description": "guard expr else { }"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR}$0",
+    "description": "return expr"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for item in expr { }"
+  },
+  "Postfix: print": {
+    "kind": "postfix",
+    "prefix": "print",
+    "body": "print(${EXPR})$0",
+    "description": "print(expr)"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: do / catch": {
+    "kind": "surround",
+    "prefix": "do",
+    "body": [
+      "do {",
+      "\t${SELECTION}",
+      "} catch {",
+      "\t$0",
+      "}"
+    ],
+    "description": "do / catch"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "for-in"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "while"
+  }
+}

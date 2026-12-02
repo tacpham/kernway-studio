@@ -1,0 +1,208 @@
+{
+ "module": "db",
+ "title": "Database on Redis (db 9, kwtest: keys only)",
+ "needs": [
+  "KERNWAY_REDIS_URL"
+ ],
+ "project": {
+  "vault": true,
+  "files": {}
+ },
+ "scenarios": [
+  {
+   "name": "Connect",
+   "purpose": "A Redis connection on database 9 (no login)",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Save it",
+     "args": {
+      "name": "rd",
+      "type": "redis",
+      "host": "${KERNWAY_REDIS_URL.host}",
+      "port": "${KERNWAY_REDIS_URL.port}",
+      "database": "${KERNWAY_REDIS_URL.database}"
+     },
+     "expect": [
+      "rd"
+     ]
+    },
+    {
+     "tool": "db_connection_set",
+     "why": "A database that is not a number is refused",
+     "args": {
+      "name": "rd-bad",
+      "type": "redis",
+      "host": "127.0.0.1",
+      "port": 6380,
+      "database": "shop"
+     },
+     "error": ""
+    }
+   ]
+  },
+  {
+   "name": "Commands",
+   "purpose": "Strings, hashes, lists, expiry — each answer as a grid",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "A string",
+     "args": {
+      "connection": "rd",
+      "sql": "SET kwtest:greeting hello"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Read it",
+     "args": {
+      "connection": "rd",
+      "sql": "GET kwtest:greeting"
+     },
+     "expect": [
+      "hello"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A hash",
+     "args": {
+      "connection": "rd",
+      "sql": "HSET kwtest:order:7 customer ann total 120.5"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Its fields and values",
+     "args": {
+      "connection": "rd",
+      "sql": "HGETALL kwtest:order:7"
+     },
+     "expect": [
+      "customer",
+      "ann",
+      "120.5"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A list",
+     "args": {
+      "connection": "rd",
+      "sql": "RPUSH kwtest:queue a b c"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Its items in order",
+     "args": {
+      "connection": "rd",
+      "sql": "LRANGE kwtest:queue 0 -1"
+     },
+     "expect": [
+      "a",
+      "b",
+      "c"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "An expiry",
+     "args": {
+      "connection": "rd",
+      "sql": "EXPIRE kwtest:greeting 300"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Time to live",
+     "args": {
+      "connection": "rd",
+      "sql": "TTL kwtest:greeting"
+     },
+     "expect": [
+      "30"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "The suite's keys",
+     "args": {
+      "connection": "rd",
+      "sql": "KEYS kwtest:*"
+     },
+     "expect": [
+      "kwtest:greeting",
+      "kwtest:order:7",
+      "kwtest:queue"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "An unknown command says so",
+     "args": {
+      "connection": "rd",
+      "sql": "NOSUCHCOMMAND x"
+     },
+     "error": ""
+    }
+   ]
+  },
+  {
+   "name": "Read-only",
+   "purpose": "Reads, refuses writes",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Read-only",
+     "args": {
+      "name": "rd-ro",
+      "type": "redis",
+      "host": "${KERNWAY_REDIS_URL.host}",
+      "port": "${KERNWAY_REDIS_URL.port}",
+      "database": "${KERNWAY_REDIS_URL.database}",
+      "readOnly": true
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Reading works",
+     "args": {
+      "connection": "rd-ro",
+      "sql": "GET kwtest:greeting"
+     },
+     "expect": [
+      "hello"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A write is refused",
+     "args": {
+      "connection": "rd-ro",
+      "sql": "DEL kwtest:greeting"
+     },
+     "error": "read-only"
+    }
+   ]
+  },
+  {
+   "name": "Clean up",
+   "purpose": "Remove only the suite's keys (never FLUSH)",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Delete them",
+     "args": {
+      "connection": "rd",
+      "sql": "DEL kwtest:greeting kwtest:order:7 kwtest:queue"
+     },
+     "expect": [
+      "3"
+     ]
+    }
+   ]
+  }
+ ]
+}

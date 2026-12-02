@@ -1,0 +1,89 @@
+{
+  "@media": {
+    "prefix": "media",
+    "body": [
+      "@media (${1:max-width: 768px}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "@media query"
+  },
+  "Flexbox": {
+    "prefix": "flex",
+    "body": [
+      "display: flex;",
+      "flex-direction: ${1|row,column,row-reverse,column-reverse|};",
+      "justify-content: ${2|flex-start,center,flex-end,space-between,space-around|};",
+      "align-items: ${3|stretch,center,flex-start,flex-end|};$0"
+    ],
+    "description": "display: flex"
+  },
+  "Grid": {
+    "prefix": "grid",
+    "body": [
+      "display: grid;",
+      "grid-template-columns: ${1:repeat(3, 1fr)};",
+      "gap: ${2:16px};$0"
+    ],
+    "description": "display: grid"
+  },
+  "@import": {
+    "prefix": "import",
+    "body": "@import url(\"${1:style.css}\");$0",
+    "description": "@import url()"
+  },
+  "@font-face": {
+    "prefix": "ff",
+    "body": [
+      "@font-face {",
+      "\tfont-family: \"${1:MyFont}\";",
+      "\tsrc: url(\"${2:font.woff2}\") format(\"woff2\");",
+      "\tfont-display: swap;",
+      "}$0"
+    ],
+    "description": "@font-face"
+  },
+  "@keyframes": {
+    "prefix": "kf",
+    "body": [
+      "@keyframes ${1:name} {",
+      "\tfrom {",
+      "\t\t${2:opacity: 0;}",
+      "\t}",
+      "\tto {",
+      "\t\t${3:opacity: 1;}",
+      "\t}",
+      "}$0"
+    ],
+    "description": "@keyframes"
+  },
+  "Custom property": {
+    "prefix": "var",
+    "body": "--${1:name}: ${2:value};$0",
+    "description": "--name: value"
+  },
+  "Center with flexbox": {
+    "prefix": "center",
+    "body": [
+      "display: flex;",
+      "justify-content: center;",
+      "align-items: center;$0"
+    ],
+    "description": "Center content with flexbox"
+  },
+  "Transition": {
+    "prefix": "trans",
+    "body": "transition: ${1:all} ${2:0.3s} ${3|ease,ease-in,ease-out,ease-in-out,linear|};$0",
+    "description": "transition"
+  },
+  "Surround: @media": {
+    "kind": "surround",
+    "prefix": "media",
+    "body": [
+      "@media (${1:max-width: 768px}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "Wrap in @media query"
+  }
+}

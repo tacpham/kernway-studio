@@ -1,0 +1,124 @@
+[package]
+name = "kernway-studio"
+version = "0.1.0"
+edition = "2024"
+license-file = "LICENSE.md"
+
+# The library and the executable keep the short name: `kernway` on the command
+# line, `kernway::…` in tests and examples.
+[lib]
+name = "kernway"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kernway"
+path = "src/main.rs"
+
+# macOS: hook "should the app quit?" (Cmd+Q, Dock ▸ Quit) — see src/macos_quit.rs.
+# Same objc2 version eframe/winit already use.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[build-dependencies]
+# SHA-256 of the built-in modules' files, checked against their signatures (build.rs).
+ring = "0.17"
+
+[target.'cfg(windows)'.dependencies]
+# A dialog owned by the main window stays above it (src/windows_dialog.rs).
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Icon + version resource inside kernway.exe (see build.rs).
+winresource = "0.1"
+
+[workspace]
+# The app and the libraries it is made of: each library is a crate, so the
+# compiler keeps their dependencies one-way (docs/ARCHITECTURE.md).
+members = [".", "crates/*"]
+# `cargo build` / `cargo test` (CI too) cover the libraries, not only the app.
+default-members = [".", "crates/*"]
+
+[dependencies]
+# kernway studio's own libraries (crates/).
+studio-sys = { path = "crates/studio-sys" }
+studio-ssh = { path = "crates/studio-ssh" }
+studio-dap = { path = "crates/studio-dap" }
+studio-sqlsim = { path = "crates/studio-sqlsim" }
+studio-shellsim = { path = "crates/studio-shellsim" }
+# HTTP client for .http requests and load tests: kernway framework's own async
+# client (HTTP/1.1, TLS via rustls, keep-alive pool) on its rt-core runtime.
+kernway-http-client = { path = "../kernway/crates/kernway-http-client" }
+# SSH / SFTP (Remote Hosts: terminals, file manager, tunnels): kernway framework's own SSH 2 client.
+kernway-ssh = { path = "../kernway/crates/kernway-ssh" }
+# The terminal's VT state (escape codes, grid, scrollback); kernway draws it with egui.
+alacritty_terminal = "0.26"
+rt-core = { path = "../kernway/crates/rt-core" }
+# MySQL: kernway framework's self-written wire-protocol driver.
+kernway-orm-mysql = { path = "../kernway/crates/kernway-orm-mysql", features = ["mysql"] }
+# PostgreSQL: kernway framework's self-written protocol-v3 client (SCRAM-SHA-256).
+kernway-orm-postgres = { path = "../kernway/crates/kernway-orm-postgres", features = ["postgres"] }
+kernway-orm-sqlite = { path = "../kernway/crates/kernway-orm-sqlite" }
+kernway-orm-sql = { path = "../kernway/crates/kernway-orm-sql" }
+kernway-redis = { path = "../kernway/crates/kernway-redis" }
+kernway-orm-mssql = { path = "../kernway/crates/kernway-orm-mssql", features = ["mssql"] }
+kernway-orm-mongodb = { path = "../kernway/crates/kernway-orm-mongodb" }
+# Oracle: kernway framework's self-written thin driver (TNS/TTC, no Instant Client).
+kernway-orm-oracle = { path = "../kernway/crates/kernway-orm-oracle" }
+kernway-orm-core = { path = "../kernway/crates/kernway-orm-core" }
+# Encrypted project settings (PBKDF2 + AES-256-GCM); already in the tree via rustls.
+ring = "0.17"
+anyhow = "1.0.105"
+eframe = "0.37.0"
+# The same egui eframe uses, with its (experimental) per-widget themes: one
+# text-field style for the whole app (src/theme.rs, `TextFields`).
+egui = { version = "0.37", features = ["experimental"] }
+# SVG icons (Lucide, Devicon — assets/icons) rendered by egui's image loaders.
+egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+memchr = "2.8.3"
+memmap2 = "0.9.12"
+rfd = "0.18.0"
+ropey = "1.6.1"
+png = "0.18"
+serde_json = { version = "1.0.154", features = ["raw_value", "preserve_order"] }
+serde = "1"
+# Diagram export: SVG → PNG with text (the bundled JetBrains Mono).
+resvg = { version = "0.45", default-features = false, features = ["text"] }
+# Coverage reports (JaCoCo, Cobertura XML); already used by resvg.
+roxmltree = "0.20"
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+# "Remember on this computer": the vault key in the OS's own secret store
+# (macOS Keychain, Windows Credential Manager, Secret Service on Linux through
+# zbus — pure Rust, so the Linux build needs no libdbus and no OpenSSL).
+keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+ignore = "0.4"
+regex = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
+jsonschema = { version = "0.63.2", default-features = false }
+serde_json_path = "0.7.2"
+csv = "1.4.0"
+yaml-rust2 = "0.13"
+toml = "1.2.3"
+json5 = "1.3.8"
+globset = "0.4.22"
+rquickjs = "0.15"
+
+# Dev builds: our crate compiles fast (incremental, unoptimised); dependencies
+# (egui, ropey, memchr…) are optimised once and cached, so `cargo run` and
+# scripts/dev.sh still feel like the real app.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[dev-dependencies]
+# UI acceptance tests (tests/ui_acceptance.rs): drive the real app through AccessKit.
+egui_kittest = { version = "0.37", features = ["eframe", "wgpu"] }
+
+# eframe 0.37.0 with one fix: screenshots of dialog windows (immediate
+# viewports) — see vendor/eframe/KERNWAY-PATCH.md. Remove once upstream has it.
+[patch.crates-io]
+eframe = { path = "vendor/eframe" }

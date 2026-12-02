@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=kernway studio
+Comment=One studio for the whole flow.
+Exec=kernway %F
+Icon=kernway
+Terminal=false
+Categories=Development;IDE;Debugger;
+StartupWMClass=kernway

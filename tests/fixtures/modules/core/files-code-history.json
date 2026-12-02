@@ -1,0 +1,466 @@
+{
+ "module": "core",
+ "title": "Core: files, code, Local History",
+ "project": {
+  "files": {
+   "shop.py": "from dataclasses import dataclass\n\n\n@dataclass\nclass Line:\n    sku: str\n    qty: int\n    price: float\n\n\ndef line_total(line):\n    return line.qty * line.price\n\n\ndef order_total(lines):\n    return sum(line_total(l) for l in lines)\n\n\ndef discount(total):\n    return total * 0.05\n",
+   "app.py": "from shop import Line, order_total\n\n\ndef main():\n    lines = [Line(\"KB-01\", 1, 120.5), Line(\"MS-02\", 2, 10.0)]\n    print(order_total(lines))\n\n\nmain()\n",
+   "messy.py": "def  f( a,b ):\n  return a+b\n",
+   "broken.py": "def g():\n    return undefined_name + 1\n",
+   "notes/todo.txt": "TODO: discount\nTODO: tax\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Files",
+   "purpose": "Read, search, edit and replace, as an agent works on files",
+   "steps": [
+    {
+     "tool": "project_info",
+     "why": "What the project is",
+     "expect": [
+      "project"
+     ]
+    },
+    {
+     "tool": "list_files",
+     "why": "The project's files, filtered",
+     "args": {
+      "filter": ".py"
+     },
+     "expect": [
+      "shop.py",
+      "app.py"
+     ],
+     "absent": [
+      "todo.txt"
+     ]
+    },
+    {
+     "tool": "read_file",
+     "why": "Some lines of a file",
+     "args": {
+      "path": "shop.py",
+      "start_line": 11,
+      "line_count": 2
+     },
+     "expect": [
+      "def line_total"
+     ],
+     "absent": [
+      "dataclass"
+     ]
+    },
+    {
+     "tool": "search_file",
+     "why": "Where a text is, with line and column",
+     "args": {
+      "path": "shop.py",
+      "query": "def "
+     },
+     "expect": [
+      "\"line\":11",
+      "\"line\":15",
+      "\"line\":19"
+     ]
+    },
+    {
+     "tool": "find_in_files",
+     "why": "Across files, with a mask",
+     "args": {
+      "query": "order_total",
+      "mask": "*.py"
+     },
+     "expect": [
+      "app.py",
+      "shop.py"
+     ]
+    },
+    {
+     "tool": "find_in_files",
+     "why": "A whole-word regex",
+     "args": {
+      "query": "TODO: \\w+",
+      "regex": true
+     },
+     "expect": [
+      "todo.txt",
+      "TODO: discount",
+      "TODO: tax"
+     ]
+    },
+    {
+     "tool": "replace_in_file",
+     "why": "Change one text, saved",
+     "args": {
+      "path": "shop.py",
+      "old": "total * 0.05",
+      "new": "total * 0.07",
+      "save": true
+     },
+     "file": {
+      "path": "shop.py",
+      "expect": [
+       "total * 0.07"
+      ]
+     }
+    },
+    {
+     "tool": "replace_in_files",
+     "why": "A dry run says what would change, changes nothing",
+     "args": {
+      "query": "TODO",
+      "with": "DONE",
+      "dry_run": true
+     },
+     "expect": [
+      "todo.txt"
+     ],
+     "file": {
+      "path": "notes/todo.txt",
+      "expect": [
+       "TODO: discount"
+      ]
+     }
+    },
+    {
+     "tool": "replace_in_files",
+     "why": "Then for real",
+     "args": {
+      "query": "TODO",
+      "with": "DONE"
+     },
+     "file": {
+      "path": "notes/todo.txt",
+      "expect": [
+       "DONE: discount",
+       "DONE: tax"
+      ]
+     }
+    },
+    {
+     "tool": "edit_file",
+     "why": "Replace lines 19-20 with a new function body, saved",
+     "args": {
+      "path": "shop.py",
+      "start_line": 19,
+      "end_line": 20,
+      "text": "def discount(total):\n    return round(total * 0.07, 2)\n",
+      "save": true
+     },
+     "file": {
+      "path": "shop.py",
+      "expect": [
+       "round(total * 0.07, 2)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Tabs",
+   "purpose": "A file's tab closes like ⌘W (close_file): only that tab; a file that is not open is an error; all=true closes every tab (a flow cleaning up after itself)",
+   "steps": [
+    {
+     "tool": "open_file",
+     "why": "Two files in tabs",
+     "args": {
+      "path": "shop.py"
+     }
+    },
+    {
+     "tool": "open_file",
+     "why": "",
+     "args": {
+      "path": "notes/todo.txt"
+     }
+    },
+    {
+     "tool": "close_file",
+     "why": "Closing shop.py leaves todo.txt open",
+     "args": {
+      "path": "shop.py"
+     },
+     "expect": [
+      "\"closed\":1",
+      "todo.txt"
+     ],
+     "absent": [
+      "shop.py"
+     ]
+    },
+    {
+     "tool": "close_file",
+     "why": "shop.py has no tab any more: said, not ignored",
+     "args": {
+      "path": "shop.py"
+     },
+     "error": "no tab shows shop.py"
+    },
+    {
+     "tool": "close_file",
+     "why": "Neither a path nor all: refused",
+     "args": {},
+     "error": "give `path`"
+    },
+    {
+     "tool": "close_file",
+     "why": "all=true closes the rest",
+     "args": {
+      "all": true
+     },
+     "expect": [
+      "\"open\":[]"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Code intelligence",
+   "purpose": "The language server answers: declaration, usages, callers, problems, formatting",
+   "steps": [
+    {
+     "tool": "code_navigate",
+     "why": "Where order_total is declared (from its call in app.py)",
+     "args": {
+      "path": "app.py",
+      "action": "declaration",
+      "symbol": "order_total",
+      "line": 6
+     },
+     "timeout": 120,
+     "expect": [
+      "shop.py",
+      "15"
+     ]
+    },
+    {
+     "tool": "code_navigate",
+     "why": "Its usages",
+     "args": {
+      "path": "shop.py",
+      "action": "usages",
+      "symbol": "order_total",
+      "line": 15
+     },
+     "timeout": 120,
+     "expect": [
+      "app.py"
+     ]
+    },
+    {
+     "tool": "code_navigate",
+     "why": "Who calls line_total",
+     "args": {
+      "path": "shop.py",
+      "action": "callers",
+      "symbol": "line_total",
+      "line": 11
+     },
+     "timeout": 120,
+     "expect": [
+      "order_total"
+     ]
+    },
+    {
+     "tool": "code_problems",
+     "why": "An undefined name, on its line",
+     "args": {
+      "path": "broken.py"
+     },
+     "timeout": 120,
+     "expect": [
+      "undefined_name",
+      "\"line\":2"
+     ]
+    },
+    {
+     "tool": "reformat_code",
+     "why": "Reformatted and saved",
+     "args": {
+      "path": "messy.py",
+      "save": true
+     },
+     "timeout": 120,
+     "file": {
+      "path": "messy.py",
+      "expect": [
+       "def f(a, b):",
+       "    return a + b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Local History",
+   "purpose": "Every change is kept: checkpoints, a whole-project snapshot, search by content, diff, a function put back, an undo",
+   "steps": [
+    {
+     "tool": "local_history_snapshot",
+     "why": "A restore point of the whole project",
+     "args": {
+      "label": "Before the tax change"
+     },
+     "save": {
+      "snap": "/decision"
+     }
+    },
+    {
+     "tool": "local_history_checkpoint",
+     "why": "What the person asked, before the agent changes code",
+     "args": {
+      "label": "Tax at 8%",
+      "request": "please add an 8% tax"
+     }
+    },
+    {
+     "tool": "replace_in_file",
+     "why": "The change",
+     "args": {
+      "path": "shop.py",
+      "old": "def discount(total):",
+      "new": "def tax(total):\n    return total * 0.08\n\n\ndef discount(total):",
+      "save": true
+     }
+    },
+    {
+     "tool": "local_history",
+     "why": "The change is listed, findable by the person's words",
+     "args": {
+      "path": "shop.py",
+      "query": "8% tax"
+     },
+     "expect": [
+      "Tax at 8%"
+     ]
+    },
+    {
+     "tool": "local_history",
+     "why": "…and by the code it added",
+     "args": {
+      "path": "shop.py",
+      "query": "0.08"
+     },
+     "expect": [
+      "Tax at 8%"
+     ],
+     "save": {
+      "entry": "/entries/0/id"
+     }
+    },
+    {
+     "tool": "local_history_diff",
+     "why": "What changed then",
+     "args": {
+      "id": "${entry}",
+      "path": "shop.py"
+     },
+     "expect": [
+      "def tax(total)",
+      "0.08"
+     ]
+    },
+    {
+     "tool": "replace_in_file",
+     "why": "Someone breaks discount()",
+     "args": {
+      "path": "shop.py",
+      "old": "return round(total * 0.07, 2)",
+      "new": "return total * 7",
+      "save": true
+     }
+    },
+    {
+     "tool": "local_history_revert",
+     "why": "Only discount() goes back to the version before; tax() stays",
+     "args": {
+      "path": "shop.py",
+      "id": "${entry}",
+      "symbol": "discount"
+     },
+     "file": {
+      "path": "shop.py",
+      "expect": [
+       "def tax(total):",
+       "round(total * 0.07, 2)"
+      ]
+     }
+    },
+    {
+     "tool": "local_history_restore",
+     "why": "The whole project back to the snapshot: no tax()",
+     "args": {
+      "id": "${snap}"
+     },
+     "file": {
+      "path": "shop.py",
+      "expect": [
+       "round(total * 0.07, 2)"
+      ]
+     }
+    },
+    {
+     "tool": "read_file",
+     "why": "tax() is gone",
+     "args": {
+      "path": "shop.py"
+     },
+     "absent": [
+      "def tax"
+     ]
+    },
+    {
+     "tool": "local_history",
+     "why": "The restore is itself in the history",
+     "args": {
+      "path": "shop.py",
+      "limit": 5
+     },
+     "expect": [
+      "Before the tax change"
+     ],
+     "save": {
+      "restored": "/entries/0/id"
+     }
+    },
+    {
+     "tool": "local_history_undo",
+     "why": "Undo the restore: tax() is back",
+     "args": {
+      "id": "${restored}",
+      "force": true
+     },
+     "file": {
+      "path": "shop.py",
+      "expect": [
+       "def tax(total):"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "The app",
+   "purpose": "The app's own state for an agent",
+   "steps": [
+    {
+     "tool": "app_state",
+     "why": "The project and its open tabs",
+     "expect": [
+      "project"
+     ]
+    },
+    {
+     "tool": "modules",
+     "why": "The modules and their tools",
+     "expect": [
+      "db",
+      "http",
+      "git"
+     ]
+    }
+   ]
+  }
+ ]
+}

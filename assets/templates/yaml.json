@@ -1,0 +1,107 @@
+{
+  "Kubernetes Deployment": {
+    "prefix": "deploy",
+    "body": [
+      "apiVersion: apps/v1",
+      "kind: Deployment",
+      "metadata:",
+      "\tname: ${1:app}",
+      "spec:",
+      "\treplicas: ${2:1}",
+      "\tselector:",
+      "\t\tmatchLabels:",
+      "\t\t\tapp: $1",
+      "\ttemplate:",
+      "\t\tmetadata:",
+      "\t\t\tlabels:",
+      "\t\t\t\tapp: $1",
+      "\t\tspec:",
+      "\t\t\tcontainers:",
+      "\t\t\t\t- name: $1",
+      "\t\t\t\t\timage: ${3:nginx:latest}",
+      "\t\t\t\t\tports:",
+      "\t\t\t\t\t\t- containerPort: ${4:80}$0"
+    ],
+    "description": "Kubernetes Deployment"
+  },
+  "Kubernetes Service": {
+    "prefix": "svc",
+    "body": [
+      "apiVersion: v1",
+      "kind: Service",
+      "metadata:",
+      "\tname: ${1:app}",
+      "spec:",
+      "\ttype: ${2|ClusterIP,NodePort,LoadBalancer|}",
+      "\tselector:",
+      "\t\tapp: $1",
+      "\tports:",
+      "\t\t- port: ${3:80}",
+      "\t\t\ttargetPort: ${4:8080}$0"
+    ],
+    "description": "Kubernetes Service"
+  },
+  "Kubernetes ConfigMap": {
+    "prefix": "cm",
+    "body": [
+      "apiVersion: v1",
+      "kind: ConfigMap",
+      "metadata:",
+      "\tname: ${1:config}",
+      "data:",
+      "\t${2:key}: ${3:value}$0"
+    ],
+    "description": "Kubernetes ConfigMap"
+  },
+  "GitHub Actions workflow": {
+    "prefix": "gha",
+    "body": [
+      "name: ${1:CI}",
+      "on:",
+      "\tpush:",
+      "\t\tbranches: [${2:main}]",
+      "\tpull_request:",
+      "jobs:",
+      "\t${3:build}:",
+      "\t\truns-on: ${4:ubuntu-latest}",
+      "\t\tsteps:",
+      "\t\t\t- uses: actions/checkout@v4",
+      "\t\t\t- name: ${5:Build}",
+      "\t\t\t\trun: ${6:make}$0"
+    ],
+    "description": "GitHub Actions workflow"
+  },
+  "GitHub Actions job": {
+    "prefix": "job",
+    "body": [
+      "${1:job}:",
+      "\truns-on: ${2:ubuntu-latest}",
+      "\tsteps:",
+      "\t\t- uses: actions/checkout@v4",
+      "\t\t- name: ${3:Run}",
+      "\t\t\trun: ${4:make}$0"
+    ],
+    "description": "GitHub Actions job"
+  },
+  "GitHub Actions step": {
+    "prefix": "step",
+    "body": [
+      "- name: ${1:Step}",
+      "\trun: ${2:echo done}$0"
+    ],
+    "description": "GitHub Actions step"
+  },
+  "Docker Compose service": {
+    "prefix": "compose",
+    "body": [
+      "services:",
+      "\t${1:app}:",
+      "\t\timage: ${2:nginx:latest}",
+      "\t\tports:",
+      "\t\t\t- \"${3:8080}:${4:80}\"",
+      "\t\tenvironment:",
+      "\t\t\t${5:KEY}: ${6:value}$0"
+    ],
+    "description": "docker-compose service"
+  }
+}

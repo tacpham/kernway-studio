@@ -1,0 +1,364 @@
+{
+  "main": {
+    "prefix": "main",
+    "body": [
+      "func main() {",
+      "\t$0",
+      "}"
+    ],
+    "description": "main() function"
+  },
+  "func": {
+    "prefix": "func",
+    "body": [
+      "func ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function"
+  },
+  "meth": {
+    "prefix": "meth",
+    "body": [
+      "func (${1:r} ${2:*Receiver}) ${3:name}($4) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Method"
+  },
+  "for": {
+    "prefix": "for",
+    "body": [
+      "for ${1:i := 0}; ${2:i < n}; ${3:i++} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for loop"
+  },
+  "fori": {
+    "prefix": "fori",
+    "body": [
+      "for ${1:i} := 0; $1 < ${2:n}; $1++ {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for loop with index"
+  },
+  "forr": {
+    "prefix": "forr",
+    "body": [
+      "for ${1:key}, ${2:value} := range ${3:collection} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for range loop"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if statement"
+  },
+  "if else": {
+    "prefix": "ife",
+    "body": [
+      "if ${1:condition} {",
+      "\t$2",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else statement"
+  },
+  "err": {
+    "prefix": "err",
+    "body": [
+      "if err != nil {",
+      "\treturn ${1:err}",
+      "}$0"
+    ],
+    "description": "if err != nil { return }"
+  },
+  "iferr": {
+    "prefix": "iferr",
+    "body": [
+      "if err := ${1:call()}; err != nil {",
+      "\treturn ${2:err}",
+      "}$0"
+    ],
+    "description": "if err := call(); err != nil { }"
+  },
+  "typ": {
+    "prefix": "typ",
+    "body": "type ${1:Name} ${2:string}$0",
+    "description": "Type declaration"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": [
+      "type ${1:Name} struct {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Struct type"
+  },
+  "interface": {
+    "prefix": "interface",
+    "body": [
+      "type ${1:Name} interface {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Interface type"
+  },
+  "switch": {
+    "prefix": "switch",
+    "body": [
+      "switch ${1:value} {",
+      "case ${2:x}:",
+      "\t$0",
+      "default:",
+      "}"
+    ],
+    "description": "switch statement"
+  },
+  "select": {
+    "prefix": "select",
+    "body": [
+      "select {",
+      "case ${1:msg} := <-${2:ch}:",
+      "\t$0",
+      "}"
+    ],
+    "description": "select statement"
+  },
+  "go": {
+    "prefix": "go",
+    "body": [
+      "go func() {",
+      "\t$0",
+      "}()"
+    ],
+    "description": "Goroutine with anonymous function"
+  },
+  "defer": {
+    "prefix": "defer",
+    "body": [
+      "defer func() {",
+      "\t$0",
+      "}()"
+    ],
+    "description": "Defer anonymous function"
+  },
+  "fmt.Printf": {
+    "prefix": "p",
+    "body": "fmt.Printf(\"${1:%v}\\n\", $2)$0",
+    "description": "fmt.Printf"
+  },
+  "fmt.Println": {
+    "prefix": "println",
+    "body": "fmt.Println($0)",
+    "description": "fmt.Println"
+  },
+  "var": {
+    "prefix": "var",
+    "body": "var ${1:name} ${2:int}$0",
+    "description": "Variable declaration"
+  },
+  "const": {
+    "prefix": "const",
+    "body": "const ${1:name} = ${2:value}$0",
+    "description": "Constant declaration"
+  },
+  "Test function": {
+    "prefix": "test",
+    "body": [
+      "func Test${1:Name}(t *testing.T) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Test function"
+  },
+  "Benchmark function": {
+    "prefix": "bench",
+    "body": [
+      "func Benchmark${1:Name}(b *testing.B) {",
+      "\tfor ${2:i} := 0; $2 < b.N; $2++ {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Benchmark function"
+  },
+  "map": {
+    "prefix": "map",
+    "body": "map[${1:string}]${2:int}$0",
+    "description": "map type"
+  },
+  "make": {
+    "prefix": "make",
+    "body": "make(${1:[]int}, ${2:0})$0",
+    "description": "make(...)"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "${1:${NAME}} := ${EXPR}$0",
+    "description": "name := expr"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR}$0",
+    "description": "return expr"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if expr { }"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if !(${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if !expr { }"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for _, ${1:v} := range ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for _, v := range expr { }"
+  },
+  "Postfix: forr": {
+    "kind": "postfix",
+    "prefix": "forr",
+    "body": [
+      "for ${1:i}, ${2:v} := range ${EXPR} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for i, v := range expr { }"
+  },
+  "Postfix: fori": {
+    "kind": "postfix",
+    "prefix": "fori",
+    "body": [
+      "for ${1:i} := 0; $1 < ${EXPR}; $1++ {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for i := 0; i < expr; i++ { }"
+  },
+  "Postfix: nn": {
+    "kind": "postfix",
+    "prefix": "nn",
+    "body": [
+      "if ${EXPR} != nil {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if expr != nil { }"
+  },
+  "Postfix: nil": {
+    "kind": "postfix",
+    "prefix": "nil",
+    "body": [
+      "if ${EXPR} == nil {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if expr == nil { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: go": {
+    "kind": "postfix",
+    "prefix": "go",
+    "body": "go ${EXPR}$0",
+    "description": "go expr"
+  },
+  "Postfix: defer": {
+    "kind": "postfix",
+    "prefix": "defer",
+    "body": "defer ${EXPR}$0",
+    "description": "defer expr"
+  },
+  "Postfix: print": {
+    "kind": "postfix",
+    "prefix": "print",
+    "body": "fmt.Println(${EXPR})$0",
+    "description": "fmt.Println(expr)"
+  },
+  "Postfix: len": {
+    "kind": "postfix",
+    "prefix": "len",
+    "body": "len(${EXPR})$0",
+    "description": "len(expr)"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for ${1:condition} {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "for"
+  },
+  "Surround: func": {
+    "kind": "surround",
+    "prefix": "func",
+    "body": [
+      "func() {",
+      "\t${SELECTION}",
+      "}()$0"
+    ],
+    "description": "Anonymous function call"
+  },
+  "Surround: braces": {
+    "kind": "surround",
+    "prefix": "braces",
+    "body": [
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "{ }"
+  }
+}

@@ -1,0 +1,13 @@
+[
+  { "concept": "string", "purpose": "Text as the script set it", "var": "name", "input": "name=\"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "number (text)", "purpose": "A number is text in bash, shown as written", "var": "count", "input": "count=3", "glance": ["3"] },
+  { "concept": "declare -i", "purpose": "An integer variable holds the computed value", "var": "qty", "input": "declare -i qty=2+3", "glance": ["5"] },
+  { "concept": "empty string", "purpose": "An empty value is visibly empty", "var": "empty", "input": "empty=\"\"", "glance": ["\"\""] },
+  { "concept": "indexed array", "purpose": "An array shows its elements", "var": "items", "input": "items=(10 20 30)", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "associative array", "purpose": "A map shows its keys and values", "var": "prices", "input": "declare -A prices=([tea]=4)", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "associative array (record-like)", "purpose": "A record kept as a map shows its fields", "var": "order", "input": "declare -A order=([id]=7 [customer]=ann)", "glance": ["7", "ann"] },
+  { "concept": "export", "purpose": "An exported variable shows its value", "var": "REGION", "input": "export REGION=\"ap-southeast\"", "glance": ["ap-southeast"] },
+  { "concept": "readonly", "purpose": "A readonly variable shows its value", "var": "LIMIT", "input": "readonly LIMIT=100", "glance": ["100"] },
+  { "concept": "positional parameter $1", "purpose": "The script's argument is what was passed", "var": "env_name", "input": "env_name=\"$1\" (run with: prod)", "glance": ["prod"] },
+  { "concept": "exit status $?", "purpose": "A command's exit status as the script saw it", "var": "status", "input": "grep -q … /dev/null; status=$?", "glance": ["1"] }
+]

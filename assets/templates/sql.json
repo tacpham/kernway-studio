@@ -1,0 +1,268 @@
+{
+  "SELECT": {
+    "prefix": "sel",
+    "body": [
+      "SELECT ${1:*}",
+      "FROM ${2:table_name};$0"
+    ],
+    "description": "SELECT * FROM table"
+  },
+  "SELECT WHERE": {
+    "prefix": "selw",
+    "body": [
+      "SELECT ${1:*}",
+      "FROM ${2:table_name}",
+      "WHERE ${3:condition};$0"
+    ],
+    "description": "SELECT ... FROM ... WHERE"
+  },
+  "SELECT COUNT": {
+    "prefix": "selc",
+    "body": [
+      "SELECT COUNT(*)",
+      "FROM ${1:table_name};$0"
+    ],
+    "description": "SELECT COUNT(*) FROM table"
+  },
+  "INSERT": {
+    "prefix": "ins",
+    "body": [
+      "INSERT INTO ${1:table_name} (${2:column1, column2})",
+      "VALUES (${3:value1, value2});$0"
+    ],
+    "description": "INSERT INTO ... VALUES"
+  },
+  "UPDATE": {
+    "prefix": "upd",
+    "body": [
+      "UPDATE ${1:table_name}",
+      "SET ${2:column} = ${3:value}",
+      "WHERE ${4:condition};$0"
+    ],
+    "description": "UPDATE ... SET ... WHERE"
+  },
+  "DELETE": {
+    "prefix": "del",
+    "body": [
+      "DELETE FROM ${1:table_name}",
+      "WHERE ${2:condition};$0"
+    ],
+    "description": "DELETE FROM ... WHERE"
+  },
+  "INNER JOIN": {
+    "prefix": "ij",
+    "body": "INNER JOIN ${1:table_name} ${2:t} ON ${3:condition}$0",
+    "description": "INNER JOIN ... ON"
+  },
+  "LEFT JOIN": {
+    "prefix": "lj",
+    "body": "LEFT JOIN ${1:table_name} ${2:t} ON ${3:condition}$0",
+    "description": "LEFT JOIN ... ON"
+  },
+  "RIGHT JOIN": {
+    "prefix": "rj",
+    "body": "RIGHT JOIN ${1:table_name} ${2:t} ON ${3:condition}$0",
+    "description": "RIGHT JOIN ... ON"
+  },
+  "CREATE TABLE": {
+    "prefix": "crt",
+    "body": [
+      "CREATE TABLE ${1:table_name}",
+      "(",
+      "\t${2:id} ${3:INTEGER} NOT NULL PRIMARY KEY,",
+      "\t${4:name} ${5:VARCHAR(255)}$0",
+      ");"
+    ],
+    "description": "CREATE TABLE"
+  },
+  "CREATE INDEX": {
+    "prefix": "cti",
+    "body": "CREATE INDEX ${1:idx_name} ON ${2:table_name} (${3:column});$0",
+    "description": "CREATE INDEX"
+  },
+  "CREATE VIEW": {
+    "prefix": "view",
+    "body": [
+      "CREATE VIEW ${1:view_name} AS",
+      "SELECT ${2:*}",
+      "FROM ${3:table_name};$0"
+    ],
+    "description": "CREATE VIEW"
+  },
+  "ALTER TABLE ADD COLUMN": {
+    "prefix": "alt",
+    "body": "ALTER TABLE ${1:table_name} ADD COLUMN ${2:column} ${3:VARCHAR(255)};$0",
+    "description": "ALTER TABLE ... ADD COLUMN"
+  },
+  "DROP TABLE": {
+    "prefix": "drop",
+    "body": "DROP TABLE IF EXISTS ${1:table_name};$0",
+    "description": "DROP TABLE IF EXISTS"
+  },
+  "CASE": {
+    "prefix": "case",
+    "body": [
+      "CASE",
+      "\tWHEN ${1:condition} THEN ${2:result}",
+      "\tELSE ${3:NULL}",
+      "END$0"
+    ],
+    "description": "CASE WHEN ... END"
+  },
+  "WITH (CTE)": {
+    "prefix": "cte",
+    "body": [
+      "WITH ${1:cte} AS (",
+      "\tSELECT ${2:*}",
+      "\tFROM ${3:table_name}",
+      ")",
+      "SELECT *",
+      "FROM $1;$0"
+    ],
+    "description": "Common table expression"
+  },
+  "GROUP BY HAVING": {
+    "prefix": "grp",
+    "body": [
+      "GROUP BY ${1:column}",
+      "HAVING ${2:COUNT(*) > 1}$0"
+    ],
+    "description": "GROUP BY ... HAVING"
+  },
+  "ORDER BY": {
+    "prefix": "ord",
+    "body": "ORDER BY ${1:column} ${2|ASC,DESC|}$0",
+    "description": "ORDER BY"
+  },
+  "WHERE EXISTS": {
+    "prefix": "exists",
+    "body": [
+      "WHERE EXISTS (",
+      "\tSELECT 1",
+      "\tFROM ${1:table_name}",
+      "\tWHERE ${2:condition}",
+      ")$0"
+    ],
+    "description": "WHERE EXISTS (subquery)"
+  },
+  "CREATE PROCEDURE": {
+    "prefix": "proc",
+    "body": [
+      "CREATE PROCEDURE ${1:procedure_name}($2)",
+      "BEGIN",
+      "\t$0",
+      "END;"
+    ],
+    "description": "CREATE PROCEDURE"
+  },
+  "Transaction": {
+    "prefix": "begin",
+    "body": [
+      "BEGIN;",
+      "$0",
+      "COMMIT;"
+    ],
+    "description": "BEGIN ... COMMIT"
+  },
+  "Postfix: COUNT": {
+    "kind": "postfix",
+    "prefix": "count",
+    "body": "COUNT(${EXPR})$0",
+    "description": "COUNT(expr)"
+  },
+  "Postfix: DISTINCT": {
+    "kind": "postfix",
+    "prefix": "distinct",
+    "body": "DISTINCT ${EXPR}$0",
+    "description": "DISTINCT expr"
+  },
+  "Postfix: SUM": {
+    "kind": "postfix",
+    "prefix": "sum",
+    "body": "SUM(${EXPR})$0",
+    "description": "SUM(expr)"
+  },
+  "Postfix: MAX": {
+    "kind": "postfix",
+    "prefix": "max",
+    "body": "MAX(${EXPR})$0",
+    "description": "MAX(expr)"
+  },
+  "Postfix: MIN": {
+    "kind": "postfix",
+    "prefix": "min",
+    "body": "MIN(${EXPR})$0",
+    "description": "MIN(expr)"
+  },
+  "Postfix: COALESCE": {
+    "kind": "postfix",
+    "prefix": "coalesce",
+    "body": "COALESCE(${EXPR}, ${1:0})$0",
+    "description": "COALESCE(expr, default)"
+  },
+  "Postfix: IS NULL": {
+    "kind": "postfix",
+    "prefix": "isnull",
+    "body": "${EXPR} IS NULL$0",
+    "description": "expr IS NULL"
+  },
+  "Postfix: AS alias": {
+    "kind": "postfix",
+    "prefix": "as",
+    "body": "${EXPR} AS ${1:alias}$0",
+    "description": "expr AS alias"
+  },
+  "Surround: Transaction": {
+    "kind": "surround",
+    "prefix": "transaction",
+    "body": [
+      "BEGIN;",
+      "${SELECTION}",
+      "COMMIT;$0"
+    ],
+    "description": "BEGIN; ... COMMIT;"
+  },
+  "Surround: WITH (CTE)": {
+    "kind": "surround",
+    "prefix": "cte",
+    "body": [
+      "WITH ${1:cte} AS (",
+      "\t${SELECTION}",
+      ")",
+      "SELECT *",
+      "FROM $1;$0"
+    ],
+    "description": "Wrap in common table expression"
+  },
+  "Surround: Subquery": {
+    "kind": "surround",
+    "prefix": "sub",
+    "body": [
+      "(",
+      "\t${SELECTION}",
+      ")$0"
+    ],
+    "description": "( subquery )"
+  },
+  "Surround: CASE": {
+    "kind": "surround",
+    "prefix": "case",
+    "body": [
+      "CASE",
+      "\tWHEN ${1:condition} THEN ${SELECTION}",
+      "\tELSE ${2:NULL}",
+      "END$0"
+    ],
+    "description": "CASE WHEN ... THEN selection END"
+  },
+  "Surround: Block comment": {
+    "kind": "surround",
+    "prefix": "comment",
+    "body": [
+      "/*",
+      "${SELECTION}",
+      "*/$0"
+    ],
+    "description": "/* ... */"
+  }
+}

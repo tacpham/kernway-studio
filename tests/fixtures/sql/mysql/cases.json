@@ -1,0 +1,380 @@
+[
+ {
+  "case": "IF / ELSEIF",
+  "purpose": "The branch whose condition holds runs",
+  "run": "kw_grade",
+  "args": [
+   "85"
+  ],
+  "output": [
+   "B"
+  ]
+ },
+ {
+  "case": "IF with NULL",
+  "purpose": "A comparison with NULL is not true: ELSE runs",
+  "run": "kw_grade",
+  "args": [
+   "NULL"
+  ],
+  "output": [
+   "C"
+  ]
+ },
+ {
+  "case": "CASE expression and statement",
+  "purpose": "CASE in a query and CASE as a statement pick the matching WHEN",
+  "run": "kw_case_kind",
+  "args": [
+   "'T'"
+  ],
+  "output": [
+   "tea",
+   "hot"
+  ]
+ },
+ {
+  "case": "Case not found",
+  "purpose": "A CASE statement with no match and no ELSE is an error (1339)",
+  "run": "kw_case_kind",
+  "args": [
+   "'X'"
+  ],
+  "output": [
+   "other"
+  ],
+  "error": "Case not found"
+ },
+ {
+  "case": "LOOP / WHILE / REPEAT / ITERATE",
+  "purpose": "Each loop form, LEAVE and ITERATE, runs as many times as MySQL says",
+  "run": "kw_loops",
+  "output": [
+   "loop 123",
+   "while 2;0;",
+   "repeat 432",
+   "iterate 35"
+  ]
+ },
+ {
+  "case": "LEAVE an outer loop",
+  "purpose": "LEAVE with the outer label ends both loops",
+  "run": "kw_leave_outer",
+  "output": [
+   "11 12 13 21"
+  ]
+ },
+ {
+  "case": "Nested block scope",
+  "purpose": "A variable declared in an inner BEGIN … END hides the outer one there only",
+  "run": "kw_scopes",
+  "output": [
+   "2",
+   "1"
+  ]
+ },
+ {
+  "case": "Cursor with a NOT FOUND handler",
+  "purpose": "FETCH until the CONTINUE HANDLER FOR NOT FOUND sets the flag",
+  "run": "kw_cursor",
+  "output": [
+   "ann bob cuc"
+  ]
+ },
+ {
+  "case": "SELECT INTO with no row",
+  "purpose": "No row: the variable keeps its value (MySQL warns, no error)",
+  "run": "kw_no_row",
+  "output": [
+   "none"
+  ]
+ },
+ {
+  "case": "SELECT INTO with two rows",
+  "purpose": "More than one row is an error (1172)",
+  "run": "kw_many_rows",
+  "output": [],
+  "error": "more than one row"
+ },
+ {
+  "case": "SIGNAL",
+  "purpose": "SIGNAL SQLSTATE '45000' ends the run with its message",
+  "run": "kw_app_error",
+  "args": [
+   "50"
+  ],
+  "output": [],
+  "error": "credit too low"
+ },
+ {
+  "case": "No SIGNAL",
+  "purpose": "The same procedure goes on when the condition does not hold",
+  "run": "kw_app_error",
+  "args": [
+   "500"
+  ],
+  "output": [
+   "ok"
+  ]
+ },
+ {
+  "case": "EXIT handler",
+  "purpose": "An EXIT HANDLER runs its statement and leaves the block",
+  "run": "kw_exit_handler",
+  "output": [
+   "before",
+   "handled"
+  ]
+ },
+ {
+  "case": "CONTINUE handler",
+  "purpose": "A CONTINUE HANDLER FOR SQLEXCEPTION runs and the next statement follows",
+  "run": "kw_continue_handler",
+  "output": [
+   "errors 2"
+  ]
+ },
+ {
+  "case": "INSERT and ROW_COUNT()",
+  "purpose": "The insert is previewed, not run; ROW_COUNT() says 1; the trigger that would fire is named",
+  "run": "kw_place_order",
+  "args": [
+   "1",
+   "99"
+  ],
+  "output": [
+   "1"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_ORDER",
+    1
+   ]
+  ],
+  "triggers": [
+   "KW_SUITE_ORDER_BI"
+  ]
+ },
+ {
+  "case": "UPDATE and ROW_COUNT()",
+  "purpose": "An update is previewed with the rows it would change",
+  "run": "kw_raise_credit",
+  "args": [
+   "'Hanoi'"
+  ],
+  "output": [
+   "2"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_CUSTOMER",
+    2
+   ]
+  ]
+ },
+ {
+  "case": "DELETE then ROLLBACK",
+  "purpose": "A delete in a transaction is previewed; ROLLBACK drops it",
+  "run": "kw_delete_undo",
+  "output": [
+   "1"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_ORDER",
+    1
+   ]
+  ],
+  "rollback": true,
+  "pending": 0
+ },
+ {
+  "case": "INSERT … ON DUPLICATE KEY UPDATE",
+  "purpose": "An upsert is previewed like an insert",
+  "run": "kw_upsert",
+  "output": [
+   "upserted"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_CUSTOMER",
+    1
+   ]
+  ]
+ },
+ {
+  "case": "INOUT parameter",
+  "purpose": "An INOUT parameter comes back changed",
+  "run": "kw_double_it",
+  "args": [
+   "5"
+  ],
+  "output": [],
+  "out": {
+   "P_VAL": "10"
+  }
+ },
+ {
+  "case": "OUT parameter from SELECT INTO",
+  "purpose": "An OUT parameter filled by a query",
+  "run": "kw_count_city",
+  "args": [
+   "'Hanoi'",
+   "@n"
+  ],
+  "output": [],
+  "out": {
+   "P_N": "2"
+  }
+ },
+ {
+  "case": "Function result",
+  "purpose": "A function run on its own returns its DECIMAL(10, 2) value",
+  "run": "kw_discount",
+  "args": [
+   "200"
+  ],
+  "returned": "20.00"
+ },
+ {
+  "case": "Step into a function",
+  "purpose": "Step Into enters a stored function called in SET, its source fetched from the database",
+  "run": "kw_use_discount",
+  "output": [
+   "10.00"
+  ],
+  "steps_into": "KW_DISCOUNT"
+ },
+ {
+  "case": "PREPARE / EXECUTE … USING",
+  "purpose": "Dynamic SQL with a placeholder reads the database into a session variable",
+  "run": "kw_dynamic",
+  "output": [
+   "2"
+  ]
+ },
+ {
+  "case": "Built-in functions (computed by the simulator)",
+  "purpose": "IFNULL, CONCAT (NULL makes it NULL), CONCAT_WS, SUBSTRING, UPPER, CHAR_LENGTH, / (9 places once in a variable) and DIV as MySQL computes them",
+  "run": "kw_builtins",
+  "output": [
+   "none | kernway | a-b | kern | VIP5 | NULL | 3.500000000 | 3"
+  ]
+ },
+ {
+  "case": "Session variables",
+  "purpose": "@variables keep their values between statements",
+  "run": "kw_session",
+  "output": [
+   "5"
+  ]
+ },
+ {
+  "case": "JSON functions",
+  "purpose": "JSON_EXTRACT and JSON_LENGTH on a JSON variable",
+  "run": "kw_json",
+  "output": [
+   "4 | 2"
+  ]
+ },
+ {
+  "case": "Watch at a breakpoint",
+  "purpose": "A breakpoint in a WHILE loop stops each time; a watch shows the value before the line runs",
+  "run": "kw_sum_loop",
+  "output": [
+   "60"
+  ],
+  "watch": {
+   "at": "SUM_LINE",
+   "expr": "v_sum",
+   "values": [
+    "0",
+    "10",
+    "30"
+   ]
+  }
+ },
+ {
+  "case": "Strings compare without case",
+  "purpose": "'abc' = 'ABC' is true in the default collation; CONCAT_WS skips NULL; DATE_ADD",
+  "run": "kw_compare",
+  "output": [
+   "equal | a-b | 2026-12-31"
+  ]
+ },
+ {
+  "case": "SELECT INTO several variables",
+  "purpose": "Two columns into two variables, in order",
+  "run": "kw_multi_into",
+  "output": [
+   "cuc@Hanoi"
+  ]
+ },
+ {
+  "case": "LEAVE a labelled block",
+  "purpose": "LEAVE body ends the procedure early",
+  "run": "kw_leave_block",
+  "args": [
+   "1"
+  ],
+  "output": [
+   "start"
+  ]
+ },
+ {
+  "case": "Named condition",
+  "purpose": "DECLARE … CONDITION FOR SQLSTATE, SIGNAL it, handled by its name",
+  "run": "kw_named_condition",
+  "output": [
+   "low credit handled"
+  ]
+ },
+ {
+  "case": "GET DIAGNOSTICS",
+  "purpose": "A handler reads the error's MESSAGE_TEXT",
+  "run": "kw_diagnostics",
+  "output": [
+   "caught: stock is empty"
+  ]
+ },
+ {
+  "case": "RESIGNAL",
+  "purpose": "A handler cleans up, then RESIGNAL ends the run with the original error",
+  "run": "kw_resignal",
+  "output": [
+   "cleanup"
+  ],
+  "error": "fatal"
+ },
+ {
+  "case": "INSERT … SELECT",
+  "purpose": "The insert is previewed with the rows the SELECT would give (2)",
+  "run": "kw_insert_select",
+  "output": [
+   "2"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_ORDER",
+    2
+   ]
+  ],
+  "triggers": [
+   "KW_SUITE_ORDER_BI"
+  ]
+ },
+ {
+  "case": "UPDATE with a JOIN",
+  "purpose": "A multi-table update is previewed with the rows it would change",
+  "run": "kw_update_join",
+  "output": [
+   "2"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_ORDER",
+    2
+   ]
+  ]
+ }
+]

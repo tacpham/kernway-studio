@@ -1,0 +1,218 @@
+{
+ "module": "ssh",
+ "title": "Remote hosts: SSH terminal and SFTP",
+ "needs_port": "127.0.0.1:2232",
+ "project": {
+  "vault": true,
+  "files": {
+   "data/report.txt": "orders: 3\ntotal: 1410.5\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "A host",
+   "purpose": "A Remote Host with key login is saved (no secret is shown)",
+   "steps": [
+    {
+     "tool": "ssh_host_set",
+     "why": "The test server, key login",
+     "args": {
+      "name": "box",
+      "host": "127.0.0.1",
+      "port": 2232,
+      "user": "kw",
+      "auth": "key",
+      "key": "${repo}/target/ssh-studio/keys/id_ed25519"
+     }
+    },
+    {
+     "tool": "ssh_hosts",
+     "why": "Listed with its login method",
+     "expect": [
+      "box",
+      "2232",
+      "key"
+     ],
+     "absent": [
+      "PRIVATE KEY"
+     ]
+    },
+    {
+     "tool": "ssh_host_set",
+     "why": "A password login is set by the person, not passed by an agent",
+     "args": {
+      "name": "pw",
+      "host": "127.0.0.1",
+      "port": 2232,
+      "user": "kw",
+      "auth": "password",
+      "password": "x"
+     },
+     "absent": [
+      "\"x\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Unknown host key",
+   "purpose": "The first login asks the person to check the server's key; Connect remembers it",
+   "steps": [
+    {
+     "tool": "ssh_terminal_open",
+     "why": "Waiting for the host key to be accepted",
+     "args": {
+      "host": "box",
+      "timeout_ms": 4000
+     },
+     "timeout": 20
+    },
+    {
+     "click": "Connect",
+     "why": "The person compares the fingerprint and connects"
+    },
+    {
+     "tool": "ssh_hosts",
+     "why": "Connected now, with the server's version",
+     "retry": 20,
+     "expect": [
+      "\"connected\":true"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Terminal",
+   "purpose": "Commands typed run on the server",
+   "steps": [
+    {
+     "tool": "ssh_terminal_open",
+     "why": "A terminal",
+     "args": {
+      "host": "box"
+     },
+     "timeout": 40,
+     "expect": [
+      "terminal"
+     ]
+    },
+    {
+     "tool": "ssh_terminal_type",
+     "why": "Arithmetic on the server",
+     "args": {
+      "terminal": 1,
+      "text": "echo remote=$((6*7))\n",
+      "wait_for": "remote=42"
+     },
+     "timeout": 40,
+     "expect": [
+      "remote=42"
+     ]
+    },
+    {
+     "tool": "ssh_terminal_type",
+     "why": "It is Linux there",
+     "args": {
+      "terminal": 1,
+      "text": "uname -s\n",
+      "wait_for": "Linux"
+     },
+     "timeout": 40,
+     "expect": [
+      "Linux"
+     ]
+    },
+    {
+     "tool": "ssh_terminal_read",
+     "why": "The screen keeps both",
+     "args": {
+      "terminal": 1
+     },
+     "expect": [
+      "remote=42",
+      "Linux"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "SFTP",
+   "purpose": "A file goes up, is listed, comes back the same",
+   "steps": [
+    {
+     "tool": "ssh_sftp_upload",
+     "why": "Upload the report",
+     "args": {
+      "host": "box",
+      "local": "data/report.txt",
+      "remote": "/tmp/kw-suite-report.txt"
+     },
+     "timeout": 60
+    },
+    {
+     "tool": "ssh_sftp_list",
+     "why": "It is in /tmp with its size",
+     "args": {
+      "host": "box",
+      "path": "/tmp"
+     },
+     "timeout": 60,
+     "expect": [
+      "kw-suite-report.txt",
+      "\"size\":24"
+     ]
+    },
+    {
+     "tool": "ssh_sftp_download",
+     "why": "Download it under another name",
+     "args": {
+      "host": "box",
+      "remote": "/tmp/kw-suite-report.txt",
+      "local": "downloads/report-copy.txt"
+     },
+     "timeout": 60,
+     "file": {
+      "path": "downloads/report-copy.txt",
+      "expect": [
+       "orders: 3",
+       "total: 1410.5"
+      ]
+     }
+    },
+    {
+     "tool": "ssh_sftp_list",
+     "why": "A folder that is not there says so",
+     "args": {
+      "host": "box",
+      "path": "/no/such/folder"
+     },
+     "timeout": 60,
+     "error": ""
+    },
+    {
+     "tool": "ssh_terminal_type",
+     "why": "Clean up on the server",
+     "args": {
+      "terminal": 1,
+      "text": "rm -f /tmp/kw-suite-report.txt; echo cleaned\n",
+      "wait_for": "cleaned"
+     },
+     "timeout": 40
+    }
+   ]
+  },
+  {
+   "name": "State",
+   "purpose": "The module's state for an agent",
+   "steps": [
+    {
+     "tool": "ssh_state",
+     "why": "The host and its terminal",
+     "expect": [
+      "box"
+     ]
+    }
+   ]
+  }
+ ]
+}

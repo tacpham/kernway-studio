@@ -1,0 +1,196 @@
+{
+ "module": "agent",
+ "title": "Agent chat (with an ACP agent standing in for Claude / Gemini)",
+ "config_files": {
+  "agents.json": "[{\"name\": \"Mock ACP\", \"type\": \"acp\", \"command\": \"python3\", \"args\": [\"${repo}/tests/fixtures/acp/mock_agent.py\"]}]"
+ },
+ "project": {
+  "files": {
+   "notes.txt": "secret notes"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "The agents",
+   "purpose": "Agents kernway found, those from agents.json among them, with why one cannot be used",
+   "steps": [
+    {
+     "tool": "agent_state",
+     "why": "The mock agent is listed and usable",
+     "expect": [
+      "custom:Mock ACP",
+      "Mock ACP"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Auto mode",
+   "purpose": "In auto mode the agent's own tool calls are allowed without asking: it reads the file through kernway",
+   "steps": [
+    {
+     "tool": "agent_chat",
+     "why": "A message, auto mode",
+     "args": {
+      "message": "hello",
+      "agent": "custom:Mock ACP",
+      "mode": "auto",
+      "new": true
+     }
+    },
+    {
+     "tool": "agent_transcript",
+     "why": "Its answer names kernway's MCP server and echoes the message; the read ran and returned the file",
+     "retry": 20,
+     "expect": [
+      "mcp=kernway",
+      "got: hello",
+      "Read notes.txt",
+      "secret notes"
+     ]
+    },
+    {
+     "tool": "agent_state",
+     "why": "Not busy any more",
+     "retry": 10,
+     "expect": [
+      "\"busy\":false"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Asking the person",
+   "purpose": "In agent mode a tool call that is not kernway's waits for the person: Allow runs it",
+   "steps": [
+    {
+     "tool": "agent_chat",
+     "why": "A new conversation, agent mode",
+     "args": {
+      "message": "again",
+      "agent": "custom:Mock ACP",
+      "mode": "agent",
+      "new": true
+     }
+    },
+    {
+     "tool": "agent_transcript",
+     "why": "The read waits for permission",
+     "retry": 20,
+     "expect": [
+      "got: again",
+      "Read notes.txt"
+     ],
+     "absent": [
+      "secret notes"
+     ]
+    },
+    {
+     "click": "Allow",
+     "why": "The person allows it on the card"
+    },
+    {
+     "tool": "agent_transcript",
+     "why": "It ran: the file's text came back",
+     "retry": 20,
+     "expect": [
+      "secret notes"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Denied",
+   "purpose": "Deny on the card: the agent is told, nothing is read",
+   "steps": [
+    {
+     "tool": "agent_chat",
+     "why": "Another conversation",
+     "args": {
+      "message": "once more",
+      "agent": "custom:Mock ACP",
+      "mode": "agent",
+      "new": true
+     }
+    },
+    {
+     "tool": "agent_transcript",
+     "why": "Waiting for permission",
+     "retry": 20,
+     "expect": [
+      "got: once more"
+     ]
+    },
+    {
+     "click": "Deny",
+     "why": "The person denies it"
+    },
+    {
+     "tool": "agent_transcript",
+     "why": "The tool call failed: rejected; the file was not read",
+     "retry": 20,
+     "expect": [
+      "rejected"
+     ],
+     "absent": [
+      "secret notes"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The project's agent, chosen again",
+   "purpose": "The agent, model and mode a project worked with are kept in .kernway/agent.json and chosen again when it opens (it always came back to the first agent)",
+   "steps": [
+    {
+     "tool": "agent_state",
+     "why": "After chatting with the mock agent in agent mode, the choice is kept",
+     "expect": [
+      "\"chosen\":\"custom:Mock ACP\""
+     ],
+     "file": {
+      "path": ".kernway/agent.json",
+      "expect": [
+       "\"agent\": \"custom:Mock ACP\"",
+       "\"mode\": \"Agent\""
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": ".kernway/agent.json",
+      "text": "{\n  \"agent\": \"codex\",\n  \"model\": \"\",\n  \"effort\": \"\",\n  \"mode\": \"Agent · auto\"\n}\n"
+     },
+     "why": "Another choice left in the project (Codex, auto mode)"
+    },
+    {
+     "tool": "open_folder",
+     "why": "The project opens again",
+     "args": {
+      "path": "${project}"
+     }
+    },
+    {
+     "tool": "agent_state",
+     "why": "Codex is chosen again, as the project left it",
+     "expect": [
+      "\"chosen\":\"codex\""
+     ]
+    },
+    {
+     "tool": "project_info",
+     "why": ".kernway/.gitignore keeps the choice out of Git",
+     "expect": [
+      "project"
+     ],
+     "file": {
+      "path": ".kernway/.gitignore",
+      "expect": [
+       "agent.json"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+[
+  { "concept": "int", "purpose": "A whole number reads as written", "var": "count", "input": "count = 3", "glance": ["3"] },
+  { "concept": "float", "purpose": "A decimal keeps its fraction", "var": "price", "input": "price = 12.5", "glance": ["12.5"] },
+  { "concept": "bool", "purpose": "True / False, as Python writes them", "var": "vip", "input": "vip = True", "glance": ["True"] },
+  { "concept": "str", "purpose": "Text in quotes", "var": "name", "input": "name = \"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "None", "purpose": "None says None", "var": "nothing", "input": "nothing = None", "glance": ["None"] },
+  { "concept": "list", "purpose": "A list shows its elements", "var": "items", "input": "items = [10, 20, 30]", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "tuple", "purpose": "A tuple shows its elements", "var": "nums", "input": "nums = (4, 5, 6)", "glance": ["4", "5", "6"] },
+  { "concept": "dict", "purpose": "A dict shows its entries", "var": "prices", "input": "prices = {\"tea\": 4}", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "set", "purpose": "A set shows its members", "var": "roles", "input": "roles = {\"admin\", \"dev\"}", "glance": ["admin", "dev"] },
+  { "concept": "dataclass", "purpose": "A dataclass shows its fields", "var": "order", "input": "Order(7, \"ann\")", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "Enum", "purpose": "An enum member shows its name", "var": "status", "input": "Status.PAID", "glance": ["PAID"] },
+  { "concept": "class (attributes)", "purpose": "An object opens to its attributes", "var": "home", "input": "Address() with city, zip", "children": ["Hanoi", "10000"] },
+  { "concept": "namedtuple", "purpose": "A namedtuple shows its named fields", "var": "point", "input": "Point(1, 2)", "glance": ["x=1", "y=2"] },
+  { "concept": "defaultdict", "purpose": "A defaultdict shows its entries", "var": "tally", "input": "defaultdict(int, {\"a\": 2})", "glance": ["a", "2"] },
+  { "concept": "Decimal", "purpose": "A Decimal shows its exact value", "var": "amount", "input": "Decimal(\"19.99\")", "glance": ["19.99"] },
+  { "concept": "date", "purpose": "A date reads as a date", "var": "day", "input": "date(2026, 12, 1)", "glance": ["2026"] },
+  { "concept": "bytes", "purpose": "Bytes show as b'…'", "var": "raw", "input": "raw = b\"hi\"", "glance": ["hi"] },
+  { "concept": "generator", "purpose": "A generator is recognisable as one", "var": "squares", "input": "(x * x for x in range(3))", "glance": ["generator"] },
+  { "concept": "lambda", "purpose": "A lambda is recognisable as one", "var": "square", "input": "lambda x: x * x", "glance": ["lambda"] }
+]

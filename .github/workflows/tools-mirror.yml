@@ -1,0 +1,47 @@
+# kernway's mirror of the external tools it installs on demand (language
+# servers, netcoredbg): every pinned file of tools/manifest.json, checked
+# against its SHA-256, plus gopls built for each OS, the licences and
+# SHA256SUMS, attached to a GitHub Release `tools-<date>`. Releases are kept,
+# so an installed kernway always finds its tools even if an upstream moves.
+#
+# After a run: put the release's download URL into tools/manifest.json
+# ("mirror") and commit the manifest the job uploads as an artifact (it holds
+# the gopls checksums).
+name: tools-mirror
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag (default: tools-YYYY.MM.DD)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Download, verify, build gopls
+        run: python3 scripts/tools-mirror.py out
+      - name: Manifest with gopls checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: manifest
+          path: tools/manifest.json
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          [ -n "$TAG" ] || TAG="tools-$(date -u +%Y.%m.%d)"
+          gh release create "$TAG" --title "kernway tools $TAG" \
+            --notes "External tools kernway installs on demand, pinned and verified (see tools/manifest.json and tools/licenses). Each tool keeps its own licence." \
+            out/*
+          echo "mirror: https://github.com/${{ github.repository }}/releases/download/$TAG" >> "$GITHUB_STEP_SUMMARY"

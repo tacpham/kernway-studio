@@ -1,0 +1,113 @@
+{
+ "module": "terminal",
+ "title": "Terminal",
+ "project": {
+  "files": {
+   "sub/note.txt": "inside sub\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "A shell",
+   "purpose": "A terminal session runs what is typed, in the project folder, and its screen can be read",
+   "steps": [
+    {
+     "tool": "terminal_open",
+     "why": "A new session",
+     "expect": [
+      "\"id\"",
+      "\"running\":true"
+     ]
+    },
+    {
+     "tool": "terminal_send",
+     "why": "Type an arithmetic",
+     "args": {
+      "text": "echo answer=$((6*7))"
+     }
+    },
+    {
+     "tool": "terminal_screen",
+     "why": "The answer is on the screen",
+     "retry": 15,
+     "expect": [
+      "answer=42"
+     ]
+    },
+    {
+     "tool": "terminal_send",
+     "why": "Go into a folder and read a file",
+     "args": {
+      "text": "cd sub && cat note.txt"
+     }
+    },
+    {
+     "tool": "terminal_screen",
+     "why": "The file's text",
+     "retry": 15,
+     "expect": [
+      "inside sub"
+     ]
+    },
+    {
+     "tool": "terminal_state",
+     "why": "The session runs, in the project",
+     "expect": [
+      "\"running\":true",
+      "project"
+     ]
+    },
+    {
+     "tool": "terminal_send",
+     "why": "exit",
+     "args": {
+      "text": "exit 5"
+     }
+    },
+    {
+     "tool": "terminal_state",
+     "why": "The session ended with its exit code",
+     "retry": 15,
+     "expect": [
+      "5"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Two sessions",
+   "purpose": "Sessions are separate; one can be closed",
+   "steps": [
+    {
+     "tool": "terminal_open",
+     "why": "Another session",
+     "args": {
+      "cwd": "sub"
+     }
+    },
+    {
+     "tool": "terminal_send",
+     "why": "Where am I",
+     "args": {
+      "text": "pwd"
+     }
+    },
+    {
+     "tool": "terminal_screen",
+     "why": "In sub",
+     "retry": 15,
+     "expect": [
+      "/sub"
+     ]
+    },
+    {
+     "tool": "terminal_state",
+     "why": "Both listed",
+     "expect": [
+      "sub"
+     ]
+    }
+   ]
+  }
+ ]
+}

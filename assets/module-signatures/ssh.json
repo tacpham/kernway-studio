@@ -1,0 +1,13 @@
+{
+  "format": "kernway-module-signature/1",
+  "module": "ssh",
+  "version": "1.0.0",
+  "author": {
+    "name": "tacpham",
+    "email": "tac.pham.programmer@gmail.com"
+  },
+  "digest": "sha256:f5ae05df56da88ba28f20d0f6f6578256899042397176c518ca992bb83016273",
+  "key": "58fbb925d6af114bf12e1c76d6b88f7eefef92d3c2ac64acca6f1ddac3a98a88",
+  "signed_at": 1796186687,
+  "signature": "6aa788000e83ea7af1eb619f4d03b6ed98bcd08ae4aab1df558e0c2cb525731b0f6d198a1515c8015fee51418e9b2971a6be8c80bab9dc93e61fdb0e334d4207"
+}

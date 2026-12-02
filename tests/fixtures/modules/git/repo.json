@@ -1,0 +1,480 @@
+{
+ "module": "git",
+ "title": "Git",
+ "project": {
+  "git": true,
+  "files": {
+   "src/shop.py": "def total(items):\n    return sum(items)\n\n\ndef tax(amount):\n    return amount * 0.1\n",
+   "README.md": "# Shop\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "A clean repository",
+   "purpose": "The status of a repository just cloned: its branch, its upstream, nothing changed",
+   "steps": [
+    {
+     "tool": "git_status",
+     "why": "main, tracking origin/main, no changes",
+     "expect": [
+      "\"branch\":\"main\"",
+      "origin/main",
+      "\"changes\":[]"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Changes",
+   "purpose": "An edited file and a new file are listed, each with its kind",
+   "steps": [
+    {
+     "write": {
+      "path": "src/shop.py",
+      "text": "def total(items):\n    return sum(items)\n\n\ndef tax(amount):\n    return round(amount * 0.1, 2)\n"
+     },
+     "why": "The person edits a file"
+    },
+    {
+     "write": {
+      "path": "src/discount.py",
+      "text": "def discount(total):\n    return total * 0.05\n"
+     },
+     "why": "and creates one"
+    },
+    {
+     "tool": "git_status",
+     "why": "Modified and untracked",
+     "expect": [
+      "src/shop.py",
+      "Modified",
+      "src/discount.py",
+      "Untracked"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Commit",
+   "purpose": "A commit of the tracked changes leaves the new file alone; the commit has its message and change",
+   "steps": [
+    {
+     "tool": "git_commit",
+     "why": "Commit without naming files: tracked changes only",
+     "args": {
+      "message": "Round the tax"
+     }
+    },
+    {
+     "tool": "git_status",
+     "why": "Only the untracked file is left, one commit ahead",
+     "expect": [
+      "src/discount.py",
+      "\"ahead\":1"
+     ],
+     "absent": [
+      "src/shop.py"
+     ]
+    },
+    {
+     "tool": "git_show",
+     "why": "The commit: its message and the changed line",
+     "args": {
+      "rev": "HEAD"
+     },
+     "expect": [
+      "Round the tax",
+      "round(amount * 0.1, 2)"
+     ]
+    },
+    {
+     "tool": "git_commit",
+     "why": "Commit the new file, naming it",
+     "args": {
+      "message": "Add a discount",
+      "files": [
+       "src/discount.py"
+      ]
+     }
+    },
+    {
+     "tool": "git_commit",
+     "why": "Amend: a better message for the same commit",
+     "args": {
+      "message": "Add a 5% discount",
+      "amend": true,
+      "files": []
+     }
+    },
+    {
+     "tool": "git_show",
+     "why": "The last commit has the new message",
+     "args": {
+      "rev": "HEAD"
+     },
+     "expect": [
+      "Add a 5% discount",
+      "discount.py"
+     ],
+     "absent": [
+      "Add a discount\\n"
+     ]
+    },
+    {
+     "tool": "git_status",
+     "why": "Nothing left, two commits ahead",
+     "expect": [
+      "\"changes\":[]",
+      "\"ahead\":2"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "History and blame",
+   "purpose": "Who changed a file, and which lines: whole-file history, line history, blame with an unsaved line",
+   "steps": [
+    {
+     "tool": "git_history",
+     "why": "The file's commits, newest first",
+     "args": {
+      "path": "src/shop.py"
+     },
+     "expect": [
+      "Round the tax",
+      "Initial commit"
+     ]
+    },
+    {
+     "tool": "git_history",
+     "why": "Only the commits that changed line 6",
+     "args": {
+      "path": "src/shop.py",
+      "from_line": 6,
+      "to_line": 6
+     },
+     "expect": [
+      "Round the tax"
+     ],
+     "absent": [
+      "Add a 5% discount"
+     ]
+    },
+    {
+     "write": {
+      "path": "src/shop.py",
+      "text": "def total(items):\n    return sum(items)  # all lines\n\n\ndef tax(amount):\n    return round(amount * 0.1, 2)\n"
+     },
+     "why": "An edit not committed yet"
+    },
+    {
+     "tool": "git_blame",
+     "why": "Line 2 is not committed; line 6 by Suite in 'Round the tax'",
+     "args": {
+      "path": "src/shop.py"
+     },
+     "expect": [
+      "Suite",
+      "Round the tax",
+      "Not committed yet",
+      "\"uncommitted\":true"
+     ]
+    },
+    {
+     "run": [
+      "git",
+      "checkout",
+      "--",
+      "src/shop.py"
+     ],
+     "why": "Undo the edit"
+    }
+   ]
+  },
+  {
+   "name": "Push",
+   "purpose": "The commits go to origin; someone else's clone gets them",
+   "steps": [
+    {
+     "tool": "git_push",
+     "why": "Push main",
+     "timeout": 60
+    },
+    {
+     "tool": "git_status",
+     "why": "Nothing ahead any more",
+     "expect": [
+      "\"ahead\":0"
+     ]
+    },
+    {
+     "run": [
+      "git",
+      "pull"
+     ],
+     "in": "other",
+     "why": "Someone else pulls"
+    },
+    {
+     "run": [
+      "git",
+      "log",
+      "--oneline",
+      "-1"
+     ],
+     "in": "other",
+     "why": "…and has the commit"
+    }
+   ]
+  },
+  {
+   "name": "Pull",
+   "purpose": "Update Project brings someone else's commit in",
+   "steps": [
+    {
+     "write": {
+      "path": "README.md",
+      "text": "# Shop\n\nRun `python -m shop`.\n"
+     },
+     "in": "other",
+     "why": "Someone else edits the README"
+    },
+    {
+     "run": [
+      "git",
+      "commit",
+      "-am",
+      "Explain how to run"
+     ],
+     "in": "other",
+     "why": "commits"
+    },
+    {
+     "run": [
+      "git",
+      "push"
+     ],
+     "in": "other",
+     "why": "and pushes"
+    },
+    {
+     "tool": "git_pull",
+     "why": "Update Project",
+     "timeout": 60
+    },
+    {
+     "tool": "git_history",
+     "why": "Their commit is here now",
+     "args": {
+      "path": "README.md"
+     },
+     "expect": [
+      "Explain how to run"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Branches",
+   "purpose": "Create, switch, commit, merge back, delete",
+   "steps": [
+    {
+     "tool": "git_branch",
+     "why": "Create a branch (and switch to it)",
+     "args": {
+      "action": "create",
+      "name": "feature/coupons"
+     }
+    },
+    {
+     "tool": "git_status",
+     "why": "On the new branch",
+     "expect": [
+      "feature/coupons"
+     ]
+    },
+    {
+     "write": {
+      "path": "src/coupons.py",
+      "text": "CODES = {\"SAVE10\": 0.1}\n"
+     },
+     "why": "Work on it"
+    },
+    {
+     "tool": "git_commit",
+     "why": "Commit there",
+     "args": {
+      "message": "Coupons",
+      "files": [
+       "src/coupons.py"
+      ]
+     }
+    },
+    {
+     "tool": "git_branch",
+     "why": "Back to main",
+     "args": {
+      "action": "checkout",
+      "name": "main"
+     }
+    },
+    {
+     "tool": "git_branch",
+     "why": "Both branches listed",
+     "args": {
+      "action": "list"
+     },
+     "expect": [
+      "main",
+      "feature/coupons"
+     ]
+    },
+    {
+     "tool": "git_branch",
+     "why": "Merge the feature into main",
+     "args": {
+      "action": "merge",
+      "name": "feature/coupons"
+     }
+    },
+    {
+     "tool": "git_history",
+     "why": "The commit is on main",
+     "args": {
+      "path": "src/coupons.py"
+     },
+     "expect": [
+      "Coupons"
+     ]
+    },
+    {
+     "tool": "git_branch",
+     "why": "Delete the merged branch",
+     "args": {
+      "action": "delete",
+      "name": "feature/coupons"
+     }
+    },
+    {
+     "tool": "git_branch",
+     "why": "Gone from the list",
+     "args": {
+      "action": "list"
+     },
+     "absent": [
+      "feature/coupons"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A merge conflict",
+   "purpose": "Two branches change the same line: the merge stops, the file is shown as conflicted",
+   "steps": [
+    {
+     "tool": "git_branch",
+     "why": "A branch",
+     "args": {
+      "action": "create",
+      "name": "rate-a"
+     }
+    },
+    {
+     "write": {
+      "path": "src/shop.py",
+      "text": "def total(items):\n    return sum(items)\n\n\ndef tax(amount):\n    return round(amount * 0.08, 2)\n"
+     },
+     "why": "8% there"
+    },
+    {
+     "tool": "git_commit",
+     "why": "",
+     "args": {
+      "message": "Tax 8%",
+      "files": [
+       "src/shop.py"
+      ]
+     }
+    },
+    {
+     "tool": "git_branch",
+     "why": "Back to main",
+     "args": {
+      "action": "checkout",
+      "name": "main"
+     }
+    },
+    {
+     "write": {
+      "path": "src/shop.py",
+      "text": "def total(items):\n    return sum(items)\n\n\ndef tax(amount):\n    return round(amount * 0.12, 2)\n"
+     },
+     "why": "12% on main"
+    },
+    {
+     "tool": "git_commit",
+     "why": "",
+     "args": {
+      "message": "Tax 12%",
+      "files": [
+       "src/shop.py"
+      ]
+     }
+    },
+    {
+     "tool": "git_branch",
+     "why": "Merging stops on the conflict and names the file",
+     "args": {
+      "action": "merge",
+      "name": "rate-a"
+     },
+     "expect": [
+      "conflicts in: src/shop.py"
+     ]
+    },
+    {
+     "tool": "git_status",
+     "why": "A merge in progress; the file is conflicted",
+     "expect": [
+      "Merg",
+      "src/shop.py",
+      "Conflicted"
+     ]
+    },
+    {
+     "run": [
+      "git",
+      "merge",
+      "--abort"
+     ],
+     "why": "The person gives up the merge"
+    },
+    {
+     "tool": "git_status",
+     "why": "Clean again",
+     "expect": [
+      "\"changes\":[]"
+     ],
+     "absent": [
+      "Conflicted"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "State",
+   "purpose": "The module's state for an agent",
+   "steps": [
+    {
+     "tool": "git_state",
+     "why": "The Commit and history windows' state, on the project's repository",
+     "expect": [
+      "\"repository\"",
+      "project",
+      "\"busy\":false"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+[
+  { "concept": "string", "purpose": "Text as the script set it", "var": "name", "input": "name=\"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "number (text)", "purpose": "A number is text in bash, shown as written", "var": "count", "input": "count=3", "glance": ["3"] },
+  { "concept": "indexed array", "purpose": "An array shows its elements (bash 3.2 has no maps)", "var": "items", "input": "items=(10 20 30)", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] }
+]

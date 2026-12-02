@@ -1,0 +1,20 @@
+[
+  { "concept": "number (integer)", "purpose": "A number reads as written", "var": "count", "input": "const count = 3", "glance": ["3"] },
+  { "concept": "number (decimal)", "purpose": "A decimal keeps its fraction", "var": "price", "input": "const price = 12.5", "glance": ["12.5"] },
+  { "concept": "bigint", "purpose": "A BigInt shows all its digits", "var": "big", "input": "9007199254740993n", "glance": ["9007199254740993"] },
+  { "concept": "boolean", "purpose": "true / false", "var": "vip", "input": "const vip = true", "glance": ["true"] },
+  { "concept": "string", "purpose": "Text in quotes", "var": "name", "input": "const name = \"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "null", "purpose": "null says null", "var": "nothing", "input": "const nothing = null", "glance": ["null"] },
+  { "concept": "undefined", "purpose": "An unset variable says undefined", "var": "notSet", "input": "let notSet;", "glance": ["undefined"] },
+  { "concept": "Array", "purpose": "An array shows its elements", "var": "items", "input": "[10, 20, 30]", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "Map", "purpose": "A Map shows its entries", "var": "prices", "input": "new Map([[\"tea\", 4]])", "glance": ["tea", "4"] },
+  { "concept": "Set", "purpose": "A Set shows its members", "var": "roles", "input": "new Set([\"admin\", \"dev\"])", "glance": ["admin", "dev"] },
+  { "concept": "object literal", "purpose": "An object shows its properties", "var": "point", "input": "{ x: 1, y: 2 }", "glance": ["x", "1", "y", "2"], "children": ["1", "2"] },
+  { "concept": "class instance", "purpose": "An instance shows its class and fields", "var": "order", "input": "new Order(7, \"ann\")", "glance": ["Order"], "children": ["7", "ann"] },
+  { "concept": "Date", "purpose": "A date reads as a date", "var": "day", "input": "new Date(Date.UTC(2026, 11, 1))", "glance": ["2026"] },
+  { "concept": "RegExp", "purpose": "A regular expression shows its pattern", "var": "pattern", "input": "/VIP-\\d+/g", "glance": ["VIP-"] },
+  { "concept": "Symbol", "purpose": "A symbol shows its description", "var": "tag", "input": "Symbol(\"vip\")", "glance": ["vip"] },
+  { "concept": "Promise", "purpose": "A promise shows its state and value", "var": "pending", "input": "Promise.resolve(42)", "glance": ["Promise"] },
+  { "concept": "arrow function", "purpose": "A function is recognisable as one", "var": "square", "input": "(x) => x * x", "glance": ["=>"] },
+  { "concept": "generator", "purpose": "A generator object is recognisable", "var": "steps", "input": "gen()", "glance": ["gen"] }
+]

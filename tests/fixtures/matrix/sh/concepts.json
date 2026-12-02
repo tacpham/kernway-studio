@@ -1,0 +1,5 @@
+[
+  { "concept": "string", "purpose": "Text as the script set it", "var": "name", "input": "name=\"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "number (text)", "purpose": "A number is text in sh, shown as written", "var": "count", "input": "count=3", "glance": ["3"] },
+  { "concept": "list as words", "purpose": "sh has no arrays: a list is a text of words, shown whole", "var": "items", "input": "items=\"10 20 30\"", "glance": ["10 20 30"] }
+]

@@ -1,0 +1,15 @@
+[
+  { "concept": "int", "purpose": "A whole number reads as written", "var": "count", "input": "int count = 3", "glance": ["3"] },
+  { "concept": "double", "purpose": "A decimal keeps its fraction", "var": "price", "input": "double price = 12.5", "glance": ["12.5"] },
+  { "concept": "BOOL", "purpose": "YES / NO", "var": "vip", "input": "BOOL vip = YES", "glance": ["YES"] },
+  { "concept": "NSString", "purpose": "A string reads as text, not as an address", "var": "name", "input": "@\"VIP-7\"", "glance": ["VIP-7"] },
+  { "concept": "nil", "purpose": "A nil object says nil", "var": "nickname", "input": "NSString *nickname = nil", "glance": ["nil"] },
+  { "concept": "NSArray", "purpose": "An array shows its elements", "var": "items", "input": "@[ @10, @20, @30 ]", "glance": ["3"], "children": ["10", "20", "30"] },
+  { "concept": "NSMutableArray", "purpose": "A mutable array shows its elements", "var": "list", "input": "@[ @\"a\", @\"b\" ]", "children": ["a", "b"] },
+  { "concept": "NSDictionary", "purpose": "A dictionary shows its entries", "var": "prices", "input": "@{ @\"tea\" : @4 }", "children": ["tea", "4"] },
+  { "concept": "NSSet", "purpose": "A set shows its members", "var": "roles", "input": "[NSSet setWithArray:…]", "children": ["admin", "dev"] },
+  { "concept": "object (description)", "purpose": "An object shows what its description says", "var": "order", "input": "Order with orderId 7, customer ann", "glance": ["7", "ann"] },
+  { "concept": "NS_ENUM", "purpose": "An enum shows its case's name", "var": "status", "input": "StatusPaid", "glance": ["StatusPaid"] },
+  { "concept": "C array", "purpose": "An array shows its elements", "var": "nums", "input": "int nums[3] = {4, 5, 6}", "children": ["4", "5", "6"] },
+  { "concept": "block", "purpose": "A block is recognisable as one", "var": "square", "input": "^(int x) { return x * x; }", "glance": ["block"] }
+]

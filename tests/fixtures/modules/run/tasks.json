@@ -1,0 +1,199 @@
+{
+ "module": "run",
+ "title": "Run: tasks and builds",
+ "project": {
+  "files": {
+   "go.mod": "module shop\n\ngo 1.21\n",
+   "main.go": "package main\n\nimport \"fmt\"\n\nfunc Total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n\treturn sum\n}\n\nfunc main() {\n\tfmt.Println(Total([]int{10, 20, 30}))\n}\n",
+   "main_test.go": "package main\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\tif got := Total([]int{1, 2}); got != 3 {\n\t\tt.Fatalf(\"Total = %d, want 3\", got)\n\t}\n}\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "A task",
+   "purpose": "A shell command in the project folder: its output and exit code",
+   "steps": [
+    {
+     "tool": "run_task",
+     "why": "Two lines, exit 0",
+     "args": {
+      "command": "echo hello && echo second line",
+      "wait": true
+     },
+     "expect": [
+      "hello",
+      "second line",
+      "\"exit_code\":0"
+     ]
+    },
+    {
+     "tool": "run_task",
+     "why": "A failing command says its exit code",
+     "args": {
+      "command": "echo failing; exit 3",
+      "wait": true
+     },
+     "expect": [
+      "failing",
+      "\"exit_code\":3"
+     ]
+    },
+    {
+     "tool": "run_output",
+     "why": "The console holds both",
+     "args": {
+      "lines": 20
+     },
+     "expect": [
+      "hello",
+      "failing"
+     ]
+    },
+    {
+     "tool": "run_output",
+     "why": "Only the lines with a text",
+     "args": {
+      "contains": "second"
+     },
+     "expect": [
+      "second line"
+     ],
+     "absent": [
+      "failing"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A long task",
+   "purpose": "Wait for a line, see it running, stop it",
+   "steps": [
+    {
+     "tool": "run_task",
+     "why": "A loop printing a tick a second, not waited for",
+     "args": {
+      "command": "i=0; while true; do i=$((i+1)); echo tick $i; sleep 0.3; done"
+     }
+    },
+    {
+     "tool": "run_wait",
+     "why": "Wait for the third tick",
+     "args": {
+      "contains": "tick 3",
+      "timeout_ms": 20000
+     },
+     "timeout": 30,
+     "expect": [
+      "tick 3"
+     ]
+    },
+    {
+     "tool": "run_state",
+     "why": "It is running",
+     "expect": [
+      "while true"
+     ]
+    },
+    {
+     "tool": "run_stop",
+     "why": "Stop it (the whole process tree)"
+    },
+    {
+     "tool": "run_state",
+     "why": "No task running any more",
+     "retry": 10,
+     "expect": [
+      "\"running\":null"
+     ]
+    },
+    {
+     "tool": "run_clear",
+     "why": "Clear the console"
+    },
+    {
+     "tool": "run_output",
+     "why": "Empty",
+     "absent": [
+      "tick"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Build",
+   "purpose": "Build a Go module: success; a compile error with its file and line; a failing test",
+   "steps": [
+    {
+     "tool": "run_build",
+     "why": "It builds",
+     "args": {
+      "goal": "build"
+     },
+     "timeout": 300,
+     "expect": [
+      "\"success\":true"
+     ]
+    },
+    {
+     "write": {
+      "path": "main.go",
+      "text": "package main\n\nimport \"fmt\"\n\nfunc Total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n\treturn summ\n}\n\nfunc main() {\n\tfmt.Println(Total([]int{10, 20, 30}))\n}\n"
+     },
+     "why": "A typo: summ"
+    },
+    {
+     "tool": "run_build",
+     "why": "The error, on main.go line 10",
+     "args": {
+      "goal": "build"
+     },
+     "timeout": 300,
+     "expect": [
+      "\"success\":false",
+      "main.go",
+      "10",
+      "summ"
+     ]
+    },
+    {
+     "write": {
+      "path": "main.go",
+      "text": "package main\n\nimport \"fmt\"\n\nfunc Total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n\treturn sum\n}\n\nfunc main() {\n\tfmt.Println(Total([]int{10, 20, 30}))\n}\n"
+     },
+     "why": "Fixed"
+    },
+    {
+     "tool": "run_build",
+     "why": "The tests pass",
+     "args": {
+      "goal": "test"
+     },
+     "timeout": 300,
+     "expect": [
+      "\"success\":true"
+     ]
+    },
+    {
+     "write": {
+      "path": "main_test.go",
+      "text": "package main\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\tif got := Total([]int{1, 2}); got != 4 {\n\t\tt.Fatalf(\"Total = %d, want 4\", got)\n\t}\n}\n"
+     },
+     "why": "A test expecting the wrong total"
+    },
+    {
+     "tool": "run_build",
+     "why": "The failing test is reported with its message",
+     "args": {
+      "goal": "test"
+     },
+     "timeout": 300,
+     "expect": [
+      "\"success\":false",
+      "TestTotal",
+      "want 4"
+     ]
+    }
+   ]
+  }
+ ]
+}

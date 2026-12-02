@@ -1,0 +1,13 @@
+{
+  "format": "kernway-module-signature/1",
+  "module": "toml",
+  "version": "1.0.0",
+  "author": {
+    "name": "tacpham",
+    "email": "tac.pham.programmer@gmail.com"
+  },
+  "digest": "sha256:010052868d85bc1481b1a0069b7c83acccdd0672e7499c590de1a035a49c8c0a",
+  "key": "58fbb925d6af114bf12e1c76d6b88f7eefef92d3c2ac64acca6f1ddac3a98a88",
+  "signed_at": 1796186687,
+  "signature": "1d3de710104acc6773687d1c4474056a082d529ca7b97391f947cf6785ef990b1dc893348e1000b0d20440c6f2657f7b69f8ac287ea68d0f2c3e2ee07706ba05"
+}

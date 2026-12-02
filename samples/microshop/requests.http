@@ -1,0 +1,29 @@
+# microshop API — open the HTTP tool window (globe icon) or run with MCP http_run.
+# Environment: pick "docker" (http-client.env.json). Ctrl/Cmd+Enter sends the selected request.
+
+### Customer 7
+# @assert status == 200
+# @capture tier = json.tier
+GET {{gateway}}/api/customers/7
+Accept: application/json
+
+### Product KB-01
+# @assert status == 200
+# @assert json.priceCents > 0
+GET {{gateway}}/api/products/KB-01
+
+### Place an order
+# @name placeOrder
+# @assert status == 200
+# @assert json.status == "PAID"
+# @capture orderId = json.id
+# @load users=20 duration=20s rampup=5s
+POST {{gateway}}/api/orders
+Content-Type: application/json
+
+{"customerId": 7, "lines": [{"sku": "KB-01", "qty": 1}]}
+
+### Read the order back
+# @assert status == 200
+# @assert json.id == {{orderId}}
+GET {{gateway}}/api/orders/{{orderId}}

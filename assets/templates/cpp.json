@@ -1,0 +1,436 @@
+{
+  "main": {
+    "prefix": "main",
+    "body": [
+      "int main(int argc, char *argv[]) {",
+      "\t$0",
+      "\treturn 0;",
+      "}"
+    ],
+    "description": "main() function"
+  },
+  "for": {
+    "prefix": "for",
+    "body": [
+      "for (${1:int i = 0}; ${2:i < n}; ${3:i++}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for loop"
+  },
+  "fori": {
+    "prefix": "fori",
+    "body": [
+      "for (int ${1:i} = 0; $1 < ${2:n}; $1++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for loop with index"
+  },
+  "forr": {
+    "prefix": "forr",
+    "body": [
+      "for (int ${1:i} = ${2:n} - 1; $1 >= 0; $1--) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Reverse for loop"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if statement"
+  },
+  "if else": {
+    "prefix": "ife",
+    "body": [
+      "if (${1:condition}) {",
+      "\t$2",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else statement"
+  },
+  "while": {
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while loop"
+  },
+  "do while": {
+    "prefix": "do",
+    "body": [
+      "do {",
+      "\t$0",
+      "} while (${1:condition});"
+    ],
+    "description": "do / while loop"
+  },
+  "switch": {
+    "prefix": "switch",
+    "body": [
+      "switch (${1:expr}) {",
+      "\tcase ${2:value}:",
+      "\t\t$0",
+      "\t\tbreak;",
+      "\tdefault:",
+      "\t\tbreak;",
+      "}"
+    ],
+    "description": "switch statement"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "\t$0",
+      "};"
+    ],
+    "description": "Struct"
+  },
+  "enum": {
+    "prefix": "enum",
+    "body": [
+      "enum class ${1:Name} {",
+      "\t${2:VALUE}",
+      "};$0"
+    ],
+    "description": "Enum"
+  },
+  "typedef": {
+    "prefix": "typedef",
+    "body": "typedef ${1:int} ${2:name};$0",
+    "description": "typedef"
+  },
+  "typedef struct": {
+    "prefix": "tds",
+    "body": [
+      "typedef struct ${1:Name} {",
+      "\t$0",
+      "} $1;"
+    ],
+    "description": "typedef struct"
+  },
+  "#include \"\"": {
+    "prefix": "inc",
+    "body": "#include \"${1:header.h}\"$0",
+    "description": "#include \"...\""
+  },
+  "#include <>": {
+    "prefix": "incs",
+    "body": "#include <${1:iostream}>$0",
+    "description": "#include <...>"
+  },
+  "#define": {
+    "prefix": "def",
+    "body": "#define ${1:NAME} ${2:value}$0",
+    "description": "#define"
+  },
+  "#ifdef": {
+    "prefix": "ifdef",
+    "body": [
+      "#ifdef ${1:NAME}",
+      "$0",
+      "#endif"
+    ],
+    "description": "#ifdef ... #endif"
+  },
+  "#ifndef": {
+    "prefix": "ifndef",
+    "body": [
+      "#ifndef ${1:NAME}",
+      "$0",
+      "#endif"
+    ],
+    "description": "#ifndef ... #endif"
+  },
+  "#pragma once": {
+    "prefix": "once",
+    "body": [
+      "#pragma once",
+      "$0"
+    ],
+    "description": "#pragma once"
+  },
+  "Header guard": {
+    "prefix": "guard",
+    "body": [
+      "#ifndef ${1:${FILE_STEM}_H}",
+      "#define $1",
+      "",
+      "$0",
+      "",
+      "#endif"
+    ],
+    "description": "#ifndef / #define header guard"
+  },
+  "printf": {
+    "prefix": "printf",
+    "body": "printf(\"${1:%d}\\n\", $2);$0",
+    "description": "printf(...)"
+  },
+  "class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:${FILE_STEM}} {",
+      "public:",
+      "\t$1();",
+      "\t~$1();",
+      "",
+      "private:",
+      "\t$0",
+      "};"
+    ],
+    "description": "Class"
+  },
+  "namespace": {
+    "prefix": "ns",
+    "body": [
+      "namespace ${1:name} {",
+      "",
+      "$0",
+      "",
+      "}"
+    ],
+    "description": "Namespace"
+  },
+  "Range-based for": {
+    "prefix": "iter",
+    "body": [
+      "for (${1:const auto&} ${2:item} : ${3:items}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Range-based for loop"
+  },
+  "std::cout": {
+    "prefix": "cout",
+    "body": "std::cout << $0 << std::endl;",
+    "description": "std::cout << ... << std::endl"
+  },
+  "std::cerr": {
+    "prefix": "cerr",
+    "body": "std::cerr << $0 << std::endl;",
+    "description": "std::cerr << ... << std::endl"
+  },
+  "try / catch": {
+    "prefix": "tr",
+    "body": [
+      "try {",
+      "\t$1",
+      "} catch (${2:const std::exception&} ${3:e}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch"
+  },
+  "lambda": {
+    "prefix": "lambda",
+    "body": [
+      "[${1:&}](${2}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Lambda expression"
+  },
+  "std::unique_ptr": {
+    "prefix": "uptr",
+    "body": "std::unique_ptr<${1:T}> ${2:ptr} = std::make_unique<$1>($3);$0",
+    "description": "std::unique_ptr with make_unique"
+  },
+  "std::shared_ptr": {
+    "prefix": "sptr",
+    "body": "std::shared_ptr<${1:T}> ${2:ptr} = std::make_shared<$1>($3);$0",
+    "description": "std::shared_ptr with make_shared"
+  },
+  "template": {
+    "prefix": "template",
+    "body": [
+      "template <typename ${1:T}>",
+      "$0"
+    ],
+    "description": "Template declaration"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr) { }"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if (!(${EXPR})) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (!expr) { }"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for (${1:auto&} ${2:item} : ${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (auto& item : expr) { }"
+  },
+  "Postfix: fori": {
+    "kind": "postfix",
+    "prefix": "fori",
+    "body": [
+      "for (int ${1:i} = 0; $1 < ${EXPR}; $1++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (int i = 0; i < expr; i++) { }"
+  },
+  "Postfix: while": {
+    "kind": "postfix",
+    "prefix": "while",
+    "body": [
+      "while (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while (expr) { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR};$0",
+    "description": "return expr;"
+  },
+  "Postfix: nn": {
+    "kind": "postfix",
+    "prefix": "nn",
+    "body": [
+      "if (${EXPR} != nullptr) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != nullptr) { }"
+  },
+  "Postfix: null": {
+    "kind": "postfix",
+    "prefix": "null",
+    "body": [
+      "if (${EXPR} == nullptr) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr == nullptr) { }"
+  },
+  "Postfix: cast": {
+    "kind": "postfix",
+    "prefix": "cast",
+    "body": "static_cast<${1:int}>(${EXPR})$0",
+    "description": "static_cast<T>(expr)"
+  },
+  "Postfix: cout": {
+    "kind": "postfix",
+    "prefix": "cout",
+    "body": "std::cout << ${EXPR} << std::endl;$0",
+    "description": "std::cout << expr << std::endl;"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: if / else": {
+    "kind": "surround",
+    "prefix": "ifelse",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "while"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for (int ${1:i} = 0; $1 < ${2:n}; $1++) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "for"
+  },
+  "Surround: #ifdef": {
+    "kind": "surround",
+    "prefix": "ifdef",
+    "body": [
+      "#ifdef ${1:NAME}",
+      "${SELECTION}",
+      "#endif$0"
+    ],
+    "description": "#ifdef ... #endif"
+  },
+  "Surround: braces": {
+    "kind": "surround",
+    "prefix": "braces",
+    "body": [
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "{ }"
+  },
+  "Surround: try / catch": {
+    "kind": "surround",
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "} catch (${1:const std::exception&} ${2:e}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch"
+  }
+}

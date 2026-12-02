@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <title>kernway</title>
+  <!-- Tile -->
+  <rect width="100" height="100" rx="24" fill="#1E1F22"/>
+  <!-- "k": stem + lower leg (white), upper arm ending in a breakpoint dot (red) -->
+  <g stroke="#F4F4F5" stroke-width="11" stroke-linecap="round" fill="none">
+    <line x1="33" y1="22" x2="33" y2="78"/>
+    <line x1="38" y1="58" x2="66" y2="78"/>
+    <line x1="38" y1="58" x2="49" y2="48"/>
+  </g>
+  <circle cx="64" cy="34" r="11" fill="#E55765"/>
+</svg>

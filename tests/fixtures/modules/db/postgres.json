@@ -1,0 +1,138 @@
+{
+  "module": "db",
+  "title": "Database on PostgreSQL",
+  "needs": ["KERNWAY_POSTGRES_URL"],
+  "project": {
+    "vault": true,
+    "files": {
+      "data/customers.csv": "id,name,city,credit\n10,dan,Hue,70\n11,eve,Hanoi,900\n",
+      "data/bad.csv": "id,name,city,credit\n12,fay,Hue,10\n12,gus,Hue,20\n",
+      "sql/report.sql": "INSERT INTO kw_mod_order (id, customer_id, total) SELECT 9, id, 1 FROM kw_mod_customer WHERE city = 'Hue';\nUPDATE kw_mod_customer SET credit = 0 WHERE id = 2;\nSELECT c.name, o.total FROM kw_mod_customer c JOIN kw_mod_order o ON o.customer_id = c.id;\n"
+    }
+  },
+  "scenarios": [
+    {
+      "name": "Connect",
+      "purpose": "A connection made by an agent is saved in the encrypted settings, its password never shown",
+      "steps": [
+        { "tool": "db_connection_set", "why": "Save a connection; the password comes from the environment",
+          "args": { "name": "pg", "type": "postgres", "host": "${KERNWAY_POSTGRES_URL.host}", "port": "${KERNWAY_POSTGRES_URL.port}", "database": "${KERNWAY_POSTGRES_URL.database}", "user": "${KERNWAY_POSTGRES_URL.user}", "password": "${env:KERNWAY_POSTGRES_URL_PASSWORD}" },
+          "expect": ["pg"] },
+        { "tool": "db_connections", "why": "It is listed with its type, without its password",
+          "expect": ["\"pg\"", "postgres"], "absent": ["KERNWAY_POSTGRES_URL_PASSWORD"] }
+      ]
+    },
+    {
+      "name": "Tables and rows",
+      "purpose": "Statements run on the connection; rows come back typed, NULL as null",
+      "steps": [
+        { "tool": "db_query", "why": "Start clean", "args": { "connection": "pg", "sql": "DROP TABLE IF EXISTS kw_mod_order, kw_mod_customer" } },
+        { "tool": "db_query", "why": "A table", "args": { "connection": "pg", "sql": "CREATE TABLE kw_mod_customer (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, city VARCHAR(20), credit NUMERIC(10, 2))" } },
+        { "tool": "db_query", "why": "A table with a foreign key", "args": { "connection": "pg", "sql": "CREATE TABLE kw_mod_order (id INT PRIMARY KEY, customer_id INT REFERENCES kw_mod_customer(id), total NUMERIC(10, 2))" } },
+        { "tool": "db_query", "why": "Rows, one with a NULL city", "args": { "connection": "pg", "sql": "INSERT INTO kw_mod_customer VALUES (1, 'ann', 'Hanoi', 500), (2, 'bob', NULL, 50), (3, 'cuc', 'Hanoi', 300)" }, "expect": ["3"] },
+        { "tool": "db_query", "why": "An order", "args": { "connection": "pg", "sql": "INSERT INTO kw_mod_order VALUES (1, 1, 120.50)" } },
+        { "tool": "db_query", "why": "Read them back", "args": { "connection": "pg", "sql": "SELECT id, name, city FROM kw_mod_customer ORDER BY id" },
+          "expect": ["ann", "bob", "cuc", "null"] },
+        { "tool": "db_query", "why": "max_rows limits the rows returned", "args": { "connection": "pg", "sql": "SELECT name FROM kw_mod_customer ORDER BY id", "max_rows": 1 },
+          "expect": ["ann"], "absent": ["cuc"] },
+        { "tool": "db_query", "why": "A wrong statement says what is wrong", "args": { "connection": "pg", "sql": "SELECT nope FROM kw_mod_customer" },
+          "error": "nope" }
+      ]
+    },
+    {
+      "name": "Schema",
+      "purpose": "The navigator's information: tables, columns, keys, foreign keys, indexes",
+      "steps": [
+        { "tool": "db_tables", "why": "Both tables are listed", "args": { "connection": "pg" }, "expect": ["kw_mod_customer", "kw_mod_order"] },
+        { "tool": "db_columns", "why": "Columns with their types and nullability", "args": { "connection": "pg", "table": "kw_mod_customer" },
+          "expect": ["name", "credit", "numeric"] },
+        { "tool": "db_table_details", "why": "The order's foreign key to the customer", "args": { "connection": "pg", "table": "kw_mod_order" },
+          "expect": ["kw_mod_customer", "customer_id"] },
+        { "tool": "db_table_details", "why": "The customer is pointed at by the order", "args": { "connection": "pg", "table": "kw_mod_customer" },
+          "expect": ["kw_mod_order"] },
+        { "tool": "db_objects", "why": "Every object of the schema", "args": { "connection": "pg" }, "expect": ["kw_mod_customer"] }
+      ]
+    },
+    {
+      "name": "Plan and measure",
+      "purpose": "A statement's plan without running it; a measured run",
+      "steps": [
+        { "tool": "db_explain", "why": "The plan of a query on a table without an index on city", "args": { "connection": "pg", "sql": "SELECT * FROM kw_mod_customer WHERE city = 'Hanoi'" },
+          "expect": ["Scan"] },
+        { "tool": "db_measure", "why": "Elapsed time and rows of a run", "args": { "connection": "pg", "sql": "SELECT * FROM kw_mod_customer" }, "expect": ["3"] }
+      ]
+    },
+    {
+      "name": "Export results",
+      "purpose": "Query results exported typed: numbers stay numbers, NULL is null",
+      "steps": [
+        { "tool": "db_export", "why": "JSON text", "args": { "connection": "pg", "format": "json", "sql": "SELECT id, city FROM kw_mod_customer WHERE id = 2" },
+          "expect": ["\\\"id\\\": 2", "null"] },
+        { "tool": "db_export", "why": "CSV written to a file", "args": { "connection": "pg", "format": "csv", "sql": "SELECT id, name FROM kw_mod_customer ORDER BY id", "path": "exports/customers.csv" },
+          "file": { "path": "exports/customers.csv", "expect": ["id,name", "1,ann", "3,cuc"] } },
+        { "tool": "db_export", "why": "INSERT statements for the table", "args": { "connection": "pg", "format": "sql", "sql": "SELECT * FROM kw_mod_customer WHERE id = 1", "table": "kw_mod_customer" },
+          "expect": ["INSERT INTO", "kw_mod_customer", "ann"] },
+        { "tool": "db_export_data", "why": "Whole tables, one file each, with their row counts", "args": { "connection": "pg", "tables": ["kw_mod_customer", "kw_mod_order"], "format": "jsonl", "dir": "exports/all" },
+          "expect": ["kw_mod_customer", "3", "kw_mod_order"] }
+      ]
+    },
+    {
+      "name": "Import",
+      "purpose": "A file goes into a table in one transaction: all rows, or none when one fails",
+      "steps": [
+        { "tool": "db_import_data", "why": "Two new customers from a CSV", "args": { "connection": "pg", "table": "kw_mod_customer", "path": "data/customers.csv" }, "expect": ["2"] },
+        { "tool": "db_query", "why": "They are there", "args": { "connection": "pg", "sql": "SELECT COUNT(*) AS n FROM kw_mod_customer" }, "expect": ["5"] },
+        { "tool": "db_import_data", "why": "A file whose second row repeats the key fails…", "args": { "connection": "pg", "table": "kw_mod_customer", "path": "data/bad.csv" }, "error": "" },
+        { "tool": "db_query", "why": "…and leaves nothing behind (the first row rolled back too)", "args": { "connection": "pg", "sql": "SELECT COUNT(*) AS n FROM kw_mod_customer WHERE id = 12" }, "expect": ["\"0\""] }
+      ]
+    },
+    {
+      "name": "Read-only connection",
+      "purpose": "A connection marked read-only reads but refuses every write",
+      "steps": [
+        { "tool": "db_connection_set", "why": "The same database, read-only",
+          "args": { "name": "pg-ro", "type": "postgres", "host": "${KERNWAY_POSTGRES_URL.host}", "port": "${KERNWAY_POSTGRES_URL.port}", "database": "${KERNWAY_POSTGRES_URL.database}", "user": "${KERNWAY_POSTGRES_URL.user}", "password": "${env:KERNWAY_POSTGRES_URL_PASSWORD}", "readOnly": true } },
+        { "tool": "db_query", "why": "Reading works", "args": { "connection": "pg-ro", "sql": "SELECT name FROM kw_mod_customer WHERE id = 1" }, "expect": ["ann"] },
+        { "tool": "db_query", "why": "A write is refused", "args": { "connection": "pg-ro", "sql": "DELETE FROM kw_mod_order" }, "error": "read-only" },
+        { "tool": "db_import_data", "why": "An import too", "args": { "connection": "pg-ro", "table": "kw_mod_customer", "path": "data/customers.csv" }, "error": "read-only" },
+        { "tool": "db_query", "why": "Nothing was deleted", "args": { "connection": "pg", "sql": "SELECT COUNT(*) AS n FROM kw_mod_order" }, "expect": ["\"1\""] }
+      ]
+    },
+    {
+      "name": "Code from the schema",
+      "purpose": "Entity classes and an ER diagram from the tables",
+      "steps": [
+        { "tool": "db_generate_entities", "why": "JPA entities with the relation", "args": { "connection": "pg", "tables": ["kw_mod_customer", "kw_mod_order"], "language": "java", "package": "shop" },
+          "expect": ["@Entity", "package shop", "BigDecimal", "@ManyToOne"] },
+        { "tool": "db_generate_entities", "why": "Python SQLAlchemy too", "args": { "connection": "pg", "tables": ["kw_mod_customer", "kw_mod_order"], "language": "python", "dir": "models" },
+          "expect": ["mapped_column", "Numeric(10, 2)", "String(20)"],
+          "file": { "path": "models/models.py", "expect": ["class KwModCustomer(Base)", "ForeignKey(\"kw_mod_customer.id\")"] } },
+        { "tool": "db_diagram", "why": "The diagram of the customer and what relates to it", "args": { "connection": "pg", "table": "kw_mod_customer" } },
+        { "tool": "db_diagram_export", "why": "Saved as Mermaid", "args": { "path": "docs/customer.mmd" }, "timeout": 60,
+          "file": { "path": "docs/customer.mmd", "expect": ["erDiagram", "kw_mod_customer", "kw_mod_order"] } }
+      ]
+    },
+    {
+      "name": "Static analysis",
+      "purpose": "Which tables a SQL file reads and writes, without a database",
+      "steps": [
+        { "tool": "db_sql_tables", "why": "A script that writes two tables and reads both", "args": { "path": "sql/report.sql", "dialect": "mysql" },
+          "expect": ["kw_mod_order", "kw_mod_customer", "write", "read"] }
+      ]
+    },
+    {
+      "name": "State",
+      "purpose": "The module's state for an agent: connections, which are connected",
+      "steps": [
+        { "tool": "db_state", "why": "Both connections, pg connected", "expect": ["pg", "pg-ro"] }
+      ]
+    },
+    {
+      "name": "Clean up",
+      "purpose": "Leave the database as found",
+      "steps": [
+        { "tool": "db_query", "why": "Drop the tables", "args": { "connection": "pg", "sql": "DROP TABLE kw_mod_order, kw_mod_customer" } }
+      ]
+    }
+  ]
+}

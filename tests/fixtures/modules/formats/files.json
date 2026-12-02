@@ -1,0 +1,537 @@
+{
+ "module": "formats",
+ "title": "File formats: CSV, JSON, XML, Markdown, YAML, TOML, properties, INI",
+ "project": {
+  "files": {
+   "data/orders.csv": "id,customer,total\n1,ann,120.5\n2,bob,\n3,cuc,1290\n",
+   "data/broken.csv": "id,name,name\n1,ann,x\n2,bob,y,EXTRA\n3,cuc\n",
+   "data/order.json": "{\n  \"$schema\": \"../schema/order.schema.json\",\n  \"id\": 7,\n  \"total\": 120.5,\n  \"lines\": [\n    {\"sku\": \"KB-01\", \"qty\": 1},\n    {\"sku\": \"MS-02\", \"qty\": 3}\n  ]\n}\n",
+   "data/wrong-type.json": "{\n  \"$schema\": \"../schema/order.schema.json\",\n  \"id\": 8,\n  \"total\": \"a lot\",\n  \"lines\": []\n}\n",
+   "data/dup.json": "{\n  \"id\": 1,\n  \"id\": 2\n}\n",
+   "data/broken.json": "{\n  \"id\": 1,\n  \"lines\": [1, 2\n}\n",
+   "schema/order.schema.json": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"type\": \"object\",\n  \"required\": [\n    \"id\",\n    \"total\",\n    \"lines\"\n  ],\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\"\n    },\n    \"total\": {\n      \"type\": \"number\"\n    },\n    \"lines\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\n          \"sku\",\n          \"qty\"\n        ]\n      }\n    }\n  }\n}",
+   "data/orders.xml": "<?xml version=\"1.0\"?>\n<orders xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"orders.xsd\">\n  <order id=\"1\"><customer>ann</customer><total>120.5</total></order>\n  <order id=\"3\"><customer>cuc</customer><total>1290</total></order>\n</orders>\n",
+   "data/bad-orders.xml": "<?xml version=\"1.0\"?>\n<orders xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"orders.xsd\">\n  <order id=\"1\"><customer>ann</customer></order>\n</orders>\n",
+   "data/malformed.xml": "<?xml version=\"1.0\"?>\n<orders>\n  <order id=\"1\">\n</orders>\n",
+   "data/orders.xsd": "<?xml version=\"1.0\"?>\n<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">\n  <xs:element name=\"orders\">\n    <xs:complexType><xs:sequence>\n      <xs:element name=\"order\" maxOccurs=\"unbounded\">\n        <xs:complexType>\n          <xs:sequence>\n            <xs:element name=\"customer\" type=\"xs:string\"/>\n            <xs:element name=\"total\" type=\"xs:decimal\"/>\n          </xs:sequence>\n          <xs:attribute name=\"id\" type=\"xs:integer\" use=\"required\"/>\n        </xs:complexType>\n      </xs:element>\n    </xs:sequence></xs:complexType>\n  </xs:element>\n</xs:schema>\n",
+   "style/summary.xsl": "<?xml version=\"1.0\"?>\n<xsl:stylesheet version=\"1.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">\n  <xsl:output method=\"text\"/>\n  <xsl:param name=\"currency\" select=\"'USD'\"/>\n  <xsl:template match=\"/\">\n    <xsl:value-of select=\"count(/orders/order)\"/> orders, total <xsl:value-of select=\"sum(/orders/order/total)\"/> <xsl:value-of select=\"concat(' ', $currency)\"/>\n  </xsl:template>\n</xsl:stylesheet>\n",
+   "config/app.yaml": "server:\n  port: 8080\n  hosts:\n    - a.example\n    - b.example\ndebug: true\n",
+   "config/bad.yaml": "server:\n  port: 8080\nlist: [1, 2\n",
+   "config/app.toml": "title = \"shop\"\n\n[server]\nport = 8080\nhosts = [\"a.example\", \"b.example\"]\n",
+   "config/bad.toml": "title = \"shop\"\ntitle = \"again\"\n[server\nport = 8080\n",
+   "config/app.properties": "server.port=8080\nserver.host=a.example\n# a comment\ngreeting=hello world\n",
+   "config/dup.properties": "server.port=8080\nserver.port=9090\n",
+   "config/app.ini": "[server]\nport = 8080\nhost = a.example\n\n[db]\nname = shop\n",
+   "config/bad.ini": "[server]\nport = 8080\nno equals sign here\n",
+   "README.md": "# Shop\n\nA small shop.\n\n## Run\n\n- install\n- start\n- open the browser\n\n```bash\npython -m shop\n```\n",
+   "config/dup.yaml": "server:\n  port: 8080\n  port: 9090\n",
+   "config/dup.ini": "[server]\nport = 8080\nport = 9090\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "CSV",
+   "purpose": "A CSV is read as rows, checked for broken rows, shown as a table, converted",
+   "steps": [
+    {
+     "tool": "csv_validate",
+     "why": "A good file: its separator and counts, no problems",
+     "args": {
+      "path": "data/orders.csv"
+     },
+     "expect": [
+      "\"rows\":3",
+      "\"problems\":[]"
+     ]
+    },
+    {
+     "tool": "csv_validate",
+     "why": "A repeated column, a row too long (line 3), a row too short (line 4)",
+     "args": {
+      "path": "data/broken.csv"
+     },
+     "expect": [
+      "name",
+      "3",
+      "4"
+     ],
+     "absent": [
+      "\"problems\":[]"
+     ]
+    },
+    {
+     "tool": "csv_rows",
+     "why": "Rows from the second on, each with its line",
+     "args": {
+      "path": "data/orders.csv",
+      "offset": 1,
+      "limit": 1
+     },
+     "expect": [
+      "bob",
+      "\"line\":3"
+     ],
+     "absent": [
+      "cuc"
+     ]
+    },
+    {
+     "tool": "csv_view",
+     "why": "Show it as a table",
+     "args": {
+      "path": "data/orders.csv",
+      "view": "Table"
+     }
+    },
+    {
+     "tool": "csv_state",
+     "why": "The file is shown as a table",
+     "expect": [
+      "orders.csv",
+      "Table"
+     ]
+    },
+    {
+     "tool": "csv_convert",
+     "why": "To JSON: numbers stay numbers, the empty total is null",
+     "args": {
+      "path": "data/orders.csv",
+      "to": "json",
+      "output": "out/orders.json"
+     },
+     "file": {
+      "path": "out/orders.json",
+      "expect": [
+       "\"total\": 120.5",
+       "\"total\": null",
+       "\"customer\": \"cuc\""
+      ]
+     }
+    },
+    {
+     "tool": "csv_convert",
+     "why": "To SQL INSERTs",
+     "args": {
+      "path": "data/orders.csv",
+      "to": "sql",
+      "output": "out/orders.sql"
+     },
+     "file": {
+      "path": "out/orders.sql",
+      "expect": [
+       "INSERT INTO \"orders\"",
+       "'ann'",
+       "NULL"
+      ]
+     }
+    },
+    {
+     "tool": "json_convert",
+     "why": "And back to CSV: the same rows",
+     "args": {
+      "path": "out/orders.json",
+      "to": "csv",
+      "output": "out/back.csv"
+     },
+     "file": {
+      "path": "out/back.csv",
+      "expect": [
+       "id,customer,total",
+       "1,ann,120.5",
+       "3,cuc,1290"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "JSON",
+   "purpose": "Syntax, repeated keys and a JSON Schema checked with their lines; JSONPath queries; conversions",
+   "steps": [
+    {
+     "tool": "json_validate",
+     "why": "Valid against the schema it names",
+     "args": {
+      "path": "data/order.json"
+     },
+     "expect": [
+      "order.schema.json"
+     ],
+     "absent": [
+      "\"line\""
+     ]
+    },
+    {
+     "tool": "json_validate",
+     "why": "total is a string where the schema wants a number (line 4)",
+     "args": {
+      "path": "data/wrong-type.json"
+     },
+     "expect": [
+      "total",
+      "\"line\":4"
+     ]
+    },
+    {
+     "tool": "json_validate",
+     "why": "A key given twice (line 3)",
+     "args": {
+      "path": "data/dup.json"
+     },
+     "expect": [
+      "id",
+      "\"line\":3"
+     ]
+    },
+    {
+     "tool": "json_validate",
+     "why": "A missing bracket",
+     "args": {
+      "path": "data/broken.json"
+     },
+     "expect": [
+      "\"line\""
+     ]
+    },
+    {
+     "tool": "json_query",
+     "why": "Lines with more than one item",
+     "args": {
+      "path": "data/order.json",
+      "query": "$.lines[?@.qty > 1].sku"
+     },
+     "expect": [
+      "MS-02"
+     ],
+     "absent": [
+      "KB-01"
+     ]
+    },
+    {
+     "tool": "json_query",
+     "why": "Each match with its line and pointer",
+     "args": {
+      "path": "data/order.json",
+      "query": "$.total"
+     },
+     "expect": [
+      "120.5",
+      "/total",
+      "\"line\":4"
+     ]
+    },
+    {
+     "tool": "json_convert",
+     "why": "To YAML",
+     "args": {
+      "path": "data/order.json",
+      "to": "yaml",
+      "output": "out/order.yaml"
+     },
+     "file": {
+      "path": "out/order.yaml",
+      "expect": [
+       "total: 120.5",
+       "sku: KB-01"
+      ]
+     }
+    },
+    {
+     "tool": "json_convert",
+     "why": "To TOML",
+     "args": {
+      "path": "data/order.json",
+      "to": "toml",
+      "output": "out/order.toml"
+     },
+     "file": {
+      "path": "out/order.toml",
+      "expect": [
+       "total = 120.5",
+       "sku = \"KB-01\""
+      ]
+     }
+    },
+    {
+     "tool": "json_query_dialog",
+     "why": "The JSONPath dialog with a query",
+     "args": {
+      "path": "data/order.json",
+      "query": "$.id"
+     }
+    },
+    {
+     "tool": "json_state",
+     "why": "The dialog is open on the query",
+     "expect": [
+      "$.id"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "XML",
+   "purpose": "Well-formedness and an XSD checked with lines; an XSLT with a parameter",
+   "steps": [
+    {
+     "tool": "xml_validate",
+     "why": "Valid against the XSD it names",
+     "args": {
+      "path": "data/orders.xml"
+     },
+     "expect": [
+      "orders.xsd"
+     ],
+     "absent": [
+      "\"line\""
+     ]
+    },
+    {
+     "tool": "xml_validate",
+     "why": "An order without its total (line 3)",
+     "args": {
+      "path": "data/bad-orders.xml"
+     },
+     "expect": [
+      "total",
+      "3"
+     ]
+    },
+    {
+     "tool": "xml_validate",
+     "why": "Not well-formed",
+     "args": {
+      "path": "data/malformed.xml"
+     },
+     "expect": [
+      "\"line\""
+     ]
+    },
+    {
+     "tool": "xml_transform",
+     "why": "A summary in VND",
+     "args": {
+      "xml": "data/orders.xml",
+      "xsl": "style/summary.xsl",
+      "output": "out/summary.txt",
+      "params": {
+       "currency": "VND"
+      }
+     },
+     "file": {
+      "path": "out/summary.txt",
+      "expect": [
+       "2 orders, total 1410.5 VND"
+      ]
+     }
+    },
+    {
+     "tool": "xml_state",
+     "why": "xmllint and xsltproc are here",
+     "expect": [
+      "xmllint",
+      "xsltproc"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "YAML / TOML / properties / INI",
+   "purpose": "Each checks repeated keys and syntax with lines, and converts",
+   "steps": [
+    {
+     "tool": "yaml_validate",
+     "why": "A good file",
+     "args": {
+      "path": "config/app.yaml"
+     },
+     "absent": [
+      "\"line\""
+     ]
+    },
+    {
+     "tool": "yaml_validate",
+     "why": "An unclosed list: reported where the parser finds out (the end, line 4)",
+     "args": {
+      "path": "config/bad.yaml"
+     },
+     "expect": [
+      "\"line\":4",
+      "sequence"
+     ]
+    },
+    {
+     "tool": "yaml_validate",
+     "why": "A key given twice (line 3)",
+     "args": {
+      "path": "config/dup.yaml"
+     },
+     "expect": [
+      "port",
+      "\"line\":3"
+     ]
+    },
+    {
+     "tool": "yaml_convert",
+     "why": "To JSON",
+     "args": {
+      "path": "config/app.yaml",
+      "to": "json",
+      "output": "out/app.json"
+     },
+     "file": {
+      "path": "out/app.json",
+      "expect": [
+       "\"port\": 8080",
+       "\"debug\": true",
+       "b.example"
+      ]
+     }
+    },
+    {
+     "tool": "toml_validate",
+     "why": "A good file",
+     "args": {
+      "path": "config/app.toml"
+     },
+     "absent": [
+      "\"line\""
+     ]
+    },
+    {
+     "tool": "toml_validate",
+     "why": "A key given twice and a broken table header",
+     "args": {
+      "path": "config/bad.toml"
+     },
+     "expect": [
+      "\"line\""
+     ]
+    },
+    {
+     "tool": "toml_convert",
+     "why": "To YAML",
+     "args": {
+      "path": "config/app.toml",
+      "to": "yaml",
+      "output": "out/app-from-toml.yaml"
+     },
+     "file": {
+      "path": "out/app-from-toml.yaml",
+      "expect": [
+       "port: 8080",
+       "title: shop"
+      ]
+     }
+    },
+    {
+     "tool": "properties_validate",
+     "why": "A key given twice (line 2)",
+     "args": {
+      "path": "config/dup.properties"
+     },
+     "expect": [
+      "server.port",
+      "\"line\":2"
+     ]
+    },
+    {
+     "tool": "properties_convert",
+     "why": "Dotted keys become nested YAML",
+     "args": {
+      "path": "config/app.properties",
+      "to": "yaml",
+      "output": "out/app-props.yaml"
+     },
+     "file": {
+      "path": "out/app-props.yaml",
+      "expect": [
+       "server:",
+       "port: 8080",
+       "greeting: hello world"
+      ]
+     }
+    },
+    {
+     "tool": "ini_validate",
+     "why": "A line without = (line 3)",
+     "args": {
+      "path": "config/bad.ini"
+     },
+     "expect": [
+      "\"line\":3",
+      "key = value"
+     ]
+    },
+    {
+     "tool": "ini_validate",
+     "why": "A key given twice in a section (line 3)",
+     "args": {
+      "path": "config/dup.ini"
+     },
+     "expect": [
+      "port",
+      "\"line\":3"
+     ]
+    },
+    {
+     "tool": "ini_convert",
+     "why": "Sections become objects",
+     "args": {
+      "path": "config/app.ini",
+      "to": "json",
+      "output": "out/app-ini.json"
+     },
+     "file": {
+      "path": "out/app-ini.json",
+      "expect": [
+       "\"server\"",
+       "\"db\"",
+       "shop"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Markdown",
+   "purpose": "A .md file as text, split or preview; the preview read back as blocks",
+   "steps": [
+    {
+     "tool": "markdown_set_view",
+     "why": "Preview only",
+     "args": {
+      "path": "README.md",
+      "view": "Preview"
+     }
+    },
+    {
+     "tool": "markdown_state",
+     "why": "Headings, the list's size and the code block's language",
+     "expect": [
+      "Preview",
+      "# Shop",
+      "## Run",
+      "3 items",
+      "```bash"
+     ]
+    },
+    {
+     "tool": "markdown_set_view",
+     "why": "Back to text and preview side by side",
+     "args": {
+      "path": "README.md",
+      "view": "Split"
+     }
+    },
+    {
+     "tool": "markdown_state",
+     "why": "Split",
+     "expect": [
+      "Split"
+     ]
+    }
+   ]
+  }
+ ]
+}

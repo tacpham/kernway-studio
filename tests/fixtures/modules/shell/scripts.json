@@ -1,0 +1,128 @@
+{
+ "module": "shell",
+ "title": "Shell scripts: simulated and real",
+ "project": {
+  "files": {
+   "deploy.sh": "#!/bin/bash\n# A deploy script: reads a version, cleans, builds a folder, copies.\nversion=$(cat VERSION)\necho \"deploying $version\"\nif grep -q beta VERSION; then\n  channel=beta\nelse\n  channel=stable\nfi\necho \"channel: $channel\"\nrm -rf build\nmkdir -p build/$channel\ncp VERSION build/$channel/\nread -r who\necho \"deployed by $who\"\n",
+   "VERSION": "2.1.0-beta\n",
+   "build/old.txt": "keep me\n",
+   "real.sh": "#!/bin/bash\nmkdir -p real-out\necho made > real-out/marker.txt\necho done\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Simulate",
+   "purpose": "Reads run for real (the branch follows the real VERSION); writes are previewed, never run: the files stay as they were",
+   "steps": [
+    {
+     "tool": "shell_simulate",
+     "why": "Run it through, with an answer for read",
+     "args": {
+      "path": "deploy.sh",
+      "input": [
+       "ann"
+      ],
+      "stopOnEntry": false
+     },
+     "timeout": 60
+    },
+    {
+     "tool": "debug_wait",
+     "why": "It ends",
+     "args": {
+      "timeout_ms": 30000
+     },
+     "timeout": 40
+    },
+    {
+     "tool": "run_output",
+     "why": "The real version, the beta branch, the input",
+     "args": {
+      "lines": 50
+     },
+     "expect": [
+      "deploying 2.1.0-beta",
+      "channel: beta",
+      "deployed by ann"
+     ]
+    },
+    {
+     "tool": "debug_events",
+     "why": "cat and grep ran; rm, mkdir and cp were only previewed",
+     "expect": [
+      "cmd-run",
+      "cat VERSION",
+      "cmd-write",
+      "rm -rf build",
+      "mkdir -p build/beta"
+     ]
+    },
+    {
+     "tool": "shell_state",
+     "why": "What each line did",
+     "expect": [
+      "deploy.sh"
+     ]
+    },
+    {
+     "tool": "csv_state",
+     "why": "(a no-op step) the old build file is still there",
+     "file": {
+      "path": "build/old.txt",
+      "expect": [
+       "keep me"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Debug for real",
+   "purpose": "Under bash for real, commands have their effects",
+   "steps": [
+    {
+     "tool": "shell_debug_real",
+     "why": "Stops on the first line",
+     "args": {
+      "path": "real.sh"
+     },
+     "timeout": 60
+    },
+    {
+     "tool": "debug_wait",
+     "why": "Paused",
+     "args": {
+      "timeout_ms": 30000
+     },
+     "timeout": 40,
+     "expect": [
+      "paused"
+     ]
+    },
+    {
+     "tool": "debug_continue",
+     "why": "Run to the end",
+     "args": {}
+    },
+    {
+     "tool": "debug_wait",
+     "why": "It ends",
+     "args": {
+      "timeout_ms": 30000
+     },
+     "timeout": 40
+    },
+    {
+     "tool": "csv_state",
+     "why": "(a no-op step) the file it made is there",
+     "file": {
+      "path": "real-out/marker.txt",
+      "expect": [
+       "made"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

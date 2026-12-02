@@ -1,0 +1,21 @@
+[
+  { "concept": "Int", "purpose": "A whole number reads as written", "var": "count", "input": "val count = 3", "glance": ["3"] },
+  { "concept": "Double", "purpose": "A decimal keeps its fraction", "var": "price", "input": "val price = 12.5", "glance": ["12.5"] },
+  { "concept": "Boolean", "purpose": "true / false", "var": "vip", "input": "val vip = true", "glance": ["true"] },
+  { "concept": "String", "purpose": "Text in quotes", "var": "name", "input": "val name = \"VIP-7\"", "glance": ["\"VIP-7\""] },
+  { "concept": "Option (None)", "purpose": "An empty Option says None", "var": "nickname", "input": "val nickname: Option[String] = None", "glance": ["None"] },
+  { "concept": "Option (Some)", "purpose": "A Some shows its value", "var": "coupon", "input": "Some(\"TET\")", "glance": ["Some", "TET"] },
+  { "concept": "ArrayBuffer", "purpose": "A mutable buffer shows its elements", "var": "items", "input": "ArrayBuffer(10, 20, 30)", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "List (immutable)", "purpose": "A List shows its elements, not its cons cells", "var": "readOnly", "input": "List(\"a\", \"b\")", "glance": ["a", "b"], "children": ["a", "b"] },
+  { "concept": "Set", "purpose": "A set shows its members", "var": "roles", "input": "Set(\"admin\", \"dev\")", "glance": ["admin", "dev"] },
+  { "concept": "Map", "purpose": "A map shows its entries", "var": "prices", "input": "Map(\"tea\" -> 4)", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "Array[Int]", "purpose": "An array shows its elements", "var": "nums", "input": "Array(4, 5, 6)", "glance": ["4", "5", "6"] },
+  { "concept": "case class", "purpose": "A case class shows its fields", "var": "order", "input": "Order(7, \"ann\")", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "enum", "purpose": "An enum shows its case's name", "var": "status", "input": "Status.PAID", "glance": ["PAID"] },
+  { "concept": "sealed trait (case class)", "purpose": "A subclass shows which one and its data", "var": "payment", "input": "Card(\"4242\")", "glance": ["Card", "4242"] },
+  { "concept": "case object", "purpose": "A case object is recognisable", "var": "cash", "input": "Cash", "glance": ["Cash"] },
+  { "concept": "Tuple", "purpose": "A tuple shows both values", "var": "pair", "input": "(\"tea\", 4)", "glance": ["tea", "4"] },
+  { "concept": "Range", "purpose": "A range shows its bounds", "var": "range", "input": "1 to 5", "glance": ["1", "5"] },
+  { "concept": "object value", "purpose": "A value read from an object", "var": "currency", "input": "Config.currency", "glance": ["VND"] },
+  { "concept": "function value", "purpose": "A lambda is recognisable as one", "var": "square", "input": "(x: Int) => x * x", "glance": ["lambda"] }
+]

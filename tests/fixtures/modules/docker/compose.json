@@ -1,0 +1,188 @@
+{
+ "module": "docker",
+ "title": "Docker compose",
+ "project": {
+  "files": {
+   "compose.yaml": "name: kwmodsuite\nservices:\n  cache:\n    image: valkey/valkey:8.1-alpine\n    healthcheck:\n      test: [\"CMD\", \"valkey-cli\", \"ping\"]\n      interval: 1s\n      timeout: 2s\n      retries: 20\n  app:\n    build: ./app\n    depends_on:\n      cache:\n        condition: service_healthy\n    command: [\"sh\", \"-c\", \"echo app started, cache is $${CACHE_HOST}; sleep 3600\"]\n    environment:\n      CACHE_HOST: cache\n",
+   "app/Dockerfile": "FROM valkey/valkey:8.1-alpine\nLABEL kernway.suite=module\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "The stack before it runs",
+   "purpose": "The project's compose file and its services are known before anything starts",
+   "steps": [
+    {
+     "tool": "docker_state",
+     "why": "The compose file, both services",
+     "expect": [
+      "compose.yaml",
+      "cache",
+      "app"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Up",
+   "purpose": "Build and start: the app waits for the cache to be healthy, both run",
+   "steps": [
+    {
+     "tool": "docker_compose",
+     "why": "up (builds app first)",
+     "args": {
+      "action": "up"
+     },
+     "timeout": 600
+    },
+    {
+     "tool": "docker_ps",
+     "why": "Both running, the cache healthy",
+     "retry": 40,
+     "expect": [
+      "kwmodsuite",
+      "cache",
+      "app",
+      "running",
+      "healthy"
+     ]
+    },
+    {
+     "tool": "docker_logs",
+     "why": "The app's own output, with the variable compose gave it",
+     "args": {
+      "service": "app"
+     },
+     "retry": 20,
+     "expect": [
+      "app started, cache is cache"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stop and start one service",
+   "purpose": "Only the named service changes",
+   "steps": [
+    {
+     "tool": "docker_compose",
+     "why": "Stop the app only",
+     "args": {
+      "action": "stop",
+      "services": [
+       "app"
+      ]
+     },
+     "timeout": 120
+    },
+    {
+     "tool": "docker_ps",
+     "why": "The app exited, the cache still runs",
+     "args": {
+      "all": true
+     },
+     "retry": 20,
+     "expect": [
+      "exited"
+     ]
+    },
+    {
+     "tool": "docker_compose",
+     "why": "Start it again",
+     "args": {
+      "action": "start",
+      "services": [
+       "app"
+      ]
+     },
+     "timeout": 120
+    },
+    {
+     "tool": "docker_ps",
+     "why": "Running again",
+     "retry": 20,
+     "expect": [
+      "app",
+      "running"
+     ],
+     "absent": [
+      "exited"
+     ]
+    },
+    {
+     "tool": "docker_compose",
+     "why": "Restart the cache",
+     "args": {
+      "action": "restart",
+      "services": [
+       "cache"
+      ]
+     },
+     "timeout": 120
+    },
+    {
+     "tool": "docker_ps",
+     "why": "Healthy again after the restart",
+     "retry": 40,
+     "expect": [
+      "healthy"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Services window",
+   "purpose": "The Services window opens on a service's logs",
+   "steps": [
+    {
+     "tool": "docker_show",
+     "why": "Show the app's logs",
+     "args": {
+      "service": "app"
+     }
+    },
+    {
+     "tool": "docker_state",
+     "why": "The app's logs are the ones shown",
+     "retry": 10,
+     "expect": [
+      "app"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Down and clean up",
+   "purpose": "down removes the stack's containers and network; the image built for it is removed too",
+   "steps": [
+    {
+     "tool": "docker_compose",
+     "why": "down",
+     "args": {
+      "action": "down"
+     },
+     "timeout": 300
+    },
+    {
+     "tool": "docker_ps",
+     "why": "No container of the stack is left",
+     "args": {
+      "all": true
+     },
+     "absent": [
+      "kwmodsuite"
+     ]
+    },
+    {
+     "run": [
+      "docker",
+      "rmi",
+      "-f",
+      "kwmodsuite-app"
+     ],
+     "why": "Remove the image built for the app (disk is limited)"
+    }
+   ]
+  }
+ ]
+}

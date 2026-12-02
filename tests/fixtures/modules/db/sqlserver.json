@@ -1,0 +1,309 @@
+{
+ "module": "db",
+ "title": "Database on SQL Server",
+ "needs": [
+  "KERNWAY_MSSQL_URL"
+ ],
+ "project": {
+  "vault": true,
+  "files": {
+   "data/customers.csv": "id,name,city,credit\n10,dan,Hue,70\n11,eve,Hanoi,900\n",
+   "data/bad.csv": "id,name,city,credit\n12,fay,Hue,10\n12,gus,Hue,20\n",
+   "sql/report.sql": "INSERT INTO kw_mod_order (id, customer_id, total) SELECT 9, id, 1 FROM kw_mod_customer WHERE city = 'Hue';\nUPDATE kw_mod_customer SET credit = 0 WHERE id = 2;\nSELECT c.name, o.total FROM kw_mod_customer c JOIN kw_mod_order o ON o.customer_id = c.id;\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Connect",
+   "purpose": "A SQL Server connection (self-signed certificate trusted), its password never shown",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Save it",
+     "args": {
+      "name": "ms",
+      "type": "sqlserver",
+      "host": "${KERNWAY_MSSQL_URL.host}",
+      "port": "${KERNWAY_MSSQL_URL.port}",
+      "database": "${KERNWAY_MSSQL_URL.database}",
+      "user": "${KERNWAY_MSSQL_URL.user}",
+      "password": "${env:KERNWAY_MSSQL_URL_PASSWORD}",
+      "trustServerCertificate": true
+     },
+     "expect": [
+      "ms"
+     ]
+    },
+    {
+     "tool": "db_connections",
+     "why": "Listed",
+     "expect": [
+      "\"ms\"",
+      "sqlserver"
+     ],
+     "absent": [
+      "KERNWAY_MSSQL_URL_PASSWORD"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Tables and rows",
+   "purpose": "Statements run; rows typed, NULL as null",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Start clean",
+     "args": {
+      "connection": "ms",
+      "sql": "DROP TABLE IF EXISTS kw_mod_order; DROP TABLE IF EXISTS kw_mod_customer"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A table",
+     "args": {
+      "connection": "ms",
+      "sql": "CREATE TABLE kw_mod_customer (id INT PRIMARY KEY, name NVARCHAR(20) NOT NULL, city NVARCHAR(20) NULL, credit DECIMAL(10, 2))"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A table with a foreign key",
+     "args": {
+      "connection": "ms",
+      "sql": "CREATE TABLE kw_mod_order (id INT PRIMARY KEY, customer_id INT REFERENCES kw_mod_customer(id), total DECIMAL(10, 2))"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Rows, one with a NULL city (and Vietnamese text)",
+     "args": {
+      "connection": "ms",
+      "sql": "INSERT INTO kw_mod_customer VALUES (1, N'ann', N'Hà Nội', 500), (2, N'bob', NULL, 50), (3, N'cúc', N'Hà Nội', 300)"
+     },
+     "expect": [
+      "3"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "An order",
+     "args": {
+      "connection": "ms",
+      "sql": "INSERT INTO kw_mod_order VALUES (1, 1, 120.50)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Read back: Unicode intact, NULL as null",
+     "args": {
+      "connection": "ms",
+      "sql": "SELECT id, name, city FROM kw_mod_customer ORDER BY id"
+     },
+     "expect": [
+      "Hà Nội",
+      "cúc",
+      "null"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A wrong statement says what is wrong",
+     "args": {
+      "connection": "ms",
+      "sql": "SELECT nope FROM kw_mod_customer"
+     },
+     "error": "nope"
+    }
+   ]
+  },
+  {
+   "name": "Schema",
+   "purpose": "Tables, columns, foreign keys",
+   "steps": [
+    {
+     "tool": "db_tables",
+     "why": "Both tables",
+     "args": {
+      "connection": "ms"
+     },
+     "expect": [
+      "kw_mod_customer",
+      "kw_mod_order"
+     ]
+    },
+    {
+     "tool": "db_columns",
+     "why": "Columns and types",
+     "args": {
+      "connection": "ms",
+      "table": "kw_mod_customer"
+     },
+     "expect": [
+      "credit",
+      "decimal"
+     ]
+    },
+    {
+     "tool": "db_table_details",
+     "why": "The order's foreign key",
+     "args": {
+      "connection": "ms",
+      "table": "kw_mod_order"
+     },
+     "expect": [
+      "kw_mod_customer",
+      "customer_id"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Plan",
+   "purpose": "The plan of a query, not run",
+   "steps": [
+    {
+     "tool": "db_explain",
+     "why": "A scan of the clustered index",
+     "args": {
+      "connection": "ms",
+      "sql": "SELECT * FROM kw_mod_customer WHERE city = N'Hà Nội'"
+     },
+     "expect": [
+      "Scan"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Export and import",
+   "purpose": "Typed exports; an import is all rows or none",
+   "steps": [
+    {
+     "tool": "db_export",
+     "why": "JSON keeps numbers and NULL",
+     "args": {
+      "connection": "ms",
+      "format": "json",
+      "sql": "SELECT id, city FROM kw_mod_customer WHERE id = 2"
+     },
+     "expect": [
+      "\\\"id\\\": 2",
+      "null"
+     ]
+    },
+    {
+     "tool": "db_import_data",
+     "why": "Two new customers",
+     "args": {
+      "connection": "ms",
+      "table": "kw_mod_customer",
+      "path": "data/customers.csv"
+     },
+     "expect": [
+      "2"
+     ]
+    },
+    {
+     "tool": "db_import_data",
+     "why": "A duplicate key fails…",
+     "args": {
+      "connection": "ms",
+      "table": "kw_mod_customer",
+      "path": "data/bad.csv"
+     },
+     "error": ""
+    },
+    {
+     "tool": "db_query",
+     "why": "…and leaves nothing behind",
+     "args": {
+      "connection": "ms",
+      "sql": "SELECT COUNT(*) AS n FROM kw_mod_customer WHERE id = 12"
+     },
+     "expect": [
+      "\"0\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Read-only",
+   "purpose": "Reads, refuses writes",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Read-only",
+     "args": {
+      "name": "ms-ro",
+      "type": "sqlserver",
+      "host": "${KERNWAY_MSSQL_URL.host}",
+      "port": "${KERNWAY_MSSQL_URL.port}",
+      "database": "${KERNWAY_MSSQL_URL.database}",
+      "user": "${KERNWAY_MSSQL_URL.user}",
+      "password": "${env:KERNWAY_MSSQL_URL_PASSWORD}",
+      "trustServerCertificate": true,
+      "readOnly": true
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Reading works",
+     "args": {
+      "connection": "ms-ro",
+      "sql": "SELECT name FROM kw_mod_customer WHERE id = 1"
+     },
+     "expect": [
+      "ann"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A write is refused",
+     "args": {
+      "connection": "ms-ro",
+      "sql": "DELETE FROM kw_mod_order"
+     },
+     "error": "read-only"
+    }
+   ]
+  },
+  {
+   "name": "Code from the schema",
+   "purpose": "EF Core entities",
+   "steps": [
+    {
+     "tool": "db_generate_entities",
+     "why": "C# with the relation",
+     "args": {
+      "connection": "ms",
+      "tables": [
+       "kw_mod_customer",
+       "kw_mod_order"
+      ],
+      "language": "csharp"
+     },
+     "expect": [
+      "class KwModCustomer",
+      "decimal"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Clean up",
+   "purpose": "Leave the database as found",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Drop the tables",
+     "args": {
+      "connection": "ms",
+      "sql": "DROP TABLE kw_mod_order; DROP TABLE kw_mod_customer"
+     }
+    }
+   ]
+  }
+ ]
+}

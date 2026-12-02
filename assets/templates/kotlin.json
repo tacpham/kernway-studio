@@ -1,0 +1,432 @@
+{
+  "main": {
+    "prefix": "main",
+    "body": [
+      "fun main() {",
+      "\t$0",
+      "}"
+    ],
+    "description": "main() function"
+  },
+  "main with args": {
+    "prefix": "maina",
+    "body": [
+      "fun main(args: Array<String>) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "main(args) function"
+  },
+  "Function without parameters": {
+    "prefix": "fun0",
+    "body": [
+      "fun ${1:name}() {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function with no parameters"
+  },
+  "Function with one parameter": {
+    "prefix": "fun1",
+    "body": [
+      "fun ${1:name}(${2:x}: ${3:Int}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function with one parameter"
+  },
+  "Function with two parameters": {
+    "prefix": "fun2",
+    "body": [
+      "fun ${1:name}(${2:x}: ${3:Int}, ${4:y}: ${5:Int}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function with two parameters"
+  },
+  "Unit function": {
+    "prefix": "void",
+    "body": [
+      "fun ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function returning nothing"
+  },
+  "Extension function": {
+    "prefix": "exfun",
+    "body": [
+      "fun ${1:String}.${2:name}($3): ${4:Unit} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Extension function"
+  },
+  "Extension property": {
+    "prefix": "exval",
+    "body": [
+      "val ${1:String}.${2:name}: ${3:Int}",
+      "\tget() = ${4:0}$0"
+    ],
+    "description": "Extension read-only property"
+  },
+  "println": {
+    "prefix": "sout",
+    "body": "println($0)",
+    "description": "Prints a string to System.out"
+  },
+  "println value": {
+    "prefix": "soutv",
+    "body": "println(\"$1 = \\$$1\")$0",
+    "description": "Prints a value to System.out"
+  },
+  "System.err.println": {
+    "prefix": "serr",
+    "body": "System.err.println($0)",
+    "description": "Prints a string to System.err"
+  },
+  "Iterate": {
+    "prefix": "iter",
+    "body": [
+      "for (${1:item} in ${2:items}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate over elements of iterable (for-in loop)"
+  },
+  "For loop with index": {
+    "prefix": "fori",
+    "body": [
+      "for (${1:i} in 0 until ${2:n}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (i in 0 until n)"
+  },
+  "If null": {
+    "prefix": "ifn",
+    "body": [
+      "if (${1:value} == null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Inserts 'if null' expression"
+  },
+  "If not null": {
+    "prefix": "inn",
+    "body": [
+      "if (${1:value} != null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Inserts 'if not null' expression"
+  },
+  "Closure": {
+    "prefix": "closure",
+    "body": "{ ${1:x} -> $0 }",
+    "description": "Closure (function without name)"
+  },
+  "Anonymous object": {
+    "prefix": "anonymous",
+    "body": [
+      "object : ${1:Runnable} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Anonymous class"
+  },
+  "Interface": {
+    "prefix": "interface",
+    "body": [
+      "interface ${1:${FILE_STEM}} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Interface"
+  },
+  "Data class": {
+    "prefix": "data",
+    "body": "data class ${1:${FILE_STEM}}(val ${2:id}: ${3:Long})$0",
+    "description": "Data class"
+  },
+  "Companion object": {
+    "prefix": "comp",
+    "body": [
+      "companion object {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Companion object"
+  },
+  "when": {
+    "prefix": "when",
+    "body": [
+      "when (${1:value}) {",
+      "\t${2:x} -> $0",
+      "\telse -> {}",
+      "}"
+    ],
+    "description": "when expression"
+  },
+  "TODO comment": {
+    "prefix": "todo",
+    "body": "// TODO: $0",
+    "description": "Adds // TODO"
+  },
+  "Postfix: val": {
+    "kind": "postfix",
+    "prefix": "val",
+    "body": "val ${1:${NAME}} = ${EXPR}$0",
+    "description": "val name = expr"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "var ${1:${NAME}} = ${EXPR}$0",
+    "description": "var name = expr"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR}$0",
+    "description": "return expr"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr) { }"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if (!(${EXPR})) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (!expr) { }"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for (${1:item} in ${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (item in expr) { }"
+  },
+  "Postfix: iter": {
+    "kind": "postfix",
+    "prefix": "iter",
+    "body": [
+      "for (${1:item} in ${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (item in expr) { }"
+  },
+  "Postfix: notnull": {
+    "kind": "postfix",
+    "prefix": "notnull",
+    "body": [
+      "if (${EXPR} != null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != null) { }"
+  },
+  "Postfix: nn": {
+    "kind": "postfix",
+    "prefix": "nn",
+    "body": [
+      "if (${EXPR} != null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != null) { }"
+  },
+  "Postfix: null": {
+    "kind": "postfix",
+    "prefix": "null",
+    "body": [
+      "if (${EXPR} == null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr == null) { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: when": {
+    "kind": "postfix",
+    "prefix": "when",
+    "body": [
+      "when (${EXPR}) {",
+      "\t${1:value} -> $0",
+      "\telse -> {}",
+      "}"
+    ],
+    "description": "when (expr) { }"
+  },
+  "Postfix: try": {
+    "kind": "postfix",
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t${EXPR}",
+      "} catch (${1:e}: ${2:Exception}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try { expr } catch (e: Exception) { }"
+  },
+  "Postfix: let": {
+    "kind": "postfix",
+    "prefix": "let",
+    "body": "${EXPR}?.let { $0 }",
+    "description": "expr?.let { }"
+  },
+  "Postfix: sout": {
+    "kind": "postfix",
+    "prefix": "sout",
+    "body": "println(${EXPR})$0",
+    "description": "println(expr)"
+  },
+  "Postfix: while": {
+    "kind": "postfix",
+    "prefix": "while",
+    "body": [
+      "while (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while (expr) { }"
+  },
+  "Postfix: arg": {
+    "kind": "postfix",
+    "prefix": "arg",
+    "body": "${1:call}(${EXPR})$0",
+    "description": "call(expr)"
+  },
+  "Postfix: spread": {
+    "kind": "postfix",
+    "prefix": "spread",
+    "body": "*${EXPR}$0",
+    "description": "*expr"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: if / else": {
+    "kind": "surround",
+    "prefix": "ifelse",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else"
+  },
+  "Surround: try / catch": {
+    "kind": "surround",
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "} catch (${1:e}: ${2:Exception}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch"
+  },
+  "Surround: try / finally": {
+    "kind": "surround",
+    "prefix": "tryf",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "} finally {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / finally"
+  },
+  "Surround: when": {
+    "kind": "surround",
+    "prefix": "when",
+    "body": [
+      "when (${1:value}) {",
+      "\t${2:x} -> {",
+      "\t\t${SELECTION}",
+      "\t}",
+      "\telse -> {}",
+      "}$0"
+    ],
+    "description": "when"
+  },
+  "Surround: run": {
+    "kind": "surround",
+    "prefix": "run",
+    "body": [
+      "run {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "run { }"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "while"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for (${1:item} in ${2:items}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "for"
+  },
+  "Surround: region": {
+    "kind": "surround",
+    "prefix": "region",
+    "body": [
+      "// region ${1:Description}",
+      "${SELECTION}",
+      "// endregion$0"
+    ],
+    "description": "// region ... // endregion comments"
+  }
+}

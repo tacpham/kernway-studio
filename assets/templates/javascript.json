@@ -1,0 +1,478 @@
+{
+  "console.log": {
+    "prefix": "log",
+    "body": "console.log($0);",
+    "description": "console.log()"
+  },
+  "console.log labelled": {
+    "prefix": "clog",
+    "body": "console.log('$1:', $1);$0",
+    "description": "console.log('name:', name)"
+  },
+  "console.warn": {
+    "prefix": "warn",
+    "body": "console.warn($0);",
+    "description": "console.warn()"
+  },
+  "console.error": {
+    "prefix": "err",
+    "body": "console.error($0);",
+    "description": "console.error()"
+  },
+  "function": {
+    "prefix": "fun",
+    "body": [
+      "function ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "function declaration"
+  },
+  "async function": {
+    "prefix": "afun",
+    "body": [
+      "async function ${1:name}($2) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "async function declaration"
+  },
+  "arrow function": {
+    "prefix": "arrow",
+    "body": [
+      "const ${1:name} = ($2) => {",
+      "\t$0",
+      "};"
+    ],
+    "description": "const name = () => { }"
+  },
+  "async arrow function": {
+    "prefix": "afn",
+    "body": [
+      "async ($1) => {",
+      "\t$0",
+      "}"
+    ],
+    "description": "async () => { }"
+  },
+  "class with constructor": {
+    "prefix": "class",
+    "body": [
+      "class ${1:${FILE_STEM}} {",
+      "\tconstructor($2) {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "class with constructor"
+  },
+  "class": {
+    "prefix": "cl",
+    "body": [
+      "class ${1:Name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "class"
+  },
+  "for": {
+    "prefix": "for",
+    "body": [
+      "for (${1:let i = 0}; ${2:i < n}; ${3:i++}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (init; condition; step) loop"
+  },
+  "for with index": {
+    "prefix": "fori",
+    "body": [
+      "for (let ${1:i} = 0; $1 < ${2:n}; $1++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Create iteration loop"
+  },
+  "for...of": {
+    "prefix": "forof",
+    "body": [
+      "for (const ${1:item} of ${2:items}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (const item of items)"
+  },
+  "for...in": {
+    "prefix": "forin",
+    "body": [
+      "for (const ${1:key} in ${2:object}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (const key in object)"
+  },
+  "iterate": {
+    "prefix": "iter",
+    "body": [
+      "for (const ${1:item} of ${2:iterable}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate (for..of)"
+  },
+  "iterate array": {
+    "prefix": "itar",
+    "body": [
+      "for (let ${1:i} = 0; $1 < ${2:array}.length; $1++) {",
+      "\tconst ${3:element} = $2[$1];",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate elements of array"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if statement"
+  },
+  "if else": {
+    "prefix": "ife",
+    "body": [
+      "if (${1:condition}) {",
+      "\t$2",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else statement"
+  },
+  "switch": {
+    "prefix": "sw",
+    "body": [
+      "switch (${1:key}) {",
+      "\tcase ${2:value}:",
+      "\t\t$0",
+      "\t\tbreak;",
+      "\tdefault:",
+      "\t\tbreak;",
+      "}"
+    ],
+    "description": "switch statement"
+  },
+  "try / catch": {
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t$1",
+      "} catch (${2:e}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch"
+  },
+  "try / catch / finally": {
+    "prefix": "tc",
+    "body": [
+      "try {",
+      "\t$1",
+      "} catch (${2:e}) {",
+      "\t$3",
+      "} finally {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch / finally"
+  },
+  "import": {
+    "prefix": "imp",
+    "body": "import ${2:name} from '${1:module}';$0",
+    "description": "import name from 'module'"
+  },
+  "require": {
+    "prefix": "req",
+    "body": "const ${1:name} = require('${2:module}');$0",
+    "description": "const name = require('module')"
+  },
+  "export": {
+    "prefix": "exp",
+    "body": "export { ${1:name} };$0",
+    "description": "export { name }"
+  },
+  "new Promise": {
+    "prefix": "prom",
+    "body": [
+      "new Promise((resolve, reject) => {",
+      "\t$0",
+      "})"
+    ],
+    "description": "new Promise((resolve, reject) => { })"
+  },
+  "setTimeout": {
+    "prefix": "timeout",
+    "body": [
+      "setTimeout(() => {",
+      "\t$0",
+      "}, ${1:1000});"
+    ],
+    "description": "setTimeout(() => { }, delay)"
+  },
+  "setInterval": {
+    "prefix": "interval",
+    "body": [
+      "setInterval(() => {",
+      "\t$0",
+      "}, ${1:1000});"
+    ],
+    "description": "setInterval(() => { }, delay)"
+  },
+  "Postfix: const": {
+    "kind": "postfix",
+    "prefix": "const",
+    "body": "const ${1:${NAME}} = ${EXPR};$0",
+    "description": "const name = expr;"
+  },
+  "Postfix: let": {
+    "kind": "postfix",
+    "prefix": "let",
+    "body": "let ${1:${NAME}} = ${EXPR};$0",
+    "description": "let name = expr;"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "var ${1:${NAME}} = ${EXPR};$0",
+    "description": "var name = expr;"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR};$0",
+    "description": "return expr;"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr) { }"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if (!(${EXPR})) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (!expr) { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: log": {
+    "kind": "postfix",
+    "prefix": "log",
+    "body": "console.log(${EXPR});$0",
+    "description": "console.log(expr);"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for (const ${1:item} of ${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (const item of expr) { }"
+  },
+  "Postfix: forof": {
+    "kind": "postfix",
+    "prefix": "forof",
+    "body": [
+      "for (const ${1:item} of ${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (const item of expr) { }"
+  },
+  "Postfix: forin": {
+    "kind": "postfix",
+    "prefix": "forin",
+    "body": [
+      "for (const ${1:key} in ${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (const key in expr) { }"
+  },
+  "Postfix: fori": {
+    "kind": "postfix",
+    "prefix": "fori",
+    "body": [
+      "for (let ${1:i} = 0; $1 < ${EXPR}; $1++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (let i = 0; i < expr; i++) { }"
+  },
+  "Postfix: notnull": {
+    "kind": "postfix",
+    "prefix": "notnull",
+    "body": [
+      "if (${EXPR} != null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != null) { }"
+  },
+  "Postfix: null": {
+    "kind": "postfix",
+    "prefix": "null",
+    "body": [
+      "if (${EXPR} == null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr == null) { }"
+  },
+  "Postfix: await": {
+    "kind": "postfix",
+    "prefix": "await",
+    "body": "await ${EXPR}$0",
+    "description": "await expr"
+  },
+  "Postfix: typeof": {
+    "kind": "postfix",
+    "prefix": "typeof",
+    "body": "typeof ${EXPR}$0",
+    "description": "typeof expr"
+  },
+  "Postfix: instanceof": {
+    "kind": "postfix",
+    "prefix": "instanceof",
+    "body": "${EXPR} instanceof ${1:Object}$0",
+    "description": "expr instanceof Type"
+  },
+  "Postfix: throw": {
+    "kind": "postfix",
+    "prefix": "throw",
+    "body": "throw ${EXPR};$0",
+    "description": "throw expr;"
+  },
+  "Postfix: arg": {
+    "kind": "postfix",
+    "prefix": "arg",
+    "body": "${1:fn}(${EXPR})$0",
+    "description": "fn(expr)"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: if / else": {
+    "kind": "surround",
+    "prefix": "ifelse",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else"
+  },
+  "Surround: try / catch": {
+    "kind": "surround",
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "} catch (${1:e}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch"
+  },
+  "Surround: for...of": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for (const ${1:item} of ${2:items}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "for (const item of items)"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "while"
+  },
+  "Surround: function": {
+    "kind": "surround",
+    "prefix": "function",
+    "body": [
+      "function ${1:name}($2) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "function"
+  },
+  "Surround: IIFE": {
+    "kind": "surround",
+    "prefix": "iife",
+    "body": [
+      "(() => {",
+      "\t${SELECTION}",
+      "})();$0"
+    ],
+    "description": "Immediately-invoked function expression"
+  },
+  "Surround: region": {
+    "kind": "surround",
+    "prefix": "region",
+    "body": [
+      "//#region ${1:Description}",
+      "${SELECTION}",
+      "//#endregion$0"
+    ],
+    "description": "//#region ... //#endregion"
+  },
+  "Surround: braces": {
+    "kind": "surround",
+    "prefix": "braces",
+    "body": [
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "{ }"
+  }
+}

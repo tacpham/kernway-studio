@@ -1,0 +1,431 @@
+{
+ "module": "db",
+ "title": "Database on Oracle",
+ "needs": [
+  "KERNWAY_ORACLE_URL"
+ ],
+ "project": {
+  "vault": true,
+  "files": {
+   "data/customers.csv": "id,name,city,credit\n10,dan,Hue,70\n11,eve,Hanoi,900\n",
+   "data/bad.csv": "id,name,city,credit\n12,fay,Hue,10\n12,gus,Hue,20\n",
+   "sql/report.sql": "INSERT INTO kw_mod_order (id, customer_id, total) SELECT 9, id, 1 FROM kw_mod_customer WHERE city = 'Hue';\nUPDATE kw_mod_customer SET credit = 0 WHERE id = 2;\nSELECT c.name, o.total FROM kw_mod_customer c JOIN kw_mod_order o ON o.customer_id = c.id;\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Connect",
+   "purpose": "A connection made by an agent is saved in the encrypted settings, its password never shown",
+   "steps": [
+    {
+     "tool": "db_connection_set",
+     "why": "Save a connection (the service name as database)",
+     "args": {
+      "name": "ora",
+      "type": "oracle",
+      "host": "${KERNWAY_ORACLE_URL.host}",
+      "port": "${KERNWAY_ORACLE_URL.port}",
+      "database": "${KERNWAY_ORACLE_URL.database}",
+      "user": "${KERNWAY_ORACLE_URL.user}",
+      "password": "${env:KERNWAY_ORACLE_URL_PASSWORD}"
+     },
+     "expect": [
+      "ora"
+     ]
+    },
+    {
+     "tool": "db_connections",
+     "why": "Listed with its type",
+     "expect": [
+      "\"ora\"",
+      "oracle"
+     ],
+     "absent": [
+      "KERNWAY_ORACLE_URL_PASSWORD"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Tables and rows",
+   "purpose": "Statements run; rows come back typed, NULL as null",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Start clean",
+     "args": {
+      "connection": "ora",
+      "sql": "BEGIN FOR t IN (SELECT table_name FROM user_tables WHERE table_name IN ('KW_MOD_ORDER', 'KW_MOD_CUSTOMER')) LOOP EXECUTE IMMEDIATE 'DROP TABLE ' || t.table_name || ' CASCADE CONSTRAINTS'; END LOOP; END;"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A table",
+     "args": {
+      "connection": "ora",
+      "sql": "CREATE TABLE kw_mod_customer (id NUMBER PRIMARY KEY, name VARCHAR2(20) NOT NULL, city VARCHAR2(20), credit NUMBER(10, 2))"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A table with a foreign key",
+     "args": {
+      "connection": "ora",
+      "sql": "CREATE TABLE kw_mod_order (id NUMBER PRIMARY KEY, customer_id NUMBER REFERENCES kw_mod_customer(id), total NUMBER(10, 2))"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A row",
+     "args": {
+      "connection": "ora",
+      "sql": "INSERT INTO kw_mod_customer VALUES (1, 'ann', 'Hanoi', 500)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A row with a NULL city",
+     "args": {
+      "connection": "ora",
+      "sql": "INSERT INTO kw_mod_customer VALUES (2, 'bob', NULL, 50)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A row",
+     "args": {
+      "connection": "ora",
+      "sql": "INSERT INTO kw_mod_customer VALUES (3, 'cuc', 'Hanoi', 300)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "An order",
+     "args": {
+      "connection": "ora",
+      "sql": "INSERT INTO kw_mod_order VALUES (1, 1, 120.5)"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "Read them back",
+     "args": {
+      "connection": "ora",
+      "sql": "SELECT id, name, city FROM kw_mod_customer ORDER BY id"
+     },
+     "expect": [
+      "ann",
+      "bob",
+      "cuc",
+      "null"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "A wrong statement gives Oracle's error",
+     "args": {
+      "connection": "ora",
+      "sql": "SELECT nope FROM kw_mod_customer"
+     },
+     "error": "ORA-00904"
+    }
+   ]
+  },
+  {
+   "name": "Schema",
+   "purpose": "Tables, columns, foreign keys",
+   "steps": [
+    {
+     "tool": "db_tables",
+     "why": "Both tables",
+     "args": {
+      "connection": "ora"
+     },
+     "expect": [
+      "KW_MOD_CUSTOMER",
+      "KW_MOD_ORDER"
+     ]
+    },
+    {
+     "tool": "db_columns",
+     "why": "Columns and types",
+     "args": {
+      "connection": "ora",
+      "table": "KW_MOD_CUSTOMER"
+     },
+     "expect": [
+      "CREDIT",
+      "NUMBER"
+     ]
+    },
+    {
+     "tool": "db_table_details",
+     "why": "The order's foreign key",
+     "args": {
+      "connection": "ora",
+      "table": "KW_MOD_ORDER"
+     },
+     "expect": [
+      "KW_MOD_CUSTOMER",
+      "CUSTOMER_ID"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Plan",
+   "purpose": "A statement's plan without running it",
+   "steps": [
+    {
+     "tool": "db_explain",
+     "why": "A full scan on city",
+     "args": {
+      "connection": "ora",
+      "sql": "SELECT * FROM kw_mod_customer WHERE city = 'Hanoi'"
+     },
+     "expect": [
+      "FULL"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "PL/SQL code",
+   "purpose": "A package: compiled (errors with their lines), listed, read back, found, its dependencies, simulated without writing",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "A package specification",
+     "args": {
+      "connection": "ora",
+      "sql": "CREATE OR REPLACE PACKAGE kw_mod_pkg AS FUNCTION discount(p NUMBER) RETURN NUMBER; PROCEDURE reward(p_id NUMBER); END kw_mod_pkg;"
+     }
+    },
+    {
+     "tool": "db_query",
+     "why": "A body with a mistake (an unknown variable) is refused with Oracle's error",
+     "args": {
+      "connection": "ora",
+      "sql": "CREATE OR REPLACE PACKAGE BODY kw_mod_pkg AS\nFUNCTION discount(p NUMBER) RETURN NUMBER IS\nBEGIN\n  RETURN p * v_rate;\nEND;\nPROCEDURE reward(p_id NUMBER) IS\nBEGIN\n  NULL;\nEND;\nEND kw_mod_pkg;"
+     },
+     "error": "V_RATE"
+    },
+    {
+     "tool": "db_compile",
+     "why": "Compiling says what is wrong, on which line",
+     "args": {
+      "connection": "ora",
+      "name": "KW_MOD_PKG",
+      "kind": "package"
+     },
+     "expect": [
+      "V_RATE",
+      "4"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "The corrected body",
+     "args": {
+      "connection": "ora",
+      "sql": "CREATE OR REPLACE PACKAGE BODY kw_mod_pkg AS\nFUNCTION discount(p NUMBER) RETURN NUMBER IS\nBEGIN\n  RETURN p * 0.1;\nEND;\nPROCEDURE reward(p_id NUMBER) IS\n  v NUMBER;\nBEGIN\n  SELECT credit INTO v FROM kw_mod_customer WHERE id = p_id;\n  UPDATE kw_mod_customer SET credit = credit + discount(v) WHERE id = p_id;\nEND;\nEND kw_mod_pkg;"
+     }
+    },
+    {
+     "tool": "db_compile",
+     "why": "Now without errors",
+     "args": {
+      "connection": "ora",
+      "name": "KW_MOD_PKG",
+      "kind": "package"
+     },
+     "absent": [
+      "PLS-"
+     ]
+    },
+    {
+     "tool": "db_routines",
+     "why": "The package is listed, valid",
+     "args": {
+      "connection": "ora"
+     },
+     "expect": [
+      "KW_MOD_PKG"
+     ]
+    },
+    {
+     "tool": "db_routine_source",
+     "why": "Its source as a runnable script",
+     "args": {
+      "connection": "ora",
+      "name": "KW_MOD_PKG",
+      "kind": "package"
+     },
+     "expect": [
+      "CREATE OR REPLACE",
+      "PACKAGE BODY",
+      "discount"
+     ]
+    },
+    {
+     "tool": "db_find_in_source",
+     "why": "Where the table is used",
+     "args": {
+      "connection": "ora",
+      "word": "KW_MOD_CUSTOMER"
+     },
+     "expect": [
+      "KW_MOD_PKG"
+     ]
+    },
+    {
+     "tool": "db_dependencies",
+     "why": "What the package uses",
+     "args": {
+      "connection": "ora",
+      "name": "KW_MOD_PKG"
+     },
+     "expect": [
+      "KW_MOD_CUSTOMER"
+     ]
+    },
+    {
+     "tool": "db_simulate",
+     "why": "Step through reward: the read runs, the update is previewed",
+     "args": {
+      "connection": "ora",
+      "program": "KW_MOD_PKG.REWARD",
+      "args": {
+       "p_id": "1"
+      },
+      "stopOnEntry": false
+     },
+     "timeout": 60
+    },
+    {
+     "tool": "debug_wait",
+     "why": "It runs to the end",
+     "args": {
+      "timeout_ms": 30000
+     },
+     "timeout": 40
+    },
+    {
+     "tool": "debug_events",
+     "why": "The update was previewed",
+     "args": {},
+     "expect": [
+      "db-write",
+      "KW_MOD_CUSTOMER"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Nothing was written",
+     "args": {
+      "connection": "ora",
+      "sql": "SELECT credit FROM kw_mod_customer WHERE id = 1"
+     },
+     "expect": [
+      "500"
+     ]
+    },
+    {
+     "tool": "db_query",
+     "why": "Clean up",
+     "args": {
+      "connection": "ora",
+      "sql": "DROP PACKAGE kw_mod_pkg"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Export and import",
+   "purpose": "Typed exports; an import is all rows or none",
+   "steps": [
+    {
+     "tool": "db_export",
+     "why": "JSON keeps numbers and NULL",
+     "args": {
+      "connection": "ora",
+      "format": "json",
+      "sql": "SELECT id, city FROM kw_mod_customer WHERE id = 2"
+     },
+     "expect": [
+      "2",
+      "null"
+     ]
+    },
+    {
+     "tool": "db_import_data",
+     "why": "Two new customers",
+     "args": {
+      "connection": "ora",
+      "table": "KW_MOD_CUSTOMER",
+      "path": "data/customers.csv"
+     },
+     "expect": [
+      "2"
+     ]
+    },
+    {
+     "tool": "db_import_data",
+     "why": "A duplicate key fails…",
+     "args": {
+      "connection": "ora",
+      "table": "KW_MOD_CUSTOMER",
+      "path": "data/bad.csv"
+     },
+     "error": ""
+    },
+    {
+     "tool": "db_query",
+     "why": "…and leaves nothing behind",
+     "args": {
+      "connection": "ora",
+      "sql": "SELECT COUNT(*) AS n FROM kw_mod_customer WHERE id = 12"
+     },
+     "expect": [
+      "\"0\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Code from the schema",
+   "purpose": "Entity classes from Oracle's types",
+   "steps": [
+    {
+     "tool": "db_generate_entities",
+     "why": "Rust sqlx structs: NUMBER(10, 2) is a decimal",
+     "args": {
+      "connection": "ora",
+      "tables": [
+       "KW_MOD_CUSTOMER"
+      ],
+      "language": "rust"
+     },
+     "expect": [
+      "struct KwModCustomer",
+      "Decimal"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Clean up",
+   "purpose": "Leave the database as found",
+   "steps": [
+    {
+     "tool": "db_query",
+     "why": "Drop the tables",
+     "args": {
+      "connection": "ora",
+      "sql": "BEGIN EXECUTE IMMEDIATE 'DROP TABLE kw_mod_order'; EXECUTE IMMEDIATE 'DROP TABLE kw_mod_customer'; END;"
+     }
+    }
+   ]
+  }
+ ]
+}

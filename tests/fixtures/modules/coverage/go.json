@@ -1,0 +1,77 @@
+{
+ "module": "coverage",
+ "title": "Code coverage",
+ "project": {
+  "files": {
+   "go.mod": "module shop\n\ngo 1.21\n",
+   "shop.go": "package shop\n\nfunc Total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n\treturn sum\n}\n\nfunc Discount(total int) int {\n\tif total > 100 {\n\t\treturn total / 10\n\t}\n\treturn 0\n}\n",
+   "shop_test.go": "package shop\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\tif Total([]int{1, 2}) != 3 {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Run with coverage",
+   "purpose": "The tests run with coverage: Total is covered, Discount (never called) is not",
+   "steps": [
+    {
+     "tool": "coverage_run",
+     "why": "Go's own coverage",
+     "timeout": 600,
+     "expect": [
+      "shop.go"
+     ]
+    },
+    {
+     "tool": "coverage_report",
+     "why": "Discount (never called) is the missed range, lines 12–15",
+     "args": {
+      "path": "shop.go"
+     },
+     "expect": [
+      "shop.go",
+      "\"missedLines\":\"12-15\"",
+      "55.6"
+     ]
+    },
+    {
+     "tool": "coverage_state",
+     "why": "A finished run, its engine",
+     "expect": [
+      "go"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "In the editor",
+   "purpose": "The stripes in the editor can be shown and hidden",
+   "steps": [
+    {
+     "tool": "coverage_in_editor",
+     "why": "Show",
+     "args": {
+      "show": true
+     }
+    },
+    {
+     "tool": "coverage_state",
+     "why": "Shown",
+     "expect": [
+      "true"
+     ]
+    },
+    {
+     "tool": "coverage_in_editor",
+     "why": "Hide",
+     "args": {
+      "show": false
+     }
+    },
+    {
+     "tool": "coverage_show",
+     "why": "The Coverage tab"
+    }
+   ]
+  }
+ ]
+}

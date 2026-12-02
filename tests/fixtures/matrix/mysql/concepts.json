@@ -1,0 +1,14 @@
+[
+  { "concept": "INT", "purpose": "A number reads as written", "var": "v_count", "input": "DECLARE v_count INT DEFAULT 3", "glance": ["3"] },
+  { "concept": "DECIMAL(6, 2)", "purpose": "A decimal keeps its scale, as MySQL stores it", "var": "v_price", "input": "DECLARE v_price DECIMAL(6, 2) DEFAULT 12.5", "glance": ["12.50"] },
+  { "concept": "VARCHAR", "purpose": "Text in quotes", "var": "v_name", "input": "DECLARE v_name VARCHAR(20) DEFAULT 'VIP-7'", "glance": ["VIP-7"] },
+  { "concept": "NULL", "purpose": "A variable without DEFAULT is NULL", "var": "v_none", "input": "DECLARE v_none VARCHAR(20)", "glance": ["NULL"] },
+  { "concept": "BOOLEAN", "purpose": "MySQL's BOOLEAN is TINYINT: TRUE is 1", "var": "v_vip", "input": "DECLARE v_vip BOOLEAN DEFAULT TRUE", "glance": ["1"] },
+  { "concept": "DATE", "purpose": "A date reads as a date", "var": "v_day", "input": "DECLARE v_day DATE DEFAULT '2026-12-01'", "glance": ["2026-12-01"] },
+  { "concept": "SELECT … INTO", "purpose": "A read runs on the database", "var": "v_city", "input": "SELECT city INTO v_city FROM kw_matrix_customer WHERE id = 1", "glance": ["Hanoi"] },
+  { "concept": "SELECT COUNT(*) INTO", "purpose": "An aggregate read", "var": "v_rows", "input": "SELECT COUNT(*) INTO v_rows …", "glance": ["2"] },
+  { "concept": "JSON", "purpose": "A JSON value shows its document", "var": "v_doc", "input": "DECLARE v_doc JSON DEFAULT '{\"tea\": 4}'", "glance": ["tea", "4"] },
+  { "concept": "user variable @x", "purpose": "A session variable set by SET @x", "var": "@greeting", "input": "SET @greeting = CONCAT('hi ', v_name)", "glance": ["hi VIP-7"] },
+  { "concept": "IN parameter", "purpose": "The argument the run was given", "var": "p_env", "input": "p_env => 'prod'", "glance": ["prod"] },
+  { "concept": "OUT parameter (before set)", "purpose": "An OUT parameter is NULL until assigned", "var": "p_result", "input": "OUT p_result INT", "glance": ["NULL"] }
+]

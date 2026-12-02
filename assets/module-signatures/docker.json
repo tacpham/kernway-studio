@@ -1,0 +1,13 @@
+{
+  "format": "kernway-module-signature/1",
+  "module": "docker",
+  "version": "1.0.0",
+  "author": {
+    "name": "tacpham",
+    "email": "tac.pham.programmer@gmail.com"
+  },
+  "digest": "sha256:96af7fda4182e590d7061c6a110c3e6cdb900efe4af9710a596f4c65563cf07d",
+  "key": "58fbb925d6af114bf12e1c76d6b88f7eefef92d3c2ac64acca6f1ddac3a98a88",
+  "signed_at": 1796186687,
+  "signature": "3b5284a5707da06d60f8d192635d68191e7c167f3fcfd93f9aa5e77187cf5266d91dcb6699375435c3ba9d22451753d14cb962cfb655ecff77be26d2b38fbf0e"
+}

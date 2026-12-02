@@ -1,0 +1,16 @@
+[
+  { "concept": "long", "purpose": "A whole number reads as written", "var": "count", "input": "count 3", "glance": ["3"] },
+  { "concept": "double", "purpose": "A decimal keeps its fraction", "var": "price", "input": "price 12.5", "glance": ["12.5"] },
+  { "concept": "boolean", "purpose": "true / false", "var": "vip", "input": "vip true", "glance": ["true"] },
+  { "concept": "string", "purpose": "Text in quotes", "var": "name", "input": "name \"VIP-7\"", "glance": ["\"VIP-7\""] },
+  { "concept": "nil", "purpose": "nil says nil (or null)", "var": "nickname", "input": "nickname nil", "glance": ["null"] },
+  { "concept": "vector", "purpose": "A vector shows its elements, not its tree", "var": "items", "input": "[10 20 30]", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "list", "purpose": "A list shows its elements", "var": "readOnly", "input": "'(\"a\" \"b\")", "glance": ["a", "b"] },
+  { "concept": "set", "purpose": "A set shows its members", "var": "roles", "input": "#{\"admin\" \"dev\"}", "glance": ["admin", "dev"] },
+  { "concept": "map", "purpose": "A map shows its entries", "var": "prices", "input": "{\"tea\" 4}", "glance": ["tea", "4"], "children": ["tea", "4"] },
+  { "concept": "keyword", "purpose": "A keyword shows as :name", "var": "status", "input": ":paid", "glance": [":paid"] },
+  { "concept": "record", "purpose": "A record shows its fields", "var": "order", "input": "(->Order 7 \"ann\")", "glance": ["7", "ann"], "children": ["7", "ann"] },
+  { "concept": "ratio", "purpose": "A ratio reads as a fraction", "var": "half", "input": "1/2", "glance": ["1/2"] },
+  { "concept": "atom", "purpose": "An atom shows the value it holds", "var": "counter", "input": "(atom 5)", "glance": ["5"] },
+  { "concept": "fn", "purpose": "A function is recognisable as one", "var": "square", "input": "(fn [x] (* x x))", "glance": ["fn"] }
+]

@@ -1,0 +1,10 @@
+[
+  { "concept": "number", "purpose": "A typed number reads as written", "var": "count", "input": "const count: number = 3", "glance": ["3"] },
+  { "concept": "number[]", "purpose": "A typed array shows its elements", "var": "items", "input": "const items: number[] = [10, 20, 30]", "glance": ["10", "20", "30"], "children": ["10", "20", "30"] },
+  { "concept": "numeric enum", "purpose": "An enum value as it is at run time (its number)", "var": "status", "input": "Status.Paid (enum Status { New, Paid })", "glance": ["1"] },
+  { "concept": "string enum", "purpose": "A string enum value shows its text", "var": "currency", "input": "Currency.Vnd = \"VND\"", "glance": ["VND"] },
+  { "concept": "parameter properties", "purpose": "constructor(public id, public customer, private note) become fields", "var": "order", "input": "new Order(7, \"ann\")", "glance": ["Order"], "children": ["7", "ann", "gift"] },
+  { "concept": "namespace function", "purpose": "A value computed by a namespace's function", "var": "gross", "input": "Pricing.withVat(100)", "glance": ["110"] },
+  { "concept": "abstract class / readonly", "purpose": "A subclass instance shows its readonly field", "var": "square", "input": "new Square(3)", "glance": ["Square"], "children": ["3"] },
+  { "concept": "Map<string, number>", "purpose": "A typed Map shows its entries", "var": "prices", "input": "new Map([[\"tea\", 4]])", "glance": ["tea", "4"] }
+]

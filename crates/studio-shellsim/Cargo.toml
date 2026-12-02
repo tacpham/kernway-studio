@@ -1,0 +1,15 @@
+[package]
+name = "studio-shellsim"
+version = "0.1.0"
+edition = "2024"
+description = "kernway studio: shell script (sh / bash / PowerShell) simulation — parsers, interpreters, targets (local, Docker, SSH), debug adapter"
+publish = false
+license-file = "../../LICENSE.md"
+
+[dependencies]
+studio-sys = { path = "../studio-sys" }
+studio-dap = { path = "../studio-dap" }
+studio-ssh = { path = "../studio-ssh" }
+anyhow = "1.0.105"
+ring = "0.17"
+serde_json = { version = "1.0.154", features = ["raw_value", "preserve_order"] }

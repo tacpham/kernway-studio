@@ -1,0 +1,507 @@
+{
+  "Main method (psvm)": {
+    "prefix": "psvm",
+    "body": [
+      "public static void main(String[] args) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "main() method declaration"
+  },
+  "Main method": {
+    "prefix": "main",
+    "body": [
+      "public static void main(String[] args) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "main() method declaration"
+  },
+  "Print to System.out": {
+    "prefix": "sout",
+    "body": "System.out.println($0);",
+    "description": "Prints a string to System.out"
+  },
+  "Print formatted": {
+    "prefix": "souf",
+    "body": "System.out.printf(\"$1%n\"$2);$0",
+    "description": "Prints a formatted string to System.out"
+  },
+  "Print value": {
+    "prefix": "soutv",
+    "body": "System.out.println(\"$1 = \" + $1);$0",
+    "description": "Prints a value to System.out"
+  },
+  "Print method name": {
+    "prefix": "soutm",
+    "body": "System.out.println(\"${FILE_STEM}.${1:method}\");$0",
+    "description": "Prints current class and method names to System.out"
+  },
+  "Print to System.err": {
+    "prefix": "serr",
+    "body": "System.err.println($0);",
+    "description": "Prints a string to System.err"
+  },
+  "For loop with index": {
+    "prefix": "fori",
+    "body": [
+      "for (int ${1:i} = 0; $1 < ${2:n}; $1++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Create iteration loop"
+  },
+  "Iterate Iterable": {
+    "prefix": "iter",
+    "body": [
+      "for (${1:String} ${2:item} : ${3:items}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate (for each..in)"
+  },
+  "For-each loop": {
+    "prefix": "foreach",
+    "body": [
+      "for (${1:String} ${2:item} : ${3:items}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate (for each..in)"
+  },
+  "Iterate array": {
+    "prefix": "itar",
+    "body": [
+      "for (int ${1:i} = 0; $1 < ${2:array}.length; $1++) {",
+      "\t${3:String} ${4:element} = $2[$1];",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate elements of array"
+  },
+  "Iterate array reverse": {
+    "prefix": "ritar",
+    "body": [
+      "for (int ${1:i} = ${2:array}.length - 1; $1 >= 0; $1--) {",
+      "\t${3:String} ${4:element} = $2[$1];",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate elements of array in reverse order"
+  },
+  "If null": {
+    "prefix": "ifn",
+    "body": [
+      "if (${1:value} == null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Inserts 'if null' statement"
+  },
+  "If not null": {
+    "prefix": "inn",
+    "body": [
+      "if (${1:value} != null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Inserts 'if not null' statement"
+  },
+  "Throw new": {
+    "prefix": "thr",
+    "body": "throw new ${1:IllegalStateException}($2);$0",
+    "description": "throw new"
+  },
+  "String": {
+    "prefix": "St",
+    "body": "String $0",
+    "description": "String"
+  },
+  "public static final": {
+    "prefix": "psf",
+    "body": "public static final $0",
+    "description": "public static final"
+  },
+  "public static final String": {
+    "prefix": "psfs",
+    "body": "public static final String ${1:NAME} = \"$2\";$0",
+    "description": "public static final String"
+  },
+  "public static final int": {
+    "prefix": "psfi",
+    "body": "public static final int ${1:NAME} = ${2:0};$0",
+    "description": "public static final int"
+  },
+  "private static final": {
+    "prefix": "prsf",
+    "body": "private static final $0",
+    "description": "private static final"
+  },
+  "Lazy initialization": {
+    "prefix": "lazy",
+    "body": [
+      "if (${1:field} == null) {",
+      "\t$1 = new ${2:Object}($3);",
+      "}$0"
+    ],
+    "description": "Performs lazy initialization"
+  },
+  "Last element": {
+    "prefix": "lst",
+    "body": "${1:array}[$1.length - 1]$0",
+    "description": "Fetches last element of an array"
+  },
+  "Singleton getInstance": {
+    "prefix": "geti",
+    "body": [
+      "public static ${1:${FILE_STEM}} getInstance() {",
+      "\treturn ${2:INSTANCE};",
+      "}$0"
+    ],
+    "description": "Inserts singleton method getInstance"
+  },
+  "Collection to array": {
+    "prefix": "toar",
+    "body": "${1:list}.toArray(new ${2:String}[0])$0",
+    "description": "Stores elements of java.util.Collection into array"
+  },
+  "TODO comment": {
+    "prefix": "todo",
+    "body": "// TODO: $0",
+    "description": "Adds // TODO"
+  },
+  "Postfix: var": {
+    "kind": "postfix",
+    "prefix": "var",
+    "body": "var ${1:${NAME}} = ${EXPR};$0",
+    "description": "T name = expr"
+  },
+  "Postfix: return": {
+    "kind": "postfix",
+    "prefix": "return",
+    "body": "return ${EXPR};$0",
+    "description": "return expr"
+  },
+  "Postfix: if": {
+    "kind": "postfix",
+    "prefix": "if",
+    "body": [
+      "if (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr) { }"
+  },
+  "Postfix: else": {
+    "kind": "postfix",
+    "prefix": "else",
+    "body": [
+      "if (!(${EXPR})) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (!expr) { }"
+  },
+  "Postfix: for": {
+    "kind": "postfix",
+    "prefix": "for",
+    "body": [
+      "for (var ${1:item} : ${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (T item : expr) { }"
+  },
+  "Postfix: fori": {
+    "kind": "postfix",
+    "prefix": "fori",
+    "body": [
+      "for (int ${1:i} = 0; $1 < ${EXPR}; $1++) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (int i = 0; i < expr; i++) { }"
+  },
+  "Postfix: forr": {
+    "kind": "postfix",
+    "prefix": "forr",
+    "body": [
+      "for (int ${1:i} = ${EXPR} - 1; $1 >= 0; $1--) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for (int i = expr - 1; i >= 0; i--) { }"
+  },
+  "Postfix: nn": {
+    "kind": "postfix",
+    "prefix": "nn",
+    "body": [
+      "if (${EXPR} != null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != null) { }"
+  },
+  "Postfix: notnull": {
+    "kind": "postfix",
+    "prefix": "notnull",
+    "body": [
+      "if (${EXPR} != null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr != null) { }"
+  },
+  "Postfix: null": {
+    "kind": "postfix",
+    "prefix": "null",
+    "body": [
+      "if (${EXPR} == null) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr == null) { }"
+  },
+  "Postfix: not": {
+    "kind": "postfix",
+    "prefix": "not",
+    "body": "!(${EXPR})$0",
+    "description": "Negates boolean expression"
+  },
+  "Postfix: par": {
+    "kind": "postfix",
+    "prefix": "par",
+    "body": "(${EXPR})$0",
+    "description": "Parenthesizes current expression"
+  },
+  "Postfix: cast": {
+    "kind": "postfix",
+    "prefix": "cast",
+    "body": "((${1:Object}) ${EXPR})$0",
+    "description": "Surrounds expression with cast"
+  },
+  "Postfix: sout": {
+    "kind": "postfix",
+    "prefix": "sout",
+    "body": "System.out.println(${EXPR});$0",
+    "description": "System.out.println(expr)"
+  },
+  "Postfix: serr": {
+    "kind": "postfix",
+    "prefix": "serr",
+    "body": "System.err.println(${EXPR});$0",
+    "description": "System.err.println(expr)"
+  },
+  "Postfix: throw": {
+    "kind": "postfix",
+    "prefix": "throw",
+    "body": "throw ${EXPR};$0",
+    "description": "throw expr"
+  },
+  "Postfix: try": {
+    "kind": "postfix",
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t${EXPR};",
+      "} catch (${1:Exception} ${2:e}) {",
+      "\tthrow new RuntimeException($2);$0",
+      "}"
+    ],
+    "description": "try { expr } catch (Exception e) { }"
+  },
+  "Postfix: while": {
+    "kind": "postfix",
+    "prefix": "while",
+    "body": [
+      "while (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while (expr) { }"
+  },
+  "Postfix: stream": {
+    "kind": "postfix",
+    "prefix": "stream",
+    "body": "${EXPR}.stream()$0",
+    "description": "expr.stream()"
+  },
+  "Postfix: opt": {
+    "kind": "postfix",
+    "prefix": "opt",
+    "body": "Optional.ofNullable(${EXPR})$0",
+    "description": "Optional.ofNullable(expr)"
+  },
+  "Postfix: lambda": {
+    "kind": "postfix",
+    "prefix": "lambda",
+    "body": "() -> ${EXPR}$0",
+    "description": "() -> expr"
+  },
+  "Postfix: arg": {
+    "kind": "postfix",
+    "prefix": "arg",
+    "body": "${1:call}(${EXPR})$0",
+    "description": "call(expr)"
+  },
+  "Postfix: inst": {
+    "kind": "postfix",
+    "prefix": "inst",
+    "body": [
+      "if (${EXPR} instanceof ${1:String} ${2:s}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if (expr instanceof T t) { }"
+  },
+  "Postfix: reqnonnull": {
+    "kind": "postfix",
+    "prefix": "reqnonnull",
+    "body": "Objects.requireNonNull(${EXPR})$0",
+    "description": "Objects.requireNonNull(expr)"
+  },
+  "Postfix: synchronized": {
+    "kind": "postfix",
+    "prefix": "synchronized",
+    "body": [
+      "synchronized (${EXPR}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "synchronized (expr) { }"
+  },
+  "Postfix: switch": {
+    "kind": "postfix",
+    "prefix": "switch",
+    "body": [
+      "switch (${EXPR}) {",
+      "\tcase ${1:value} -> {",
+      "\t\t$0",
+      "\t}",
+      "\tdefault -> {",
+      "\t}",
+      "}"
+    ],
+    "description": "switch (expr) { }"
+  },
+  "Surround: if": {
+    "kind": "surround",
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "if"
+  },
+  "Surround: if / else": {
+    "kind": "surround",
+    "prefix": "ifelse",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${SELECTION}",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else"
+  },
+  "Surround: while": {
+    "kind": "surround",
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "while"
+  },
+  "Surround: do / while": {
+    "kind": "surround",
+    "prefix": "dowhile",
+    "body": [
+      "do {",
+      "\t${SELECTION}",
+      "} while (${1:condition});$0"
+    ],
+    "description": "do / while"
+  },
+  "Surround: for": {
+    "kind": "surround",
+    "prefix": "for",
+    "body": [
+      "for (int ${1:i} = 0; $1 < ${2:n}; $1++) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "for"
+  },
+  "Surround: try / catch": {
+    "kind": "surround",
+    "prefix": "try",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "} catch (${1:Exception} ${2:e}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch"
+  },
+  "Surround: try / finally": {
+    "kind": "surround",
+    "prefix": "tryf",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "} finally {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / finally"
+  },
+  "Surround: try / catch / finally": {
+    "kind": "surround",
+    "prefix": "trycf",
+    "body": [
+      "try {",
+      "\t${SELECTION}",
+      "} catch (${1:Exception} ${2:e}) {",
+      "\t$3",
+      "} finally {",
+      "\t$0",
+      "}"
+    ],
+    "description": "try / catch / finally"
+  },
+  "Surround: synchronized": {
+    "kind": "surround",
+    "prefix": "sync",
+    "body": [
+      "synchronized (${1:this}) {",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "synchronized"
+  },
+  "Surround: region": {
+    "kind": "surround",
+    "prefix": "region",
+    "body": [
+      "// region ${1:Description}",
+      "${SELECTION}",
+      "// endregion$0"
+    ],
+    "description": "// region ... // endregion comments"
+  },
+  "Surround: braces": {
+    "kind": "surround",
+    "prefix": "braces",
+    "body": [
+      "{",
+      "\t${SELECTION}",
+      "}$0"
+    ],
+    "description": "{ }"
+  }
+}

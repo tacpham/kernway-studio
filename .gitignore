@@ -1,0 +1,26 @@
+/target
+/dist
+# kernway's own settings of a project (run configurations, workspace, the
+# encrypted vault, logs): per computer, never pushed — at any depth.
+.kernway/
+# Build output of the sample projects (Maven/Gradle/.NET)
+samples/*/target/
+samples/**/bin/
+samples/**/obj/
+# Build output and IDE files language servers write into samples/code-nav
+samples/code-nav/**/target/
+samples/code-nav/**/bin/
+samples/code-nav/**/obj/
+samples/code-nav/rust/Cargo.lock
+samples/code-nav/java/.classpath
+samples/code-nav/java/.project
+samples/code-nav/java/.settings/
+# Build and coverage output of samples/coverage
+samples/coverage/**/target/
+samples/coverage/**/__pycache__/
+samples/coverage/rust/Cargo.lock
+samples/**/.build/
+# Build output of the assembly samples
+samples/code-nav/asm*/shop
+samples/code-nav/asm*/shop.dSYM/
+samples/code-nav/asm*/*.o

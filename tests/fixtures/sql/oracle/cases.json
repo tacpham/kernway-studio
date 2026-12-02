@@ -1,0 +1,508 @@
+[
+ {
+  "case": "IF / ELSIF",
+  "purpose": "The branch whose condition holds runs",
+  "run": "KW_SUITE.GRADE",
+  "args": [
+   "85"
+  ],
+  "output": [
+   "B"
+  ]
+ },
+ {
+  "case": "IF with NULL",
+  "purpose": "A comparison with NULL is not true: ELSE runs",
+  "run": "KW_SUITE.GRADE",
+  "args": [
+   "NULL"
+  ],
+  "output": [
+   "C"
+  ]
+ },
+ {
+  "case": "CASE expression and statement",
+  "purpose": "Simple CASE picks the matching WHEN; searched CASE runs its branch",
+  "run": "KW_SUITE.CASE_KIND",
+  "args": [
+   "'T'"
+  ],
+  "output": [
+   "tea",
+   "hot"
+  ]
+ },
+ {
+  "case": "CASE_NOT_FOUND",
+  "purpose": "A CASE statement with no match and no ELSE raises ORA-06592",
+  "run": "KW_SUITE.CASE_KIND",
+  "args": [
+   "'X'"
+  ],
+  "output": [
+   "other"
+  ],
+  "error": "CASE_NOT_FOUND"
+ },
+ {
+  "case": "LOOP / WHILE / FOR REVERSE / CONTINUE",
+  "purpose": "Each loop form runs as many times as PL/SQL says",
+  "run": "KW_SUITE.LOOPS",
+  "output": [
+   "loop 123",
+   "while 2,0,",
+   "for 31"
+  ]
+ },
+ {
+  "case": "Explicit cursor",
+  "purpose": "OPEN / FETCH / EXIT WHEN %NOTFOUND / CLOSE read every row; %ROWCOUNT counts them",
+  "run": "KW_SUITE.CURSOR_EXPLICIT",
+  "output": [
+   "1 ann",
+   "2 bob",
+   "3 cuc",
+   "fetched 3"
+  ]
+ },
+ {
+  "case": "Cursor FOR loop",
+  "purpose": "A FOR loop over a query, filtered by a parameter",
+  "run": "KW_SUITE.CURSOR_FOR",
+  "args": [
+   "'Hanoi'"
+  ],
+  "output": [
+   "ann 500",
+   "cuc 300"
+  ]
+ },
+ {
+  "case": "Cursor with a parameter",
+  "purpose": "A declared cursor called with an argument",
+  "run": "KW_SUITE.CURSOR_PARAM",
+  "output": [
+   "ann",
+   "cuc"
+  ]
+ },
+ {
+  "case": "REF CURSOR",
+  "purpose": "OPEN … FOR a query on a SYS_REFCURSOR, then FETCH",
+  "run": "KW_SUITE.REF_CURSOR",
+  "output": [
+   "bob"
+  ]
+ },
+ {
+  "case": "NO_DATA_FOUND",
+  "purpose": "SELECT INTO with no row raises NO_DATA_FOUND, handled",
+  "run": "KW_SUITE.NO_ROW",
+  "output": [
+   "none"
+  ]
+ },
+ {
+  "case": "TOO_MANY_ROWS",
+  "purpose": "SELECT INTO with two rows raises TOO_MANY_ROWS, handled",
+  "run": "KW_SUITE.MANY_ROWS",
+  "output": [
+   "many"
+  ]
+ },
+ {
+  "case": "Exception declared in the specification",
+  "purpose": "RAISE of a package exception is caught by its name",
+  "run": "KW_SUITE.USER_EXCEPTION",
+  "output": [
+   "caught credit_too_low"
+  ]
+ },
+ {
+  "case": "RAISE_APPLICATION_ERROR",
+  "purpose": "An application error ends the run with its code and message",
+  "run": "KW_SUITE.APP_ERROR",
+  "args": [
+   "50"
+  ],
+  "output": [],
+  "error": "credit too low: 50"
+ },
+ {
+  "case": "No error raised",
+  "purpose": "The same procedure goes on when the condition does not hold",
+  "run": "KW_SUITE.APP_ERROR",
+  "args": [
+   "500"
+  ],
+  "output": [
+   "ok"
+  ]
+ },
+ {
+  "case": "Re-raise through blocks",
+  "purpose": "ZERO_DIVIDE in a nested procedure, handled, re-raised, caught by WHEN OTHERS with SQLCODE",
+  "run": "KW_SUITE.PROPAGATION",
+  "output": [
+   "inner failed",
+   "outer -1476"
+  ]
+ },
+ {
+  "case": "INSERT … RETURNING with a sequence",
+  "purpose": "The insert is previewed, not run; NEXTVAL is simulated; the trigger that would fire is named",
+  "run": "KW_SUITE.PLACE_ORDER",
+  "args": [
+   "1",
+   "99",
+   "NULL"
+  ],
+  "output": [
+   "order 100"
+  ],
+  "out": {
+   "P_ID": "100"
+  },
+  "writes": [
+   [
+    "KW_SUITE_ORDER",
+    1
+   ]
+  ],
+  "triggers": [
+   "KW_SUITE_ORDER_BI"
+  ]
+ },
+ {
+  "case": "UPDATE and SQL%ROWCOUNT",
+  "purpose": "An update is previewed with the rows it would change; SQL%ROWCOUNT says how many",
+  "run": "KW_SUITE.RAISE_CREDIT",
+  "args": [
+   "'Hanoi'"
+  ],
+  "output": [
+   "2 updated"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_CUSTOMER",
+    2
+   ]
+  ]
+ },
+ {
+  "case": "DELETE then ROLLBACK",
+  "purpose": "A delete is previewed; ROLLBACK drops the simulated write",
+  "run": "KW_SUITE.DELETE_AND_UNDO",
+  "output": [
+   "1 deleted"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_ORDER",
+    1
+   ]
+  ],
+  "rollback": true,
+  "pending": 0
+ },
+ {
+  "case": "MERGE",
+  "purpose": "A merge is previewed: one row would change",
+  "run": "KW_SUITE.MERGE_CUSTOMER",
+  "args": [
+   "2",
+   "'bao'"
+  ],
+  "output": [
+   "1 merged"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_CUSTOMER",
+    1
+   ]
+  ]
+ },
+ {
+  "case": "IN OUT parameter",
+  "purpose": "An IN OUT parameter comes back changed",
+  "run": "KW_SUITE.DOUBLE_IT",
+  "args": [
+   "5"
+  ],
+  "output": [],
+  "out": {
+   "P_VAL": "10"
+  }
+ },
+ {
+  "case": "Function result",
+  "purpose": "A function run on its own returns its value (default for the omitted parameter)",
+  "run": "KW_SUITE.DISCOUNT",
+  "args": [
+   "200"
+  ],
+  "returned": "20"
+ },
+ {
+  "case": "Defaults and named arguments",
+  "purpose": "An omitted parameter takes its default; named arguments in any order",
+  "run": "KW_SUITE.DEFAULTS_AND_NAMES",
+  "output": [
+   "20",
+   "50"
+  ]
+ },
+ {
+  "case": "Nested function, exact decimals",
+  "purpose": "A local function is called; 100 * 1.1 is 110 (NUMBER is decimal, not floating point)",
+  "run": "KW_SUITE.NESTED",
+  "output": [
+   "110"
+  ]
+ },
+ {
+  "case": "Package globals and init block",
+  "purpose": "The package's initialisation runs once; a global changed by two procedures",
+  "run": "KW_SUITE.COUNTER",
+  "output": [
+   "ready 2"
+  ]
+ },
+ {
+  "case": "EXECUTE IMMEDIATE … INTO … USING",
+  "purpose": "A dynamic query with a bind variable reads the database",
+  "run": "KW_SUITE.DYNAMIC_READ",
+  "output": [
+   "2"
+  ]
+ },
+ {
+  "case": "Dynamic write",
+  "purpose": "A dynamic UPDATE is previewed like a static one",
+  "run": "KW_SUITE.DYNAMIC_WRITE",
+  "output": [
+   "1"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_ORDER",
+    1
+   ]
+  ]
+ },
+ {
+  "case": "FORALL",
+  "purpose": "FORALL runs the update once per element, each previewed",
+  "run": "KW_SUITE.FORALL_UPDATE",
+  "output": [
+   "2"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_CUSTOMER",
+    1
+   ],
+   [
+    "KW_SUITE_CUSTOMER",
+    1
+   ]
+  ]
+ },
+ {
+  "case": "Built-in functions",
+  "purpose": "NVL, DECODE, SUBSTR, UPPER, LENGTH, ROUND, TO_CHAR, MOD, TRUNC and '' IS NULL as Oracle computes them",
+  "run": "KW_SUITE.BUILTINS",
+  "output": [
+   "none",
+   "two",
+   "kern",
+   "VIP5",
+   "2.35",
+   "01/12/2026",
+   "2 7",
+   "empty is null"
+  ]
+ },
+ {
+  "case": "Watch at a breakpoint",
+  "purpose": "A breakpoint in a loop stops each time; a watch shows the value before the line runs",
+  "run": "KW_SUITE.SUM_LOOP",
+  "output": [
+   "60"
+  ],
+  "watch": {
+   "at": "SUM_LINE",
+   "expr": "v_sum",
+   "values": [
+    "0",
+    "10",
+    "30"
+   ]
+  }
+ },
+ {
+  "case": "Step into another package",
+  "purpose": "Step Into enters a procedure of another package, its source fetched from the database",
+  "run": "KW_SUITE.OTHER_PACKAGE",
+  "output": [
+   "log: from kw_suite",
+   "back"
+  ],
+  "steps_into": "KW_SUITE_LOG.NOTE"
+ },
+ {
+  "case": "Iterate an associative array",
+  "purpose": "FIRST / NEXT walk an index-by table in key order",
+  "run": "KW_SUITE.ASSOC_ITERATE",
+  "output": [
+   "cake=2",
+   "milk=0",
+   "tea=4"
+  ]
+ },
+ {
+  "case": "Handle an error per iteration",
+  "purpose": "A block inside a loop handles its own exception and the loop goes on",
+  "run": "KW_SUITE.KEEP_GOING",
+  "output": [
+   "row 1",
+   "skip 2",
+   "row 3"
+  ]
+ },
+ {
+  "case": "EXIT a labelled outer loop",
+  "purpose": "EXIT outer WHEN … leaves both loops",
+  "run": "KW_SUITE.EXIT_OUTER",
+  "output": [
+   "11 12 13 21"
+  ]
+ },
+ {
+  "case": "NULL rules",
+  "purpose": "'a' || NULL is 'a'; WHILE NULL > 0 never runs; NOT (NULL = 1) is not true",
+  "run": "KW_SUITE.NULL_RULES",
+  "output": [
+   "ab",
+   "null handled",
+   "NOT NULL is not true"
+  ]
+ },
+ {
+  "case": "Numbers and dates",
+  "purpose": "Decimal arithmetic (0.1 + 0.2 = .3, no float error), Oracle's '.3333', date + days, ADD_MONTHS, MONTHS_BETWEEN, POWER/ABS/CEIL/FLOOR",
+  "run": "KW_SUITE.NUMBERS_AND_DATES",
+  "output": [
+   ".3333",
+   "2026-12-31",
+   "2027-02-01",
+   "3",
+   ".3",
+   "1024 7 2 -2"
+  ]
+ },
+ {
+  "case": "String functions",
+  "purpose": "INSTR, LPAD/RPAD, REPLACE, TRIM/LTRIM, INITCAP; LENGTH('') is NULL",
+  "run": "KW_SUITE.STRINGS",
+  "output": [
+   "5",
+   "007 ab..",
+   "a+b+c",
+   "[x][y]",
+   "Hello World",
+   ""
+  ]
+ },
+ {
+  "case": "BULK COLLECT … LIMIT",
+  "purpose": "Fetching in batches of 2 from 3 rows gives 2 then 1, then an empty batch ends the loop",
+  "run": "KW_SUITE.BULK_LIMIT",
+  "output": [
+   "batch 2",
+   "batch 1"
+  ]
+ },
+ {
+  "case": "Collection of records",
+  "purpose": "BULK COLLECT into a TABLE OF %ROWTYPE; v_all(i).field reads a row's column",
+  "run": "KW_SUITE.RECORDS_IN_COLLECTION",
+  "output": [
+   "ann@Hanoi",
+   "cuc@Hanoi"
+  ]
+ },
+ {
+  "case": "Exception from a function",
+  "purpose": "NO_DATA_FOUND raised inside a called function reaches the caller's handler",
+  "run": "KW_SUITE.FUNCTION_RAISES",
+  "output": [
+   "bob",
+   "no customer 42"
+  ]
+ },
+ {
+  "case": "PRAGMA EXCEPTION_INIT",
+  "purpose": "An application error code bound to a named exception is caught by that name; SQLERRM has the message",
+  "run": "KW_SUITE.EXCEPTION_INIT",
+  "output": [
+   "e_low: ORA-20002: too low"
+  ]
+ },
+ {
+  "case": "SAVEPOINT / ROLLBACK TO",
+  "purpose": "ROLLBACK TO a savepoint drops only the writes after it; COMMIT keeps the update",
+  "run": "KW_SUITE.SAVEPOINTS",
+  "output": [],
+  "writes": [
+   [
+    "KW_SUITE_CUSTOMER",
+    1
+   ],
+   [
+    "KW_SUITE_ORDER",
+    1
+   ]
+  ],
+  "committed": 1,
+  "pending": 0
+ },
+ {
+  "case": "Early RETURN",
+  "purpose": "RETURN in a procedure ends it there",
+  "run": "KW_SUITE.EARLY_RETURN",
+  "args": [
+   "1"
+  ],
+  "output": [
+   "start"
+  ]
+ },
+ {
+  "case": "Recursion",
+  "purpose": "A function calling itself: factorial(5) = 120",
+  "run": "KW_SUITE.FACTORIAL",
+  "args": [
+   "5"
+  ],
+  "returned": "120"
+ },
+ {
+  "case": "Package function inside SQL",
+  "purpose": "A SELECT and an UPDATE call the package's own function without its name; the update is previewed",
+  "run": "KW_SUITE.FUNCTION_IN_SQL",
+  "output": [
+   "50",
+   "1"
+  ],
+  "writes": [
+   [
+    "KW_SUITE_CUSTOMER",
+    1
+   ]
+  ]
+ }
+]

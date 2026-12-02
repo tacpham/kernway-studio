@@ -1,0 +1,91 @@
+{
+  "FROM": {
+    "prefix": "from",
+    "body": "FROM ${1:alpine}:${2:latest}$0",
+    "description": "FROM image:tag"
+  },
+  "RUN": {
+    "prefix": "run",
+    "body": "RUN $0",
+    "description": "RUN command"
+  },
+  "RUN apt-get": {
+    "prefix": "apt",
+    "body": "RUN apt-get update && apt-get install -y --no-install-recommends ${1:curl} && rm -rf /var/lib/apt/lists/*$0",
+    "description": "RUN apt-get install with cleanup"
+  },
+  "COPY": {
+    "prefix": "copy",
+    "body": "COPY ${1:.} ${2:/app}$0",
+    "description": "COPY src dest"
+  },
+  "ADD": {
+    "prefix": "add",
+    "body": "ADD ${1:src} ${2:/app}$0",
+    "description": "ADD src dest"
+  },
+  "ENV": {
+    "prefix": "env",
+    "body": "ENV ${1:KEY}=${2:value}$0",
+    "description": "ENV key=value"
+  },
+  "ARG": {
+    "prefix": "arg",
+    "body": "ARG ${1:NAME}=${2:value}$0",
+    "description": "ARG name=default"
+  },
+  "EXPOSE": {
+    "prefix": "expose",
+    "body": "EXPOSE ${1:8080}$0",
+    "description": "EXPOSE port"
+  },
+  "WORKDIR": {
+    "prefix": "workdir",
+    "body": "WORKDIR ${1:/app}$0",
+    "description": "WORKDIR path"
+  },
+  "CMD": {
+    "prefix": "cmd",
+    "body": "CMD [\"${1:executable}\", \"${2:param}\"]$0",
+    "description": "CMD [\"executable\", \"param\"]"
+  },
+  "ENTRYPOINT": {
+    "prefix": "entry",
+    "body": "ENTRYPOINT [\"${1:executable}\"]$0",
+    "description": "ENTRYPOINT [\"executable\"]"
+  },
+  "USER": {
+    "prefix": "user",
+    "body": "USER ${1:app}$0",
+    "description": "USER name"
+  },
+  "LABEL": {
+    "prefix": "label",
+    "body": "LABEL ${1:maintainer}=\"${2:name}\"$0",
+    "description": "LABEL key=value"
+  },
+  "VOLUME": {
+    "prefix": "volume",
+    "body": "VOLUME [\"${1:/data}\"]$0",
+    "description": "VOLUME path"
+  },
+  "HEALTHCHECK": {
+    "prefix": "health",
+    "body": "HEALTHCHECK --interval=${1:30s} --timeout=${2:3s} CMD curl -f http://localhost:${3:8080}/ || exit 1$0",
+    "description": "HEALTHCHECK CMD"
+  },
+  "Multi-stage build": {
+    "prefix": "ms",
+    "body": [
+      "FROM ${1:golang:1.22} AS build",
+      "WORKDIR /src",
+      "COPY . .",
+      "RUN ${2:go build -o /out/app .}",
+      "",
+      "FROM ${3:alpine:latest}",
+      "COPY --from=build ${4:/out/app} ${5:/usr/local/bin/app}",
+      "ENTRYPOINT [\"$5\"]$0"
+    ],
+    "description": "Multi-stage build"
+  }
+}

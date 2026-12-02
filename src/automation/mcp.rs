@@ -1,0 +1,190 @@
+//! `kernway mcp` — a Model Context Protocol server over stdio.
+//!
+//! MCP clients (Claude Code, Claude Desktop, other agents) start this process
+//! and talk JSON-RPC 2.0, one message per line. We implement the small subset
+//! tools need: `initialize`, `tools/list`, `tools/call`, `ping`.
+//!
+//! `tools/list` is generated from [`super::registry`]; `tools/call` is
+//! forwarded to the running kernway window ([`super::server::call`]). If no
+//! window is running, one is started (the user then watches the agent work).
+//! stdout carries only protocol messages; diagnostics go to stderr.
+
+use super::{Risk, registry, server};
+use serde_json::{Value as J, json};
+use std::io::{BufRead, Write};
+use std::time::{Duration, Instant};
+
+const INSTRUCTIONS: &str = "kernway is a code editor with a multi-language debugger (Java via built-in JDWP, \
+C#, Python, Go, C/C++/Rust via DAP adapters). The tools drive the user's open kernway window: start with app_state. \
+Typical debugging loop: debug_configs → breakpoint_set (conditions/logpoints supported) → debug_start → trigger the code \
+(run_task e.g. curl) → wait_for_stop → stack_trace / variables / evaluate → debug_step or debug_continue. \
+Paths are absolute or relative to the open project folder. dap_request gives raw DAP access (disassemble, readMemory…).";
+
+fn reply(out: &mut impl Write, id: &J, result: J) {
+    let _ = writeln!(out, "{}", json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    let _ = out.flush();
+}
+
+fn error(out: &mut impl Write, id: &J, code: i64, message: &str) {
+    let _ = writeln!(out, "{}", json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }));
+    let _ = out.flush();
+}
+
+pub fn tools_list() -> J {
+    let tools: Vec<J> = registry()
+        .into_iter()
+        .map(|t| {
+            let mut d = t.description.to_string();
+            if t.risk == Risk::Run {
+                d.push_str(" Requires the user's approval in the kernway window.");
+            }
+            json!({
+                "name": t.name,
+                "description": d,
+                "inputSchema": t.params,
+                "annotations": { "readOnlyHint": t.risk == Risk::Read, "destructiveHint": t.risk == Risk::Run, "openWorldHint": false },
+            })
+        })
+        .collect();
+    json!({ "tools": tools })
+}
+
+/// The app bundle the executable is in (`…/X.app/Contents/MacOS/kernway` →
+/// `…/X.app`), if it is in one.
+fn app_bundle(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let macos = exe.parent()?;
+    let contents = macos.parent()?;
+    let app = contents.parent()?;
+    let is_app = macos.file_name()? == "MacOS" && contents.file_name()? == "Contents" && app.extension()? == "app";
+    is_app.then(|| app.to_path_buf())
+}
+
+/// Start the window. On macOS an app in a bundle is opened through Launch
+/// Services (`open`), as the Dock does: started as a plain child of this
+/// bridge, it ran with no window (not a registered app, not brought to the
+/// front) and a later `open` of the same bundle did not reach it either —
+/// seen after an install, while agents kept calling.
+fn start_window(exe: &std::path::Path) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+    let mut cmd = match app_bundle(exe) {
+        Some(app) if cfg!(target_os = "macos") => {
+            let mut c = Command::new("/usr/bin/open");
+            c.arg(app);
+            c
+        }
+        _ => Command::new(exe),
+    };
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::app_bundle;
+    use std::path::Path;
+
+    /// Purpose: the bridge opens the app the Dock's way when it is one.
+    /// Input: the binary inside an .app, and a bare binary (cargo run).
+    /// Expected: the bundle for the first; none for the second.
+    #[test]
+    fn the_app_bundle_is_found_from_its_binary() {
+        assert_eq!(app_bundle(Path::new("/Applications/Kernway Studio.app/Contents/MacOS/kernway")).as_deref(), Some(Path::new("/Applications/Kernway Studio.app")));
+        assert_eq!(app_bundle(Path::new("/Users/me/kernway/target/debug/kernway")), None);
+    }
+}
+
+/// Forward to the window, starting kernway if needed.
+fn call_window(tool: &str, args: &J) -> Result<J, String> {
+    match server::call(tool, args) {
+        Err(e) if e == "kernway is not running" => {
+            // One that is starting (opened by the person, or by another agent's
+            // call a moment ago) is waited for; only the caller that claims the
+            // start opens the window.
+            if !server::someone_starting() && server::claim_start() {
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                start_window(&exe).map_err(|e| format!("could not start kernway: {e}"))?;
+            }
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                std::thread::sleep(Duration::from_millis(300));
+                match server::call(tool, args) {
+                    Err(e) if e == "kernway is not running" && Instant::now() < deadline => continue,
+                    r => return r,
+                }
+            }
+        }
+        r => r,
+    }
+}
+
+/// Tool result → MCP content (screenshots become image content).
+pub fn to_content(result: Result<J, String>) -> J {
+    match result {
+        Ok(v) => {
+            if let Some(png) = v["png_base64"].as_str() {
+                let note = json!({ "type": "text", "text": format!("{}×{} screenshot of the kernway window", v["width"], v["height"]) });
+                return json!({ "content": [note, { "type": "image", "data": png, "mimeType": "image/png" }], "isError": false });
+            }
+            let text = serde_json::to_string_pretty(&v).unwrap_or_default();
+            json!({ "content": [{ "type": "text", "text": text }], "isError": false })
+        }
+        Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
+    }
+}
+
+pub fn serve_stdio() {
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout().lock();
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        let Ok(msg) = serde_json::from_str::<J>(&line) else { continue };
+        let id = msg.get("id").cloned();
+        let method = msg["method"].as_str().unwrap_or("");
+        let Some(id) = id else { continue }; // notifications (initialized, cancelled…)
+        match method {
+            "initialize" => {
+                let version = msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
+                reply(
+                    &mut out,
+                    &id,
+                    json!({
+                        "protocolVersion": version,
+                        "capabilities": { "tools": { "listChanged": false } },
+                        "serverInfo": { "name": "kernway", "version": env!("CARGO_PKG_VERSION") },
+                        "instructions": INSTRUCTIONS,
+                    }),
+                );
+            }
+            "ping" => reply(&mut out, &id, json!({})),
+            "tools/list" => reply(&mut out, &id, tools_list()),
+            "tools/call" => {
+                let name = msg["params"]["name"].as_str().unwrap_or("");
+                let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
+                if super::find(name).is_none() {
+                    reply(&mut out, &id, to_content(Err(super::unknown(name))));
+                    continue;
+                }
+                reply(&mut out, &id, to_content(call_window(name, &args)));
+            }
+            _ => error(&mut out, &id, -32601, &format!("method not found: {method}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_mapping() {
+        crate::modules::register_builtin_tools(); // run_task etc. come from the run module
+        let ok = to_content(Ok(json!({ "state": "paused" })));
+        assert_eq!(ok["isError"], false);
+        assert!(ok["content"][0]["text"].as_str().unwrap().contains("paused"));
+        let img = to_content(Ok(json!({ "png_base64": "AAAA", "width": 10, "height": 5 })));
+        assert_eq!(img["content"][1]["type"], "image");
+        assert_eq!(to_content(Err("nope".into()))["isError"], true);
+        let list = tools_list();
+        let run = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "run_task").unwrap();
+        assert!(run["description"].as_str().unwrap().contains("approval"));
+        assert_eq!(run["annotations"]["destructiveHint"], true);
+    }
+}
