@@ -47,9 +47,9 @@ pub fn main() -> eframe::Result {
     // A panic is written to `<config>/kernway/crash.log` (with its backtrace)
     // before the app goes: launched from the Dock, stderr is lost.
     crate::crash::install();
-    // What the person does and how the UI copes (clicks, dialogs, stalls):
-    // `<config>/kernway/logs/ui.log`, for bug reports while kernway is tested.
-    crate::uilog::init();
+    // What the person does and how the UI copes (clicks, dialogs, stalls)
+    // and every MCP call, by level: `<config>/kernway/logs/kernway-studio.log`.
+    crate::applog::init();
     // Files opened with kernway from Finder: their handler must be there before
     // AppKit finishes launching (a file can be what launches kernway).
     #[cfg(target_os = "macos")]

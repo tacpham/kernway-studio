@@ -114,6 +114,7 @@ crates/ (a Cargo workspace: the compiler refuses any arrow pointing up)
   studio-shellsim ──► studio-dap, studio-ssh, studio-sys
   studio-sqlsim   ──► studio-dap
   studio-dap      ──► studio-sys
+  studio-log      ──► studio-sys   kernway's own log (kernway-studio.log), shared with Ultimate (app: crate::applog)
   studio-ssh, studio-sys   (leaves)
 ```
 

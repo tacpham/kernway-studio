@@ -64,38 +64,8 @@ pub enum Kind {
     Kernway,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Level {
-    Trace,
-    Debug,
-    Info,
-    Warn,
-    Error,
-}
-
-impl Level {
-    fn parse(s: &str) -> Option<Level> {
-        Some(match s.trim().to_ascii_uppercase().as_str() {
-            "TRACE" => Level::Trace,
-            "DEBUG" | "FINE" => Level::Debug,
-            "INFO" => Level::Info,
-            "WARN" | "WARNING" => Level::Warn,
-            "ERROR" | "SEVERE" | "FATAL" | "FAIL" | "CRIT" | "CRITICAL" => Level::Error,
-            "DBUG" => Level::Debug,
-            "TRCE" => Level::Trace,
-            _ => return None,
-        })
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Level::Trace => "TRACE",
-            Level::Debug => "DEBUG",
-            Level::Info => "INFO",
-            Level::Warn => "WARN",
-            Level::Error => "ERROR",
-        }
-    }
-}
+/// The level of a log line (shared with kernway's own log).
+pub use studio_log::Level;
 
 /// Remove ANSI escape sequences (colours, cursor moves).
 pub fn strip_ansi(s: &str) -> std::borrow::Cow<'_, str> {

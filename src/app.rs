@@ -578,7 +578,9 @@ impl App {
     }
 
     fn log(&self, s: impl Into<String>) {
-        self.log_out.lock().unwrap().push((Stream::Info, s.into()));
+        let s = s.into();
+        crate::applog::console(&s);
+        self.log_out.lock().unwrap().push((Stream::Info, s));
     }
 
 
@@ -1844,7 +1846,8 @@ impl eframe::App for App {
     /// minimized) but a thread asked for a repaint — so a hidden window keeps
     /// answering agents and following its debug sessions without repainting.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        crate::uilog::frame_begin();
+        // The stall watchdog measures this work (and `ui`'s), not the time between.
+        let _work = crate::applog::frame();
         self.modules_poll();
         // Switched to another application: save (IntelliJ "Save files when switching to a different application").
         let focused = ctx.input(|i| i.viewport().focused);
@@ -1885,6 +1888,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _work = crate::applog::frame();
         // Under every panel, the theme's panel colour: a gap while a panel is
         // being resized (its new width and the editor's edge meet a frame
         // later) shows that, never the window's black.
@@ -2081,10 +2085,9 @@ impl eframe::App for App {
             self.insight_widget(ui, editor_rect, &problems);
         });
         self.windows_over(&ctx);
-        // The main window's clicks of this frame, then the frame's end (the
-        // UI log's stall watchdog measures from `logic`).
-        crate::uilog::clicks(&ctx, "main");
-        crate::uilog::frame_end();
+        // The main window's clicks of this frame (kernway's log).
+        crate::applog::clicks(&ctx, "main");
+        crate::applog::status(&self.status);
     }
 
     fn on_exit(&mut self) {

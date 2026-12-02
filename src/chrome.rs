@@ -846,6 +846,47 @@ pub fn toolbar_widget(ui: &mut egui::Ui, name: &str, lead: impl FnOnce(&egui::Pa
     resp
 }
 
+/// A dropdown of a tool window's toolbar (beside icon buttons and a filter
+/// field): framed like the field, as tall as it, the current choice (cut
+/// with "…" past `max_w`), a chevron — the look of [`toolbar_widget`], not
+/// egui's small combo box. `placeholder`: `text` is a hint (nothing of this
+/// dropdown is chosen), drawn muted. `name` says what it chooses (screen
+/// readers and flows see a combo box with that name and `text` as value).
+/// Open its list with `egui::Popup::menu(&response)`.
+pub fn dropdown(ui: &mut egui::Ui, name: &str, text: &str, placeholder: bool, max_w: f32) -> egui::Response {
+    let pal = palette();
+    let font = egui::FontId::proportional(13.0);
+    let col = if placeholder { pal.muted } else { ui.visuals().text_color() };
+    let mut job = egui::text::LayoutJob::single_section(text.to_string(), egui::TextFormat::simple(font, col));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(max_w);
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let h = ui.spacing().interact_size.y.max(24.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(galley.size().x + 34.0, h), egui::Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    let v = ui.visuals();
+    let (fill, stroke) = if open || resp.hovered() { (v.widgets.hovered.weak_bg_fill, v.widgets.hovered.bg_stroke) } else { (v.extreme_bg_color, v.widgets.inactive.bg_stroke) };
+    ui.painter().rect(rect, v.widgets.inactive.corner_radius, fill, stroke, egui::StrokeKind::Inside);
+    ui.painter().galley(egui::pos2(rect.min.x + 10.0, rect.center().y - galley.size().y / 2.0), galley, col);
+    paint(ui.painter(), egui::Rect::from_min_size(egui::pos2(rect.max.x - 20.0, rect.center().y - 6.0), egui::vec2(12.0, 12.0)), Icon::ChevronDown, pal.muted);
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name);
+        info.current_text_value = Some(text.to_string());
+        info
+    });
+    resp
+}
+
+/// A row of a [`dropdown`]'s list: a tick before the chosen one, like
+/// kernway's menus.
+pub fn dropdown_row(ui: &mut egui::Ui, text: &str, chosen: bool) -> egui::Response {
+    let r = ui.add(egui::Button::new(format!("      {text}")).frame(false));
+    if chosen {
+        paint(ui.painter(), egui::Rect::from_min_size(r.rect.min + egui::vec2(2.0, (r.rect.height() - 14.0) / 2.0), egui::vec2(14.0, 14.0)), Icon::Check, ui.visuals().text_color());
+    }
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, text));
+    r
+}
+
 /// A shortcut as macOS / Windows write it ("⇧⌘K", "Ctrl+Shift+K"), for
 /// menus and tooltips of the core and of modules.
 pub fn shortcut_text(m: egui::Modifiers, k: egui::Key) -> String {

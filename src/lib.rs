@@ -79,7 +79,7 @@ pub use studio_shellsim as shellsim;
 /// Remote Hosts (crates/studio-ssh).
 pub use studio_ssh as ssh;
 pub mod terminal;
-pub mod uilog;
+pub mod applog;
 pub mod sqlsim;
 pub mod theme;
 pub mod pty;

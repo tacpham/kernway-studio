@@ -41,6 +41,8 @@ default-members = [".", "crates/*"]
 [dependencies]
 # kernway studio's own libraries (crates/).
 studio-sys = { path = "crates/studio-sys" }
+# kernway's own log (kernway-studio.log), shared with Ultimate.
+studio-log = { path = "crates/studio-log" }
 studio-ssh = { path = "crates/studio-ssh" }
 studio-dap = { path = "crates/studio-dap" }
 studio-sqlsim = { path = "crates/studio-sqlsim" }

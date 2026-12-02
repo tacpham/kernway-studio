@@ -231,13 +231,6 @@ impl App {
         if let Some(c) = command {
             self.history_command(&call.tool, &c);
         }
-        // The UI log: the tool and how it ended — never its arguments (they
-        // can carry passwords and file contents).
-        // Read-only tools are left out: an agent calls them many times a second.
-        let logged = crate::uilog::mcp_worth_logging(&call.tool);
-        if logged {
-            crate::uilog::action("mcp", &call.tool);
-        }
         match self.exec(&call.tool, &call.args, &call.reply) {
             Ok(Outcome::Done(v)) => {
                 let _ = call.reply.send(Ok(v));
@@ -247,9 +240,6 @@ impl App {
             }
             Ok(Outcome::Deferred) => {}
             Err(e) => {
-                if logged {
-                    crate::uilog::event("mcp", &format!("{} failed: {}", call.tool, e.lines().next().unwrap_or("")));
-                }
                 let _ = call.reply.send(Err(e));
             }
         }

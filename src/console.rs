@@ -53,7 +53,16 @@ pub struct ConsoleBuf {
     /// wait for *new* output, and `total - lines.len()` numbers `lines[0]` so
     /// views can cache by absolute line number.
     pub total: u64,
+    /// The file this run's lines are also written to (`logs/runs/…`, see
+    /// src/modules/run/runs.rs), so they are still there after the console
+    /// is cleared or kernway is closed.
+    pub record: Option<std::io::BufWriter<std::fs::File>>,
+    /// Bytes written to `record` (it stops at [`RECORD_MAX`]).
+    pub record_bytes: u64,
 }
+
+/// Largest file one run's output is written to.
+pub const RECORD_MAX: u64 = 50 << 20;
 
 impl ConsoleBuf {
     pub fn clear(&mut self) {
@@ -66,8 +75,28 @@ impl ConsoleBuf {
         if let Some(p) = parse_jdwp_banner(&line) {
             self.jdwp_port = Some(p);
         }
+        let now = crate::logfmt::now_ms();
+        if let Some(w) = self.record.as_mut() {
+            use std::io::Write;
+            // A line with no time of its own gets the time it came, so the
+            // file read again later shows when it happened (stack frames and
+            // indented lines stay as they are: they belong to the line above).
+            let l = crate::logfmt::parse(&line);
+            let stamp = if l.time.is_none() && l.epoch_ms.is_none() && matches!(l.kind, crate::logfmt::Kind::Plain | crate::logfmt::Kind::Kernway) && !line.starts_with(char::is_whitespace) && !line.is_empty() {
+                format!("{} ", crate::logfmt::fmt_local(now, true))
+            } else {
+                String::new()
+            };
+            let n = (stamp.len() + line.len()) as u64 + 1;
+            if self.record_bytes + n <= RECORD_MAX {
+                let _ = writeln!(w, "{stamp}{line}");
+            } else if self.record_bytes <= RECORD_MAX {
+                let _ = writeln!(w, "[kernway] the rest of this run's output is not written: the file reached {} MB", RECORD_MAX >> 20);
+            }
+            self.record_bytes += n;
+        }
         self.lines.push_back((s, line));
-        self.arrived.push_back(crate::logfmt::now_ms());
+        self.arrived.push_back(now);
         self.total += 1;
         while self.lines.len() > MAX_LINES {
             self.lines.pop_front();

@@ -10,10 +10,19 @@
 //! * The console: compact (log columns, exception blocks, folded framework
 //!   frames) or raw, filtered by level and text (console.rs).
 //!
+//! * Each run's output is also written to a file (`logs/runs/`, runs.rs):
+//!   one per task, per debug session, and for program output with neither.
+//! * Logs (Tools ▸ Kernway Log, or the window's "Logs" tab): two dropdowns,
+//!   the project's runs (newest first) and kernway's own log; the file is
+//!   followed as it grows, in the same console (kernlog.rs); the level
+//!   kernway writes at is picked there.
+//!
 //! Other modules use it through the `run` service ([`task`], [`result`],
 //! `run.log`…); agents through `run_*` tools.
 
 mod console;
+mod kernlog;
+mod runs;
 
 use crate::chrome::Icon;
 use crate::console::{ConsoleBuf, PRESETS, Stream, Task};
@@ -60,7 +69,14 @@ pub struct Run {
     raw: bool,
     min_level: Option<crate::logfmt::Level>,
     filter: String,
+    /// The filter field is shown (else only its 🔍 button); `filter_focus`:
+    /// it was just opened and takes the keys.
+    filter_open: bool,
+    filter_focus: bool,
     menu: Option<egui::Pos2>,
+    /// The window shows kernway's own log instead of the task's output.
+    kernlog: bool,
+    log: kernlog::Tail,
     waits: HashMap<u64, Wait>,
     next_token: u64,
 }
@@ -78,6 +94,10 @@ impl Default for Run {
             raw: false,
             min_level: None,
             filter: String::new(),
+            filter_open: false,
+            filter_focus: false,
+            kernlog: false,
+            log: Default::default(),
             menu: None,
             waits: HashMap::new(),
             next_token: 0,
@@ -110,6 +130,7 @@ impl Run {
         let cwd = host.project_root().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| ".".into());
         let ctx = host.ctx().clone();
         let run = TaskRun { from: self.total(), finished: self.finished };
+        runs::begin(&self.buf, host.project_root().as_deref(), runs::TASK);
         let t = crate::console::spawn(cmd, &cwd, self.buf.clone(), Arc::new(move || ctx.request_repaint())).map_err(|e| e.to_string())?;
         self.task = Some(t);
         self.buf.lock().unwrap().jdwp_port = None;
@@ -121,6 +142,7 @@ impl Run {
         let Some(mut t) = self.task.take() else { return false };
         crate::console::kill_tree(&mut t.child);
         self.push(Stream::Info, "[task] stopped");
+        runs::end(&self.buf);
         // It ended too (without an exit code): whoever waits for it gets an answer.
         self.finished += 1;
         self.last_exit = Some((t.command.clone(), None, self.finished));
@@ -156,35 +178,182 @@ impl Run {
     }
 
     /// The Run window: its buttons and options, then the console.
-    fn window(&mut self, ui: &mut egui::Ui) {
+    fn window(&mut self, ui: &mut egui::Ui, host: &mut dyn Host) {
+        use crate::logfmt::Level;
+        let mut open_file = false;
+        let mut pick: Option<Option<PathBuf>> = None;
+        let root = host.project_root();
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.x = 2.0;
-            if crate::chrome::icon_button(ui, Icon::Run, "Run Task…", true).clicked() {
-                self.form.open = true;
+            if ui.selectable_label(!self.kernlog, "Output").on_hover_text("What the task and kernway's runs print").clicked() {
+                self.kernlog = false;
             }
-            if crate::chrome::icon_button(ui, Icon::Stop, "Stop", self.task.is_some()).clicked() {
-                self.stop();
-            }
-            if crate::chrome::icon_button(ui, Icon::Trash, "Clear All", true).clicked() {
-                self.buf.lock().unwrap().clear();
+            if ui.selectable_label(self.kernlog, "Logs").on_hover_text("The output of this project's past runs, and kernway's own log").clicked() && !self.kernlog {
+                self.kernlog = true;
+                self.log.follow(true);
             }
             ui.separator();
-            use crate::logfmt::Level;
-            for (lvl, label) in [(None, "All"), (Some(Level::Warn), "Warn+"), (Some(Level::Error), "Errors")] {
+            use crate::chrome::{dropdown, dropdown_row};
+            let shown = self.log.file.clone();
+            let kernway_shown = kernlog::is_kernway(shown.as_deref());
+            if self.kernlog {
+                // The project's runs, newest first.
+                let text = shown.as_deref().filter(|_| !kernway_shown).map(runs::label).unwrap_or_else(|| "Project runs".into());
+                let r = dropdown(ui, "Project runs", &text, kernway_shown, 360.0).on_hover_text("The output of each task and debug session of this project, newest first");
+                egui::Popup::menu(&r).show(|ui| {
+                    let list = runs::list(root.as_deref());
+                    if list.is_empty() {
+                        ui.weak("No runs yet: Run Task… and debug sessions write here");
+                    }
+                    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                        for p in list {
+                            if dropdown_row(ui, &runs::label(&p), shown.as_ref() == Some(&p)).on_hover_text(p.display().to_string()).clicked() {
+                                pick = Some(Some(p));
+                            }
+                        }
+                    });
+                });
+                // kernway's own log (and the one before it started over).
+                let text = if kernway_shown { shown.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::applog::FILE_NAME.into()) } else { "Kernway".into() };
+                let r = dropdown(ui, "Kernway log", &text, !kernway_shown, 200.0).on_hover_text("kernway's own log: clicks, agents' MCP calls, errors, stalls");
+                egui::Popup::menu(&r).show(|ui| {
+                    for (file, label) in kernlog::kernway_files() {
+                        let chosen = kernway_shown && shown == file;
+                        if dropdown_row(ui, &label, chosen).clicked() {
+                            pick = Some(file);
+                        }
+                    }
+                });
+            } else {
+                if crate::chrome::icon_button(ui, Icon::Run, "Run Task…", true).clicked() {
+                    self.form.open = true;
+                }
+                if crate::chrome::icon_button(ui, Icon::Stop, "Stop", self.task.is_some()).clicked() {
+                    self.stop();
+                }
+                if crate::chrome::icon_button(ui, Icon::Trash, "Clear All", true).clicked() {
+                    self.buf.lock().unwrap().clear();
+                }
+            }
+            ui.separator();
+            for (lvl, label) in [(None, "All"), (Some(Level::Info), "Info+"), (Some(Level::Warn), "Warn+"), (Some(Level::Error), "Errors")] {
                 if ui.selectable_label(self.min_level == lvl, label).clicked() {
                     self.min_level = lvl;
                 }
             }
-            ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Filter (service, text, trace id…)").desired_width(220.0));
-            ui.checkbox(&mut self.raw, "Raw").on_hover_text("Show lines exactly as printed");
-            if let Some(t) = &self.task {
+            if let Some(t) = self.task.as_ref().filter(|_| !self.kernlog) {
                 ui.add_space(8.0);
                 ui.label(RichText::new(&t.command).small().color(palette().muted));
             }
+            // At the right: the filter (a 🔍 until it is wanted) and ⋮, the
+            // options seldom needed.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(4.0);
+                let more = crate::chrome::icon_button(ui, Icon::More, "More", true);
+                egui::Popup::menu(&more).show(|ui| {
+                    if dropdown_row(ui, "Show Raw Lines", self.raw)
+                        .on_hover_text("Lines exactly as printed: no columns (time, level, service, logger), no folded framework frames, blank lines kept")
+                        .clicked()
+                    {
+                        self.raw = !self.raw;
+                    }
+                    if self.kernlog {
+                        ui.separator();
+                        if dropdown_row(ui, "Open in Editor", false).on_hover_text("This log file, in an editor tab").clicked() {
+                            open_file = true;
+                        }
+                        if dropdown_row(ui, "Clear View", false).on_hover_text("Empty this view; the file stays").clicked() {
+                            self.log.buf.lock().unwrap().clear();
+                        }
+                        // The level kernway writes its own log at (kept for the next runs).
+                        if kernway_shown {
+                            ui.separator();
+                            let now = crate::applog::level();
+                            // In the menu itself, not a submenu: the Run window is at the
+                            // bottom, where a submenu would open off the screen.
+                            ui.label(RichText::new("Log level (kernway writes)").small().color(palette().muted))
+                                .on_hover_text("The level kernway writes its own log at (kept for the next runs)");
+                            for l in std::iter::once(None).chain(crate::applog::LEVELS.into_iter().map(Some)) {
+                                let tip = match l {
+                                    None => "Nothing is written",
+                                    Some(Level::Error) => "Failures only",
+                                    Some(Level::Warn) => "Failures and warnings: failed MCP calls (with their arguments), stalls",
+                                    Some(Level::Info) => "+ clicks, dialogs, MCP calls that change something",
+                                    Some(Level::Debug) => "+ every MCP call with its arguments (passwords masked), status bar text",
+                                    Some(Level::Trace) => "+ the start of every MCP result, libraries' info lines",
+                                };
+                                if dropdown_row(ui, l.map(|l| l.label()).unwrap_or("Off"), now == l).on_hover_text(tip).clicked() {
+                                    crate::applog::set_level(l);
+                                }
+                            }
+                        }
+                    }
+                });
+                if self.filter_open || !self.filter.is_empty() {
+                    if crate::chrome::icon_button(ui, Icon::Close, "Clear the filter", true).clicked() {
+                        self.filter.clear();
+                        self.filter_open = false;
+                    }
+                    let r = ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Filter: text, service, trace id").desired_width(200.0));
+                    if std::mem::take(&mut self.filter_focus) {
+                        r.request_focus();
+                    }
+                    // Esc clears it; leaving it empty folds it back to 🔍.
+                    if r.lost_focus() {
+                        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            self.filter.clear();
+                        }
+                        if self.filter.is_empty() {
+                            self.filter_open = false;
+                        }
+                    }
+                } else if crate::chrome::icon_button(ui, Icon::Search, "Filter the lines (text, service, trace id)", true).clicked() {
+                    self.filter_open = true;
+                    self.filter_focus = true;
+                }
+            });
         });
         ui.separator();
-        self.panel(ui);
+        if let Some(file) = pick {
+            self.log.select(file);
+        }
+        if open_file && let Some(p) = self.log.path() {
+            host.open_file(&p);
+        }
+        if self.kernlog {
+            // The same console, on the log's lines (and its own filter cache).
+            std::mem::swap(&mut self.buf, &mut self.log.buf);
+            std::mem::swap(&mut self.view, &mut self.log.view);
+            self.panel(ui);
+            std::mem::swap(&mut self.buf, &mut self.log.buf);
+            std::mem::swap(&mut self.view, &mut self.log.view);
+        } else {
+            self.panel(ui);
+        }
+    }
+
+    /// Show the Logs view (the Run window's tab) on `file` (None: kernway's log).
+    fn show_kernlog(&mut self, file: Option<PathBuf>, host: &mut dyn Host) {
+        self.kernlog = true;
+        if self.log.file != file || self.log.buf.lock().unwrap().total == 0 {
+            self.log.select(file);
+        }
+        host.show_tool_window(ID);
+    }
+
+    /// A line for the console from another module or the core (`run.log`):
+    /// a debug session starting begins a new run file, and program output
+    /// with no file being written (no task) begins one.
+    fn take_line(&mut self, stream: Stream, text: &str, host: &mut dyn Host) {
+        if self.task.is_none() {
+            if text.starts_with("[debug] starting ") {
+                runs::begin(&self.buf, host.project_root().as_deref(), runs::DEBUG);
+            } else if stream != Stream::Info && !runs::recording(&self.buf) {
+                runs::begin(&self.buf, host.project_root().as_deref(), runs::OUTPUT);
+            }
+        }
+        self.push(stream, text);
     }
 
     /// Run Task…: a command (presets), from the project's folder.
@@ -270,6 +439,31 @@ impl Run {
                 Ok(self.later(Wait::Task { run, build: true }, a, 600_000))
             }
             "run_stop" => done(json!({ "stopped": self.stop() })),
+            "run_kernway_log" => {
+                let runs = runs::list(host.project_root().as_deref());
+                let file = match a["file"].as_str().unwrap_or("kernway") {
+                    "kernway" | "" => None,
+                    "latest" => Some(runs.first().cloned().ok_or("no runs yet")?),
+                    name => Some(runs.iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == name)).cloned().ok_or_else(|| format!("no run file `{name}`: see `runs`"))?),
+                };
+                if a["show"].as_bool() != Some(false) {
+                    self.show_kernlog(file.clone(), host);
+                }
+                let path = file.or_else(crate::applog::path).ok_or("no config folder")?;
+                let min = match a["min_level"].as_str() {
+                    Some(s) => Some(kernlog::parse_level(s).ok_or("min_level: error, warn, info, debug or trace")?),
+                    None => None,
+                };
+                let n = a["lines"].as_u64().unwrap_or(50).min(5000) as usize;
+                let lines = if n == 0 { vec![] } else { kernlog::last_lines(&path, n, min, a["contains"].as_str().unwrap_or("")) };
+                let names: Vec<String> = runs.iter().take(30).filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+                done(json!({
+                    "path": path,
+                    "runs": names,
+                    "level": crate::applog::level().map(|l| l.label().to_ascii_lowercase()).unwrap_or_else(|| "off".into()),
+                    "lines": lines,
+                }))
+            }
             "run_clear" => {
                 self.buf.lock().unwrap().clear();
                 done(json!({ "cleared": true }))
@@ -326,10 +520,10 @@ impl Module for Run {
             // Lines for the console: {"lines": [["out" | "err" | "info", text], …]} or {"text"}.
             "run.log" => {
                 if let Some(t) = a["text"].as_str() {
-                    self.push(stream_of(a["stream"].as_str().unwrap_or("info")), t);
+                    self.take_line(stream_of(a["stream"].as_str().unwrap_or("info")), t, host);
                 }
                 for l in a["lines"].as_array().into_iter().flatten() {
-                    self.push(stream_of(l[0].as_str().unwrap_or("info")), l[1].as_str().unwrap_or(""));
+                    self.take_line(stream_of(l[0].as_str().unwrap_or("info")), l[1].as_str().unwrap_or(""), host);
                 }
                 Ok(J::Null)
             }
@@ -353,6 +547,7 @@ impl Module for Run {
             Command::new("run_task_dialog", json!({}), "Run Task…").icon(Icon::Run).menu(Menu::Run),
             // Greyed with nothing running (it used to do nothing, silently).
             Command::new("run_stop", json!({}), "Stop Task").icon(Icon::Stop).menu(Menu::Run).enabled(self.task.is_some()),
+            Command::new("run_kernway_log", json!({}), "Kernway Log").icon(Icon::RunWindow).menu(Menu::Tools),
         ]
     }
 
@@ -377,8 +572,8 @@ impl Module for Run {
         vec![ToolWindow { id: ID, side: Side::Bottom, icon: Icon::RunWindow, tip: TIP.into(), order: 0 }]
     }
 
-    fn tool_window_ui(&mut self, _id: &str, ui: &mut egui::Ui, _host: &mut dyn Host) {
-        self.window(ui);
+    fn tool_window_ui(&mut self, _id: &str, ui: &mut egui::Ui, host: &mut dyn Host) {
+        self.window(ui, host);
     }
 
     fn dialogs(&mut self, ctx: &egui::Context, host: &mut dyn Host) {
@@ -386,11 +581,16 @@ impl Module for Run {
     }
 
     fn poll(&mut self, _host: &mut dyn Host) {
+        runs::flush(&self.buf);
+        if self.kernlog {
+            self.log.follow(false);
+        }
         if let Some(t) = &mut self.task
             && let Ok(Some(st)) = t.child.try_wait()
         {
             let cmd = t.command.clone();
             self.push(Stream::Info, format!("[task] exited: {st}"));
+            runs::end(&self.buf);
             self.finished += 1;
             self.last_exit = Some((cmd, st.code(), self.finished));
             self.task = None;
@@ -401,11 +601,13 @@ impl Module for Run {
         match event {
             crate::module::Event::Quitting => {
                 self.stop();
+                runs::end(&self.buf);
             }
             // The project closes: its task stops and its output goes, so the
             // next project's Run window starts empty.
             crate::module::Event::ProjectClosing(_) => {
                 self.stop();
+                runs::end(&self.buf);
                 self.buf.lock().unwrap().clear();
             }
             _ => {}
@@ -426,6 +628,13 @@ impl Module for Run {
               obj(json!({ "module": { "type": "string", "description": "module name or path; omit for the whole project" }, "goal": { "type": "string", "enum": ["build", "test", "clean"] },
                           "timeout_ms": { "type": "integer", "description": "default 600000" } }), &[])),
             t("run_stop", Risk::Edit, "Stop the running task (whole process tree).", obj(json!({}), &[])),
+            t("run_kernway_log", Risk::Read,
+              "kernway's own log (<config>/kernway/logs/kernway-studio.log): the person's clicks, every agent's MCP call (tool, time, how it ended, arguments with passwords masked), console errors, stalls, panics — or, with `file`, the output of a past run (each task and debug session is written to logs/runs/). Shows it in the Run window; returns its path, the level kernway writes at, its last lines (newest last) and the runs' files (newest first).",
+              obj(json!({ "file": { "type": "string", "description": "kernway (default), latest (the newest run), or a run's file name from `runs`" },
+                          "lines": { "type": "integer", "description": "default 50, 0 = none" },
+                          "min_level": { "type": "string", "enum": ["error", "warn", "info", "debug", "trace"], "description": "only lines at this level or above" },
+                          "contains": { "type": "string", "description": "only lines containing this text" },
+                          "show": { "type": "boolean", "description": "default true: show it to the person" } }), &[])),
             t("run_clear", Risk::Edit, "Clear the console.", obj(json!({}), &[])),
             t("run_output", Risk::Read, "Last lines of the console (program output, debugger messages, task output).",
               obj(json!({ "lines": { "type": "integer", "description": "default 100" }, "contains": { "type": "string", "description": "only lines containing this text" } }), &[])),

@@ -103,16 +103,16 @@ pub fn show(
     body: impl FnMut(&mut Ui),
 ) -> Outcome {
     // The UI log: the dialog appearing (not shown the frame before), and how it ended.
-    let seen = egui::Id::unique(("uilog-dialog", id));
+    let seen = egui::Id::unique(("applog-dialog", id));
     let now = ctx.cumulative_pass_nr();
     if ctx.data(|d| d.get_temp::<u64>(seen)).is_none_or(|p| now > p + 1) {
-        crate::uilog::event("dialog", &format!("open \"{title}\""));
+        crate::applog::event("dialog", &format!("open \"{title}\""));
     }
     ctx.data_mut(|d| d.insert_temp(seen, now));
     let out = show_dialog(ctx, id, title, size, buttons, enabled, footer_left, body);
     match out {
-        Outcome::Clicked(i) => crate::uilog::action("dialog", &format!("\"{title}\" ▸ {}", buttons.get(i).map(|b| b.0).unwrap_or("?"))),
-        Outcome::Closed => crate::uilog::action("dialog", &format!("\"{title}\" closed (Esc / close button)")),
+        Outcome::Clicked(i) => crate::applog::action("dialog", &format!("\"{title}\" ▸ {}", buttons.get(i).map(|b| b.0).unwrap_or("?"))),
+        Outcome::Closed => crate::applog::action("dialog", &format!("\"{title}\" closed (Esc / close button)")),
         Outcome::None => {}
     }
     out
@@ -261,7 +261,7 @@ fn show_dialog(
             out = Outcome::Closed;
         }
         // The clicks in this dialog's own OS window (the main window logs its own).
-        crate::uilog::clicks(ui.ctx(), title);
+        crate::applog::clicks(ui.ctx(), title);
         out
     })
 }

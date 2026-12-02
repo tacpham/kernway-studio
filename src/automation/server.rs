@@ -147,15 +147,19 @@ fn serve(stream: TcpStream, token: &str, tx: &Sender<Call>, notify: &(dyn Fn() +
                 let (rtx, rrx) = mpsc::channel();
                 let from: Vec<u32> = req["from"].as_array().into_iter().flatten().filter_map(|p| p.as_u64().map(|p| p as u32)).collect();
                 let auto = req["auto"] == true || super::is_auto_agent(&from);
-                let call = Call { tool: req["tool"].as_str().unwrap_or("").into(), args: req["args"].clone(), reply: rtx, auto };
+                let tool = req["tool"].as_str().unwrap_or("").to_string();
+                let call = Call { tool: tool.clone(), args: req["args"].clone(), reply: rtx, auto };
+                let started = std::time::Instant::now();
                 if tx.send(call).is_err() {
                     return;
                 }
                 notify();
-                match rrx.recv_timeout(CALL_TIMEOUT) {
-                    Ok(Ok(v)) => json!({ "ok": true, "result": v }),
-                    Ok(Err(e)) => json!({ "ok": false, "error": e }),
-                    Err(_) => json!({ "ok": false, "error": "the editor did not answer (closed or busy)" }),
+                // Every call, how long it took and how it ended: kernway's log.
+                let answer = rrx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| Err("the editor did not answer (closed or busy)".into()));
+                crate::applog::mcp(&tool, &req["args"], started.elapsed(), answer.as_ref().map_err(String::as_str));
+                match answer {
+                    Ok(v) => json!({ "ok": true, "result": v }),
+                    Err(e) => json!({ "ok": false, "error": e }),
                 }
             }
         };

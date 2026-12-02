@@ -2633,6 +2633,7 @@ dependencies = [
  "serde_json",
  "serde_json_path",
  "studio-dap",
+ "studio-log",
  "studio-shellsim",
  "studio-sqlsim",
  "studio-ssh",
@@ -4809,6 +4810,15 @@ name = "studio-dap"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "serde_json",
+ "studio-sys",
+]
+
+[[package]]
+name = "studio-log"
+version = "0.1.0"
+dependencies = [
+ "log",
  "serde_json",
  "studio-sys",
 ]

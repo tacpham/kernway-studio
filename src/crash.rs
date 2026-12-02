@@ -32,6 +32,7 @@ fn write(info: &std::panic::PanicHookInfo<'_>) {
     let at = info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column())).unwrap_or_default();
     let thread = std::thread::current().name().unwrap_or("?").to_string();
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    crate::applog::panic(&format!("{msg} at {at} (thread '{thread}'; backtrace in crash.log)"));
     let bt = std::backtrace::Backtrace::force_capture();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
         let _ = writeln!(f, "=== kernway {} panicked (unix time {secs}) on thread '{thread}' at {at}\n{msg}\n{bt}\n", env!("CARGO_PKG_VERSION"));

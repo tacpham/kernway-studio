@@ -1,0 +1,13 @@
+[package]
+name = "studio-log"
+version = "0.1.0"
+edition = "2024"
+description = "kernway studio: its own log (levels, the file, secrets masked, stalls), shared by the free edition and Ultimate"
+publish = false
+license-file = "../../LICENSE.md"
+
+[dependencies]
+studio-sys = { path = "../studio-sys" }
+serde_json = "1"
+# Libraries' warnings and errors (egui, wgpu…) are written to the log too.
+log = { version = "0.4", features = ["std"] }
