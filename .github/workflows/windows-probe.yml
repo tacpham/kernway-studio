@@ -1,0 +1,54 @@
+# Manual probe: start the real kernway.exe on a Windows runner, open its
+# dialogs and popups the ways a person does (MCP tool, Ctrl+Shift+F, Shift
+# Shift), and after each step record whether Windows still sees the window
+# responding, plus a screenshot. For hangs that only happen with real OS
+# windows (the headless UI tests draw dialogs inside the main window).
+#
+#   gh workflow run windows-probe.yml
+#   gh run download <run id> -n windows-probe
+name: windows-probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      framework_ref:
+        description: "kernway framework branch, tag or commit"
+        required: false
+        default: main
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # Same job id and cache key as build.yml's Windows x64 job, so its cache is reused.
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: kernway-studio
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: kernway-studio
+      - uses: actions/checkout@v4
+        with:
+          repository: tacpham/kernway
+          ref: ${{ inputs.framework_ref }}
+          path: kernway
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kernway-studio -> target
+          key: windows-x64
+      - name: Build
+        run: ./scripts/build.ps1 -Portable
+      - name: Probe dialogs and popups
+        run: ./scripts/windows-probe.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-probe
+          path: kernway-studio/target/probe

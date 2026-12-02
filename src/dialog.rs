@@ -826,9 +826,17 @@ pub fn popup<R>(ctx: &egui::Context, id: &str, at: egui::Pos2, width: f32, max_h
         .with_title(&title)
         .with_decorations(false)
         .with_resizable(false)
-        .with_taskbar(false)
         .with_inner_size([width + 2.0 * margin, h])
         .with_active(true);
+    // Off the taskbar. Not on Windows: winit does it through the shell's
+    // ITaskbarList (a COM call into Explorer, which messages the window back
+    // while the UI thread waits) and Search Everywhere froze the app there.
+    // The popup is an owned window there (windows_dialog::keep_above_main),
+    // and owned windows have no taskbar button anyway.
+    #[cfg(not(windows))]
+    {
+        builder = builder.with_taskbar(false);
+    }
     if let Some(m) = main {
         builder = builder.with_position(m.min + at.to_vec2());
     }
