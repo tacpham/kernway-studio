@@ -6235,6 +6235,69 @@ exec cat > "{got}"
     assert!(text.contains("\x1b[200~hello there\x1b[201~") && text.ends_with('\r'), "typed and submitted: {text:?}");
 }
 
+/// Purpose: the person can keep Claude Code to one agent — no subagents or
+/// workflows running in parallel (on some company machines each burst of
+/// agents asks for authentication, which ends a remote session when nobody
+/// is at the desk). Input: a stand-in `claude` logging its arguments; the
+/// Agent window opened; its row's "Many agents" picker set to "One agent".
+/// Expected: first started without --disallowedTools; after the choice,
+/// started again with `--disallowedTools Agent,Workflow`; agent_state says
+/// one_agent; the choice is kept for the project (.kernway/agent.json).
+#[cfg(unix)]
+#[test]
+fn agent_window_can_be_kept_to_one_agent() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("agent-one");
+    let dir = ui.home.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let args = ui.home.join("args.txt");
+    let fake = ui.home.join("claude");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\ncase \"$*\" in *--remote-control*) ;; *) exit 0 ;; esac\necho READY\nexec cat > /dev/null\n",
+            args.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    unsafe { std::env::set_var("KERNWAY_CLAUDE", &fake) };
+    ui.harness.state_mut().open_folder_for_test(dir.clone());
+    ui.frames(3);
+    mcp(&mut ui, "agent_show", serde_json::json!({})).unwrap();
+    let a2 = args.clone();
+    let launches = move |n: usize| {
+        let a = a2.clone();
+        move || std::fs::read_to_string(&a).unwrap_or_default().lines().filter(|l| l.contains("--remote-control")).count() >= n
+    };
+    let wait = |ui: &mut Ui, f: &dyn Fn() -> bool| {
+        for _ in 0..300 {
+            ui.frames(1);
+            if f() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    wait(&mut ui, &launches(1));
+    let last = |a: &std::path::Path| std::fs::read_to_string(a).unwrap_or_default().lines().filter(|l| l.contains("--remote-control")).last().unwrap_or_default().to_string();
+    let first = last(&args);
+    assert!(first.contains("--remote-control") && !first.contains("--disallowedTools"), "many agents by default: {first}");
+    assert_eq!(mcp(&mut ui, "agent_state", serde_json::json!({})).unwrap()["one_agent"], false);
+    ui.harness.get(By::new().role(egui::accesskit::Role::ComboBox).value("Many agents")).click();
+    ui.frames(3);
+    ui.click("One agent");
+    ui.frames(3);
+    wait(&mut ui, &launches(2));
+    unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
+    let second = last(&args);
+    assert!(second.contains("--disallowedTools Agent,Workflow"), "restarted without subagents / workflows: {second}");
+    assert_eq!(mcp(&mut ui, "agent_state", serde_json::json!({})).unwrap()["one_agent"], true);
+    let ws = std::fs::read_to_string(dir.join(".kernway/agent.json")).unwrap_or_default();
+    assert!(ws.contains("\"agents\": \"one\"") || ws.contains("\"agents\":\"one\""), "kept for the project: {ws}");
+}
+
 /// Purpose: the person sees and sets what the code index covers. Input: a
 /// project whose Cargo.toml uses ../lib (a path dependency) and a sibling
 /// folder ../shared. Expected: the status bar asks "Index ../lib too?" —

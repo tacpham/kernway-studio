@@ -95,6 +95,12 @@ pub struct Agent {
     model: usize,
     /// Reasoning effort for Claude Code ("" = the model's default).
     effort: String,
+    /// One agent: Claude Code may not start subagents or workflows (its
+    /// Agent / Workflow tools are disallowed), so the whole task runs in one
+    /// session. Some company machines ask the person to authenticate whenever
+    /// several agents act at once; away from the desk, that prompt ends a
+    /// remote session.
+    one_agent: bool,
     mode: Mode,
     backend: Option<Box<dyn AgentBackend>>,
     items: Vec<Item>,
@@ -140,6 +146,7 @@ impl Default for Agent {
             choice: 0,
             model: 0,
             effort: String::new(),
+            one_agent: false,
             mode: Mode::Agent,
             backend: None,
             items: vec![],
@@ -392,6 +399,7 @@ impl Agent {
         if let Some(e) = w["effort"].as_str() {
             self.effort = e.to_string();
         }
+        self.one_agent = w["agents"] == "one";
         if let Some(m) = Mode::ALL.iter().find(|m| Some(m.label()) == w["mode"].as_str()) {
             self.mode = *m;
         }
@@ -401,7 +409,7 @@ impl Agent {
     fn remember_choice(&self, host: &dyn Host) {
         let (Some(root), Some(c)) = (host.project_root(), self.choices.get(self.choice)) else { return };
         let model = self.models_now().get(self.model).map(|m| m.0).unwrap_or("");
-        let doc = json!({ "agent": c.id, "model": model, "effort": self.effort, "mode": self.mode.label() });
+        let doc = json!({ "agent": c.id, "model": model, "effort": self.effort, "agents": if self.one_agent { "one" } else { "many" }, "mode": self.mode.label() });
         let _ = crate::workspace::set_agent_choice(&root, &doc);
     }
 
@@ -832,6 +840,11 @@ impl Agent {
         if !self.effort.is_empty() {
             args.extend(["--effort".into(), self.effort.clone()]);
         }
+        // One agent: no subagents, no multi-agent workflows (one list, one
+        // argument: the flag takes several values and must not swallow others).
+        if self.one_agent {
+            args.extend(["--disallowedTools".into(), "Agent,Workflow".into()]);
+        }
         // Its kernway MCP server (a child) is told when Claude Code runs in its
         // auto mode (settings), so kernway does not ask before Run actions either.
         let auto = claude_default_mode().is_some_and(|m| m["mode"] == Mode::Auto.label());
@@ -1070,6 +1083,15 @@ impl Agent {
                     }
                 });
             }
+            // How many agents Claude Code may run: one session only, or
+            // subagents / workflows in parallel when it wants to.
+            let agents = |one: bool| if one { "One agent" } else { "Many agents" };
+            egui::ComboBox::from_id_salt("agent-count")
+                .selected_text(RichText::new(agents(self.one_agent)).small())
+                .show_ui(ui, |ui| {
+                    changed |= ui.selectable_value(&mut self.one_agent, true, agents(true)).on_hover_text("No subagents or workflows: everything runs in this one session").changed();
+                    changed |= ui.selectable_value(&mut self.one_agent, false, agents(false)).on_hover_text("Claude may start subagents and workflows that run in parallel").changed();
+                });
         }
         changed
     }
@@ -1595,7 +1617,8 @@ impl Module for Agent {
                 self.load_choices();
                 let list: Vec<J> = self.choices.iter().map(|c| json!({ "id": c.id, "label": c.label, "unavailable": c.unavailable })).collect();
                 let cli = self.cli_mode().then(|| json!({ "running": self.cli.as_ref().is_some_and(|c| c.pty.is_some() && c.exit.is_none()), "remote_control": true, "error": self.cli.as_ref().and_then(|c| c.error.clone()) }));
-                Ok(json!({ "agents": list, "chosen": self.choices.get(self.choice).map(|c| &c.id), "busy": self.busy, "items": self.items.len(), "claude_cli": cli }))
+                // `one_agent` is only reported: an agent must not lift its own limit.
+                Ok(json!({ "agents": list, "chosen": self.choices.get(self.choice).map(|c| &c.id), "busy": self.busy, "items": self.items.len(), "claude_cli": cli, "effort": self.effort, "one_agent": self.one_agent }))
             }
             "agent_show" => {
                 self.focus_cli = true;
