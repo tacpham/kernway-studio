@@ -559,7 +559,7 @@ impl App {
             }
             Action::OpenFolder => {
                 if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                    self.open_folder(p);
+                    self.open_project(p);
                 }
             }
             Action::Save => self.save(false),

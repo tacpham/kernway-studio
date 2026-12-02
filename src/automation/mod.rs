@@ -109,8 +109,9 @@ pub(crate) fn core_registry() -> Vec<Tool> {
         t("show_tool_window", "app", Read, "Show a tool window to the user (handy before a screenshot): the core's — project, debug, events, database, usages — or a module's, by the id the `modules` tool lists (run, http, ssh = Remote Hosts, git, terminal, agent…).",
           obj(json!({ "name": { "type": "string", "description": "project, debug, events, database, usages, or a module's tool window id (run, http, ssh, git, agent…)" } }), &["name"])),
         // ---- files & project
-        t("open_folder", "files", Edit, "Open a project folder (loads its run configurations and breakpoints).",
-          obj(json!({ "path": { "type": "string" } }), &["path"])),
+        t("open_folder", "files", Edit, "Open a project folder (loads its run configurations and breakpoints) in this window, or with new_window in another kernway window (each window has one project; calls then go to the window whose project holds the caller's folder).",
+          obj(json!({ "path": { "type": "string" }, "new_window": { "type": "boolean", "description": "open it in a new kernway window instead of replacing this window's project" } }), &["path"])),
+        t("app_focus", "app", Read, "Bring this kernway window to the front.", none()),
         t("open_file", "files", Read, "Open a file in a tab (any size; huge files are memory-mapped) and optionally jump to a 1-based line.",
           obj(json!({ "path": { "type": "string" }, "line": { "type": "integer" } }), &["path"])),
         t("close_file", "files", Edit, "Close a file's tab, as ⌘W does: its unsaved edits are saved first (IntelliJ). all=true closes every tab (a flow cleaning up). Answers with the tabs still open.",

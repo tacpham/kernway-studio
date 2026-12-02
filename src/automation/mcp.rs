@@ -51,7 +51,7 @@ pub fn tools_list() -> J {
 
 /// The app bundle the executable is in (`…/X.app/Contents/MacOS/kernway` →
 /// `…/X.app`), if it is in one.
-fn app_bundle(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+pub(crate) fn app_bundle(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
     let app = contents.parent()?;

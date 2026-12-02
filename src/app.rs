@@ -58,6 +58,7 @@ pub(crate) mod context_menus;
 const PROJECT_NEW_MENU: &str = "project-new-menu";
 
 mod scratch;
+mod windows;
 mod state;
 pub use scratch::scratch_root_for_test;
 mod editor_menu;
@@ -84,6 +85,8 @@ pub struct App {
     tree: state::ProjectTree,
     /// A quick (scratch) session — work with no project open — and the
     quick: state::QuickSession,
+    /// "Open in this window or a new one?" (app/windows.rs).
+    open_ask: windows::OpenAsk,
     /// The project's encrypted settings as the core keeps them (`.kernway/secrets.json`).
     secrets: state::SecretStore,
     ctx: egui::Context,
@@ -168,6 +171,7 @@ impl App {
             layout: Default::default(),
             tree: Default::default(),
             quick: Default::default(),
+            open_ask: Default::default(),
             secrets: Default::default(),
             auto: automation::Automation::default(),
             remote: Default::default(),
@@ -262,7 +266,8 @@ impl App {
         // saved project is remembered — never a quick session.
         if app.project.is_none() && app.tabs.is_empty() {
             let last = PathBuf::from(app.settings.last_project.trim());
-            if !app.settings.last_project.trim().is_empty() && last.is_dir() && !scratch::is_scratch(&last) {
+            // (Not when another window has it: a second window starts empty.)
+            if !app.settings.last_project.trim().is_empty() && last.is_dir() && !scratch::is_scratch(&last) && crate::automation::server::window_with(&last.canonicalize().unwrap_or(last.clone())).is_none() {
                 app.open_folder(last);
             }
         }
@@ -321,6 +326,7 @@ impl App {
             }
         }
         self.project = Some(Project::open(p.clone(), self.notifier()));
+        crate::automation::server::set_root(Some(&p));
         // The code index (symbols, uses, search) is brought up to date at once,
         // so agents' first code_search / code_explore does not wait for it.
         if !scratch::is_scratch(&p) {
@@ -763,7 +769,7 @@ impl App {
             if ui.button("Open Folder…").clicked()
                 && let Some(p) = rfd::FileDialog::new().pick_folder()
             {
-                self.open_folder(p);
+                self.open_project(p);
             }
             // Projects opened before, newest first (IntelliJ's File ▸ Open Recent).
             if !self.settings.recent_projects.is_empty() {
@@ -797,7 +803,7 @@ impl App {
                 });
                 if let Some(p) = open {
                     ui.close();
-                    self.open_folder(p);
+                    self.open_project(p);
                 }
                 if let Some(dir) = forget {
                     self.settings.recent_projects.retain(|p| *p != dir);
@@ -809,6 +815,7 @@ impl App {
                     self.settings.save();
                 }
             }
+            self.open_projects_in_menu(ui);
             // The modules' File items (the master password…), before Save.
             self.menu_bar_module_items(ui, crate::module::Menu::File);
             if self.quick.dir.is_some() && ui.button("Save Quick Session…").on_hover_text("Keep this quick session as a normal project folder").clicked() {
@@ -1008,7 +1015,7 @@ impl App {
                 if crate::menu_items::text_item(ui, "Open Folder…", true)
                     && let Some(p) = rfd::FileDialog::new().pick_folder()
                 {
-                    self.open_folder(p);
+                    self.open_project(p);
                 }
                 if crate::menu_items::text_item(ui, "Open File…", true)
                     && let Some(p) = rfd::FileDialog::new().pick_file()
@@ -1132,6 +1139,7 @@ impl App {
     /// editor, or an expanded tool window).
     fn windows_over(&mut self, ctx: &egui::Context) {
         self.scratch_window(ctx);
+        self.open_ask_window(ctx);
         self.find_files_window(ctx);
         self.goto_window(ctx);
         self.templates_window(ctx);
@@ -1885,6 +1893,10 @@ impl eframe::App for App {
         }
         // Files changed outside kernway go to Local History (on coming back, and now and then).
         self.history_tick(came_back);
+        // The window in use is where agents' calls go when they name no project.
+        if focused == Some(true) && self.window_focused != Some(true) {
+            crate::automation::server::make_default();
+        }
         if focused.is_some() {
             self.window_focused = focused;
         }
@@ -1901,7 +1913,7 @@ impl eframe::App for App {
         #[cfg(target_os = "macos")]
         for p in crate::macos_open::take() {
             if p.is_dir() {
-                self.open_folder(p);
+                self.open_project(p);
             } else if let Some(i) = self.open_file(&p) {
                 self.active = i;
             }

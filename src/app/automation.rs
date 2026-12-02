@@ -434,6 +434,11 @@ impl App {
         use Outcome::*;
         let ms = |a: &J, def: u64| Duration::from_millis(a["timeout_ms"].as_u64().unwrap_or(def).min(15 * 60_000));
         Ok(match tool {
+            "app_focus" => {
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                Done(json!({ "focused": true }))
+            }
             "app_state" => {
                 let tabs: Vec<J> = self
                     .tabs
@@ -503,6 +508,15 @@ impl App {
                 let p = self.abs(arg_str(a, "path")?);
                 if !p.is_dir() {
                     return Err(format!("not a folder: {}", p.display()));
+                }
+                if a["new_window"].as_bool() == Some(true) {
+                    let p = p.canonicalize().unwrap_or(p);
+                    if let Some(w) = crate::automation::server::window_with(&p) {
+                        let _ = crate::automation::server::focus(&w);
+                        return Ok(Done(json!({ "opened": p, "window": "already open in another window (brought to the front)", "pid": w["pid"] })));
+                    }
+                    self.open_in_new_window(&p);
+                    return Ok(Done(json!({ "opened": p, "window": "new", "status": self.status, "hint": "calls from inside that folder go to the new window" })));
                 }
                 self.open_folder(p.clone());
                 if self.quick.prompt.is_some() {
