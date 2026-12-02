@@ -89,6 +89,36 @@ fn docker_here() -> bool {
     crate::dap::providers::which(&["docker"], "KERNWAY_DOCKER").is_some_and(|p| p.is_file())
 }
 
+/// Does this `docker` error mean the engine is not running (Docker Desktop
+/// closed, the service stopped)? The CLI is there and `docker compose config`
+/// still lists the services, so without this the stack looks usable until a
+/// click fails.
+fn engine_down(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    [
+        "cannot connect to the docker daemon",
+        "is the docker daemon running",
+        "error during connect",
+        "docker daemon is not running",
+        "dockerdesktoplinuxengine",
+        "docker_engine",
+        "//./pipe/",
+        "docker.sock",
+    ]
+    .iter()
+    .any(|p| e.contains(p))
+}
+
+/// What to say when Docker cannot run a compose action (None: it can).
+fn not_ready(here: Option<bool>, engine: Option<bool>) -> Option<&'static str> {
+    match (here, engine) {
+        (Some(false), _) => Some("Docker is not installed here (or not on the PATH): install Docker Desktop, then open the project again."),
+        (_, Some(false)) => Some("Docker is installed but not running: start Docker Desktop (or the Docker service), then click Refresh."),
+        (Some(true), Some(true)) => None,
+        _ => Some("Docker is being checked…"),
+    }
+}
+
 fn mtime(p: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
@@ -102,6 +132,8 @@ pub struct Docker {
     services: Vec<String>,
     services_of: Option<(PathBuf, Option<std::time::SystemTime>)>,
     containers: Vec<Container>,
+    /// Does the engine answer (None: not asked yet)? From the last `ps`.
+    engine: Option<bool>,
     error: Option<String>,
     refreshed: Option<Instant>,
     refreshing: Option<mpsc::Receiver<Refresh>>,
@@ -138,6 +170,7 @@ impl Docker {
             self.containers.clear();
             self.services.clear();
             self.services_of = None;
+            self.engine = None;
             self.error = None;
             self.selected = None;
             self.logs.clear();
@@ -181,8 +214,20 @@ impl Docker {
             None => {}
         }
         match r.containers {
-            Ok(c) => self.containers = c,
-            Err(e) => error = error.or(Some(e)),
+            Ok(c) => {
+                self.containers = c;
+                self.engine = Some(true);
+            }
+            Err(e) => {
+                // Engine down: no containers to show (the old list is stale).
+                if engine_down(&e) {
+                    self.engine = Some(false);
+                    self.containers.clear();
+                } else {
+                    self.engine = Some(true);
+                }
+                error = error.or(Some(e));
+            }
         }
         self.error = error;
     }
@@ -241,6 +286,7 @@ impl Docker {
             "compose_file": self.file,
             "services": self.rows().iter().map(|(s, c)| json!({ "service": s, "container": c.map(|c| c.json()) })).collect::<Vec<_>>(),
             "running": self.running(),
+            "engine_running": self.engine,
             "error": self.error,
             "selected": self.selected,
             "window": self.shown(),
@@ -250,6 +296,16 @@ impl Docker {
     /// `docker compose <action>` in the Run console.
     fn compose(&mut self, host: &mut dyn Host, action: &str, services: &[String]) -> Result<u64, String> {
         let file = self.compose_file(host).ok_or("no compose file in the open project (compose.yaml, docker-compose.yml…)")?;
+        // Docker missing or stopped: say so, instead of a failed command in the console.
+        if self.here.is_none() {
+            self.here = Some(docker_here());
+        }
+        // Not asked here: `docker ps` can take seconds to give up on a stopped
+        // engine (a named pipe on Windows) and this is the UI thread. The
+        // background refresh answers within a few seconds of the project opening.
+        if let Some(why) = not_ready(self.here, self.engine) {
+            return Err(why.into());
+        }
         let cmd = crate::docker::compose_command(&file, action, services)?;
         let run = crate::module::services::run::task(host, &cmd)?;
         self.next += 1;
@@ -267,14 +323,15 @@ impl Docker {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let have = self.file.is_some();
+                let ready = have && not_ready(self.here, self.engine).is_none();
                 if chrome::icon_button(ui, Icon::Refresh, "Refresh", have).clicked() {
                     self.refresh(host, true);
                     self.logs_at = None;
                 }
-                if chrome::icon_button(ui, Icon::Stop, "Compose Down — stop and remove the stack's containers", have).clicked() {
+                if chrome::icon_button(ui, Icon::Stop, "Compose Down — stop and remove the stack's containers", ready).clicked() {
                     run = Some(("down", vec![]));
                 }
-                if chrome::icon_button(ui, Icon::Run, "Compose Up — build and start every service", have).clicked() {
+                if chrome::icon_button(ui, Icon::Run, "Compose Up — build and start every service", ready).clicked() {
                     run = Some(("up", vec![]));
                 }
             });
@@ -284,8 +341,11 @@ impl Docker {
             ui.label(RichText::new("This project has no compose file (compose.yaml, docker-compose.yml…).").color(pal.muted));
             return;
         }
-        if self.here == Some(false) {
-            ui.label(RichText::new("Docker is not installed here (or not on the PATH).").color(pal.muted));
+        if self.here == Some(false) || self.engine == Some(false) {
+            ui.label(RichText::new(not_ready(self.here, self.engine).unwrap_or_default()).color(pal.muted));
+            if let Some(e) = self.error.as_ref().filter(|_| self.engine == Some(false)) {
+                ui.label(RichText::new(e).color(pal.muted).small());
+            }
             return;
         }
         if let Some(e) = &self.error {
@@ -367,9 +427,10 @@ impl Module for Docker {
     }
 
     fn commands(&self) -> Vec<Command> {
-        // Compose actions need the project's compose file: greyed without one
-        // (they used to do nothing, silently). Show Services says why.
-        let has = self.file.is_some();
+        // Compose actions need the project's compose file and a running Docker:
+        // greyed otherwise (they used to do nothing, or fail on click while the
+        // Services window looked fine). Show Services says why.
+        let has = self.file.is_some() && not_ready(self.here, self.engine).is_none();
         vec![
             compose_cmd("up", "Compose Up").icon(Icon::Run).enabled(has),
             compose_cmd("up-no-build", "Compose Up Without Building").enabled(has),
@@ -382,7 +443,7 @@ impl Module for Docker {
     }
 
     fn status_items(&self, _host: &dyn Host) -> Vec<StatusItem> {
-        if self.file.is_none() || self.here != Some(true) || (self.services.is_empty() && self.containers.is_empty()) {
+        if self.file.is_none() || not_ready(self.here, self.engine).is_some() || (self.services.is_empty() && self.containers.is_empty()) {
             return vec![];
         }
         let total = self.rows().len();

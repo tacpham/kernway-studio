@@ -240,7 +240,10 @@ impl Default for Debugger {
             continue_entry: Default::default(),
             last_end: None,
             run_to: None,
-            configs: builtin_configs(),
+            // None until the project has some (IntelliJ): a generic "Remote JVM
+            // Debug" on localhost:5005 made Debug attach to nothing and fail in
+            // every new project. It is a template in Add New Configuration.
+            configs: vec![],
             selected: 0,
             config_errors: vec![],
             handle: None,
@@ -274,12 +277,6 @@ impl Default for Debugger {
     }
 }
 
-fn builtin_configs() -> Vec<DebugConfig> {
-    vec![DebugConfig::new(
-        json!({ "name": "Remote JVM Debug", "type": "java", "request": "attach", "hostName": "localhost", "port": 5005 }),
-        Origin::Builtin,
-    )]
-}
 
 impl Debugger {
     /// Any session running (focused or not).
@@ -401,11 +398,9 @@ impl Debugger {
         if detected_new && let Err(e) = save_kernway(ws, &configs) {
             errors_extra.push(format!("cannot save .kernway/launch.json: {e}"));
         }
-        // The generic "Remote JVM Debug" belongs to Java projects (or to a folder
-        // with nothing detected), not to a C# / Python / Go project.
-        let java = matches!(crate::build::detect(ws).tool, crate::build::Tool::Maven | crate::build::Tool::Gradle);
-        let offer_builtin = java || configs.is_empty();
-        for c in self.configs.iter().filter(|c| c.origin == Origin::Builtin && offer_builtin) {
+        // Configurations made this session without a file (`--attach`, an
+        // agent's ad-hoc launch) stay until they are saved.
+        for c in self.configs.iter().filter(|c| c.origin == Origin::Builtin) {
             if !configs.iter().any(|x| x.name() == c.name()) {
                 configs.push(c.clone());
             }

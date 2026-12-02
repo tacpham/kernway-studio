@@ -6311,6 +6311,35 @@ enum Given {
     Markdown,
     /// No file open; Find in Files searched the project for "world" (1 hit in a.txt).
     Searched,
+    /// The project has a compose.yaml; this machine has no Docker.
+    ComposeNoDocker,
+    /// compose.yaml; Docker is installed but its engine is stopped (Docker
+    /// Desktop closed): `docker compose config` works, `docker ps` fails.
+    ComposeDockerStopped,
+    /// compose.yaml; Docker answers.
+    ComposeDockerRunning,
+}
+
+/// A stand-in `docker` program: lists the services ("db", "app") for
+/// `compose config`, and for anything else answers like a running engine
+/// (`running`: an empty container list) or a stopped one (the CLI's error).
+fn fake_docker(dir: &std::path::Path, running: bool) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        let other = if running { "echo []\r\nexit /b 0" } else { ">&2 echo error during connect: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.\r\nexit /b 1" };
+        let p = dir.join("docker.cmd");
+        std::fs::write(&p, format!("@echo off\r\nset A=%*\r\nif not \"%A:config=%\"==\"%A%\" (\r\n  echo db\r\n  echo app\r\n  exit /b 0\r\n)\r\n{other}\r\n")).unwrap();
+        p
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let other = if running { "echo '[]'; exit 0" } else { "echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2; exit 1" };
+        let p = dir.join("docker");
+        std::fs::write(&p, format!("#!/bin/sh\ncase \"$*\" in *config*) printf 'db\\napp\\n'; exit 0;; esac\n{other}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
 }
 
 /// What the click must do.
@@ -6442,7 +6471,7 @@ const MENU_CASES: &[MenuCase] = &[
     // Run
     case("Run", "Run Task…", Project, Shows("Spring Boot"), "the Run Task form"),
     case("Run", "Stop Task", Project, Disabled, "nothing is running"),
-    case("Run", "Debug", Project, Skip("no configuration yet: the owner decides what it offers"), "start debugging"),
+    case("Run", "Debug", Project, Shows("Add New Configuration"), "no configuration yet: the Run/Debug Configurations dialog, to add one (IntelliJ)"),
     case("Run", "Resume Program", Project, Disabled, "nothing is being debugged"),
     case("Run", "Pause Program", Project, Disabled, "nothing is being debugged"),
     case("Run", "Stop", Project, Disabled, "nothing is being debugged"),
@@ -6465,6 +6494,13 @@ const MENU_CASES: &[MenuCase] = &[
     case("Docker", "Stop Services", Project, Disabled, "no compose file"),
     case("Docker", "Pull Images", Project, Disabled, "no compose file"),
     case("Docker", "Show Services", Project, Window("docker"), "the Services window (it says there is no compose file)"),
+    case("Docker", "Compose Up", ComposeNoDocker, Disabled, "a compose file but no Docker on this machine"),
+    case("Docker", "Compose Down", ComposeNoDocker, Disabled, "no Docker on this machine"),
+    case("Docker", "Show Services", ComposeNoDocker, Shows("not installed"), "the Services window says Docker is missing"),
+    case("Docker", "Compose Up", ComposeDockerStopped, Disabled, "Docker Desktop closed: it would fail on click"),
+    case("Docker", "Pull Images", ComposeDockerStopped, Disabled, "Docker Desktop closed"),
+    case("Docker", "Show Services", ComposeDockerStopped, Shows("not running"), "says to start Docker, not a list that looks usable"),
+    case("Docker", "Compose Up", ComposeDockerRunning, Enabled, "Docker answers: the stack can be started"),
     // Git: the project is not under Git
     case("Git", "Commit…", Project, Shows("Create Git Repository"), "not under Git: offers to create the repository"),
     case("Git", "Push…", Project, Disabled, "no repository to push"),
@@ -6509,7 +6545,16 @@ fn menu_item_label(ui: &Ui, item: &str) -> Option<String> {
 
 fn all_labels(ui: &Ui) -> std::collections::BTreeSet<String> {
     use egui_kittest::kittest::NodeT as _;
-    ui.harness.query_all(By::new()).filter_map(|n| n.accesskit_node().label().map(|s| s.to_string())).filter(|s| !s.is_empty()).collect()
+    // A button's text is its label; a plain text label's is its value.
+    ui.harness
+        .query_all(By::new())
+        .flat_map(|n| {
+            let a = n.accesskit_node();
+            [a.label().map(|s| s.to_string()), a.value().map(|s| s.to_string())]
+        })
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// Run one case in a fresh app; Err says what happened instead.
@@ -6521,8 +6566,23 @@ fn run_menu_case(i: usize, c: &MenuCase) -> Result<(), String> {
     std::fs::write(dir.join("a.txt"), "hello\nworld\n").unwrap();
     std::fs::write(dir.join("README.md"), "# Title\n").unwrap();
     // Not under Git, even inside a checkout: git stops at the scratch home.
+    // Docker: none unless the case brings its stand-in.
     // SAFETY: tests holding ENV run one at a time.
-    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", &ui.home) };
+    unsafe {
+        std::env::set_var("GIT_CEILING_DIRECTORIES", &ui.home);
+        std::env::remove_var("KERNWAY_DOCKER");
+    }
+    let docker = match c.given {
+        ComposeNoDocker => Some(ui.home.join("no-docker-here")),
+        ComposeDockerStopped => Some(fake_docker(&ui.home, false)),
+        ComposeDockerRunning => Some(fake_docker(&ui.home, true)),
+        _ => None,
+    };
+    if let Some(d) = &docker {
+        std::fs::write(dir.join("compose.yaml"), "services:\n  db:\n    image: postgres\n  app:\n    build: .\n").unwrap();
+        // SAFETY: as above.
+        unsafe { std::env::set_var("KERNWAY_DOCKER", d) };
+    }
     ui.harness.state_mut().open_folder_for_test(dir.clone());
     ui.frames(3);
     match c.given {
@@ -6553,6 +6613,25 @@ fn run_menu_case(i: usize, c: &MenuCase) -> Result<(), String> {
             }
             ui.key(egui::Key::Escape);
             ui.frames(3);
+        }
+        ComposeNoDocker | ComposeDockerStopped | ComposeDockerRunning => {
+            // The module asks docker in the background: wait for its answer.
+            let mut known = false;
+            for _ in 0..100 {
+                let rx = ui.harness.state_mut().mcp_call_for_test("docker_state", serde_json::json!({}));
+                ui.frames(2);
+                if let Ok(Ok(v)) = rx.try_recv()
+                    && (v["docker"] == false || !v["engine_running"].is_null())
+                {
+                    known = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            if !known {
+                return Err("setup: Docker's state never became known".into());
+            }
+            ui.frames(2);
         }
     }
     // What is on screen before the menu opens: the click's effect is what is new after.
@@ -6643,10 +6722,15 @@ fn every_main_menu_item_does_what_it_says() {
         }
         ui.frames(2);
         ui.click("Main Menu");
-        let with_main = all_labels(&ui);
+        // Rows only (a row's text is its label; headings like "Theme" are values).
+        let rows = |ui: &Ui| -> std::collections::BTreeSet<String> {
+            use egui_kittest::kittest::NodeT as _;
+            ui.harness.query_all(By::new()).filter_map(|n| n.accesskit_node().label().map(|s| s.to_string())).filter(|s| !s.is_empty()).collect()
+        };
+        let with_main = rows(&ui);
         ui.harness.get_by_label(m).hover();
         ui.frames(4);
-        for l in all_labels(&ui).difference(&with_main) {
+        for l in rows(&ui).difference(&with_main) {
             if !MENU_CASES.iter().any(|c| c.menu == m && l.starts_with(c.item)) {
                 failed.push(format!("{m} ▸ {l}: no case"));
             }
