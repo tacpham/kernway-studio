@@ -30,6 +30,10 @@ on:
         type: choice
         default: windows-x64
         options: [all, windows-x64, windows-arm64, macos-arm64, macos-x64, linux-x64, linux-arm64]
+      tests:
+        description: "Run the tests too (slow: about an hour more on Windows)"
+        type: boolean
+        default: false
       framework_ref:
         description: "kernway framework branch, tag or commit"
         required: false
@@ -76,6 +80,8 @@ jobs:
     needs: plan
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # A stuck step fails the run instead of holding a runner for 6 hours.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -121,7 +127,12 @@ jobs:
       # quick-session Save / Don't Save / Cancel…) run everywhere. Live tests
       # (databases, .NET, debugpy, Java servers) skip themselves when their
       # service or SDK is missing.
+      # A manual run only builds unless `tests` is ticked (a full test run
+      # links ~28 test binaries: about an hour on a cold Windows runner); a
+      # release tag always tests.
       - name: Test
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tests
+        timeout-minutes: 90
         run: cargo test --release
 
       # --portable: tuned for this OS/arch but runs on any CPU of that family

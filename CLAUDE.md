@@ -8,6 +8,14 @@ reminded; check your work against them before reporting it done.
 - **A new module starts with a plan:** write the plan (what it does, the
   two ways to configure it, its MCP tools, its tests) and wait for the
   owner's approval before writing code.
+- **A new module ships with its test suite** — not done without it:
+  scenarios in `tests/fixtures/modules/<module>/*.json` (run by
+  `tests/module_suite.rs`) covering each of its MCP tools — the normal
+  path, wrong input, the errors it must give — against the real thing
+  (Docker, a real browser…); UI acceptance tests for its windows and
+  dialogs; in Ultimate also a flow in `selftest/flows/<module>.flow.yaml`
+  that drives it through the window. Each case says its purpose, input and
+  expected result, and is checked to fail once by breaking the code.
 
 ## Windows and dialogs (every one, every time)
 
