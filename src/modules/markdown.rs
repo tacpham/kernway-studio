@@ -114,7 +114,6 @@ impl Markdown {
         let pal = palette();
         egui::Frame::new().fill(pal.editor_bg).inner_margin(egui::Margin::symmetric(18, 12)).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt(("md-preview", &path)).auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(860.0));
                 for (k, b) in blocks.iter().enumerate() {
                     let r = ui.scope(|ui| block(ui, b, 0)).response;
                     if follow && Some(k) == target {
@@ -303,9 +302,9 @@ fn inline(ui: &mut egui::Ui, inl: &Inline, size: f32, strong: bool) {
     inline_in(ui, inl, size, strong, true);
 }
 
-/// `wrap`: a paragraph wraps at the preview's width; a table cell does not
-/// (its column takes the cell's width — wrapping there broke words in two
-/// while the table measured its columns: "Modu/le").
+/// `wrap`: a paragraph wraps at the preview's width, a table cell at its
+/// column's (columns are measured first, never narrower than their longest
+/// word: wrapping while egui measured them broke words in two, "Modu/le").
 fn inline_in(ui: &mut egui::Ui, inl: &Inline, size: f32, strong: bool, wrap: bool) {
     let pal = palette();
     let body = |ui: &mut egui::Ui| {
@@ -444,18 +443,49 @@ fn block(ui: &mut egui::Ui, b: &Block, depth: usize) {
             }
         }
         Kind::Table { aligns, head, rows } => {
-            // As wide as its cells; a table wider than the preview scrolls sideways.
+            // Like GitHub: as wide as its cells when they fit the preview;
+            // otherwise each column gets room in proportion to its text and
+            // the cells wrap (between words). Only a table whose longest
+            // words alone do not fit scrolls sideways.
+            const GAP: f32 = 18.0;
+            let n = head.len().max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
+            let mut natural = vec![0.0f32; n];
+            let mut min = vec![0.0f32; n];
+            for (k, c) in head.iter().enumerate() {
+                let (w, m) = inline_width(ui, c, 14.0);
+                natural[k] = natural[k].max(w);
+                min[k] = min[k].max(m);
+            }
+            for r in rows {
+                for (k, c) in r.iter().enumerate() {
+                    let (w, m) = inline_width(ui, c, 14.0);
+                    natural[k] = natural[k].max(w);
+                    min[k] = min[k].max(m);
+                }
+            }
+            // The frame's inner margin (6 each side) and its stroke.
+            let room = ui.available_width() - 14.0 - GAP * n.saturating_sub(1) as f32;
+            let widths = column_widths(&natural, &min, room);
             egui::ScrollArea::horizontal().id_salt(("md-table-scroll", b.line)).auto_shrink([true, true]).show(ui, |ui| {
                 egui::Frame::new().stroke(egui::Stroke::new(1.0, pal.gutter_border)).corner_radius(4.0).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
-                    egui::Grid::new(("md-table", b.line)).striped(true).spacing([18.0, 6.0]).show(ui, |ui| {
+                    egui::Grid::new(("md-table", b.line)).striped(true).spacing([GAP, 6.0]).show(ui, |ui| {
+                        let cell = |ui: &mut egui::Ui, k: usize, c: &Inline, strong: bool| {
+                            let w = widths.get(k).copied().unwrap_or(0.0);
+                            // Grows with its wrapped lines, so the grid's row is as tall as its tallest cell.
+                            ui.vertical(|ui| {
+                                ui.set_width(w);
+                                ui.set_max_width(w);
+                                inline_in(ui, c, 14.0, strong, true);
+                            });
+                        };
                         for (k, c) in head.iter().enumerate() {
                             let _ = aligns.get(k);
-                            inline_in(ui, c, 14.0, true, false);
+                            cell(ui, k, c, true);
                         }
                         ui.end_row();
                         for r in rows {
-                            for c in r {
-                                inline_in(ui, c, 14.0, false, false);
+                            for (k, c) in r.iter().enumerate() {
+                                cell(ui, k, c, false);
                             }
                             ui.end_row();
                         }
@@ -470,6 +500,41 @@ fn block(ui: &mut egui::Ui, b: &Block, depth: usize) {
             ui.label(RichText::new(h).monospace().color(pal.muted));
         }
     }
+}
+
+/// A cell's width on one line, and its longest word's (the narrowest it can
+/// wrap to without breaking a word).
+fn inline_width(ui: &egui::Ui, inl: &Inline, size: f32) -> (f32, f32) {
+    let mut total = 0.0;
+    let mut longest: f32 = 0.0;
+    for r in inl {
+        let font = if r.code { egui::FontId::monospace(size - 1.0) } else { egui::FontId::proportional(size) };
+        let w = |t: &str| ui.fonts_mut(|f| f.layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x);
+        total += w(&r.text);
+        for word in r.text.split_whitespace() {
+            longest = longest.max(w(word));
+        }
+    }
+    // A little slack: bold headers and code backgrounds are a touch wider.
+    (total + 4.0, longest + 4.0)
+}
+
+/// Column widths for a table with `room` for its cells: each column's own
+/// width when all fit; else every column at least its longest word, the rest
+/// of the room shared in proportion to how much more each would like.
+fn column_widths(natural: &[f32], min: &[f32], room: f32) -> Vec<f32> {
+    let want: f32 = natural.iter().sum();
+    if want <= room {
+        return natural.to_vec();
+    }
+    let floor: Vec<f32> = natural.iter().zip(min).map(|(n, m)| m.min(*n)).collect();
+    let base: f32 = floor.iter().sum();
+    let extra = room - base;
+    if extra <= 0.0 {
+        return floor;
+    }
+    let more: f32 = natural.iter().zip(&floor).map(|(n, f)| n - f).sum();
+    natural.iter().zip(&floor).map(|(n, f)| f + if more > 0.0 { extra * (n - f) / more } else { 0.0 }).collect()
 }
 
 /// A view's name in menus.

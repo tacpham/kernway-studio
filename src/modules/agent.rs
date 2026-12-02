@@ -35,9 +35,6 @@ use eframe::egui::{self, RichText};
 use serde_json::{Value as J, json};
 
 const ID: &str = "agent";
-/// The widest terminal Claude Code is given in the Agent window: one column
-/// under the width at which it opens its diff panel by itself (144).
-const CLAUDE_COLS: usize = 143;
 
 #[derive(Clone, Debug)]
 enum Item {
@@ -101,6 +98,11 @@ pub struct Agent {
     /// several agents act at once; away from the desk, that prompt ends a
     /// remote session.
     one_agent: bool,
+    /// A project just opened: start Claude Code at the next frame, in the
+    /// background, even with the Agent window closed — its Remote Control
+    /// session is how the person reaches this project from claude.ai / the
+    /// phone, so it must be there from the moment the project is.
+    autostart: bool,
     mode: Mode,
     backend: Option<Box<dyn AgentBackend>>,
     items: Vec<Item>,
@@ -147,6 +149,7 @@ impl Default for Agent {
             model: 0,
             effort: String::new(),
             one_agent: false,
+            autostart: false,
             mode: Mode::Agent,
             backend: None,
             items: vec![],
@@ -802,11 +805,9 @@ impl Agent {
         let quiet_view = || {
             let mut v = crate::terminal::TermView::new(100, 30);
             v.want_focus = false;
-            // Claude Code opens its "N files changed" diff panel by itself in a
-            // terminal of 144 columns or more (its docs), on every --continue of a
-            // conversation that edited files: the person does not want it. At 143
-            // it never opens on its own (`/diff` still shows it when asked).
-            v.max_cols = Some(CLAUDE_COLS);
+            // As wide as the window (the person wants every view to fill it).
+            // At 144 columns or more Claude Code may open its "files changed"
+            // diff panel by itself; it is closed there like any panel.
             v
         };
         let fail = |e: String| Cli { view: quiet_view(), pty: None, error: Some(e), exit: None };
@@ -968,14 +969,36 @@ impl Agent {
             }
         }
         let mut changed = false;
+        let before = (self.choice, self.one_agent, self.model, self.effort.clone());
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             changed = self.pickers(ui, host);
         });
         if changed {
             self.remember_choice(host);
-            // Another agent: the chat view takes over (the CLI ends with it).
-            restart = true;
+            let running = self.cli.as_ref().is_some_and(|c| c.pty.is_some() && c.exit.is_none());
+            if running && (self.choice, self.one_agent) == (before.0, before.1) {
+                // Model / effort: told to the running Claude Code (its own
+                // /model and /effort). A restart would register another
+                // Remote Control session and leave the old one in claude.ai's
+                // list as disconnected.
+                let mut cmds = vec![];
+                if self.model != before.2 {
+                    let models = self.models_now();
+                    let m = models.get(self.model).map(|m| m.0).filter(|m| !m.is_empty()).unwrap_or("default");
+                    cmds.push(format!("/model {m}"));
+                }
+                if self.effort != before.3 {
+                    cmds.push(format!("/effort {}", if self.effort.is_empty() { "auto" } else { &self.effort }));
+                }
+                for c in cmds {
+                    let _ = self.cli_type(&c, true);
+                }
+            } else {
+                // Another agent (the chat view takes over), or one / many
+                // agents (a launch flag): Claude Code starts again.
+                restart = true;
+            }
         }
         if restart {
             self.cli = None;
@@ -988,8 +1011,8 @@ impl Agent {
         }
     }
 
-    /// The row under the conversation: mode, agent, model, effort. True when
-    /// one changed (the agent restarts with it; the conversation carries on).
+    /// The row under the conversation: mode, agent, model, effort, one / many
+    /// agents. True when one changed.
     fn pickers(&mut self, ui: &mut egui::Ui, host: &mut dyn Host) -> bool {
         let pal = palette();
         let mut changed = false;
@@ -1526,6 +1549,7 @@ impl Module for Agent {
     fn on_event(&mut self, event: &Event, host: &mut dyn Host) {
         match event {
             Event::Quitting => {
+                self.autostart = false;
                 self.cli = None;
                 if let Some(mut b) = self.backend.take() {
                     b.stop();
@@ -1535,6 +1559,7 @@ impl Module for Agent {
             Event::ProjectOpened(root) => {
                 // The project's own choice; without one, Claude Code's default mode.
                 self.wanted = crate::workspace::agent_choice(root).or_else(claude_default_mode);
+                self.autostart = true;
                 if !self.choices.is_empty() {
                     self.apply_wanted();
                 }
@@ -1554,6 +1579,7 @@ impl Module for Agent {
             // the next project starts with a new chat.
             Event::ProjectClosing(_) => {
                 // Claude Code works in the project's folder: it ends with it.
+                self.autostart = false;
                 self.cli = None;
                 self.save_transcript(host);
                 if let Some(mut b) = self.backend.take() {
@@ -1566,6 +1592,14 @@ impl Module for Agent {
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
+        // The project's Claude Code (and its Remote Control session) starts
+        // with the project, not when the Agent window is first opened.
+        if std::mem::take(&mut self.autostart) && host.project_root().is_some() {
+            self.load_choices();
+            if self.cli_mode() && self.cli.is_none() {
+                self.start_cli(host);
+            }
+        }
         if let Some(c) = self.cli.as_mut()
             && let Some(p) = c.pty.as_mut()
         {

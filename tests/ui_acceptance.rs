@@ -69,6 +69,8 @@ impl Ui {
             std::env::set_var("KERNWAY_OFFLINE", "1");
             // No real docker (a test that wants one points this at a fake).
             std::env::set_var("KERNWAY_DOCKER", home.join("no-docker"));
+            // No real Claude Code: it starts with every project (Remote Control).
+            std::env::set_var("KERNWAY_CLAUDE", home.join("no-claude"));
         }
         #[cfg(target_os = "macos")]
         kernway::macos_quit::reset();
@@ -6235,6 +6237,67 @@ exec cat > "{got}"
     assert!(text.contains("\x1b[200~hello there\x1b[201~") && text.ends_with('\r'), "typed and submitted: {text:?}");
 }
 
+/// Purpose: a project is reachable from claude.ai / the phone as soon as it
+/// is open — its Claude Code (with Remote Control) starts with the project,
+/// not when the Agent window is first opened; another folder gets its own
+/// session and the old one stops. Input: a stand-in `claude` logging its
+/// arguments and its pid; folder "shop" opened (Agent window never shown);
+/// then folder "kernway-ui" opened. Expected: started for shop with
+/// `--remote-control "… — shop"`; then for kernway-ui with "… — kernway-ui";
+/// shop's process gone.
+#[cfg(unix)]
+#[test]
+fn claude_code_with_remote_control_starts_with_the_project() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("agent-autostart");
+    let shop = ui.home.join("shop");
+    let other = ui.home.join("kernway-ui");
+    std::fs::create_dir_all(&shop).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let args = ui.home.join("args.txt");
+    let fake = ui.home.join("claude");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *--remote-control*) ;; *) exit 0 ;; esac\nprintf '%s %s\\n' \"$$\" \"$*\" >> \"{}\"\nexec sleep 600\n",
+            args.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    unsafe { std::env::set_var("KERNWAY_CLAUDE", &fake) };
+    let lines = |a: &std::path::Path| std::fs::read_to_string(a).unwrap_or_default().lines().map(str::to_string).collect::<Vec<_>>();
+    let wait_for = |ui: &mut Ui, n: usize| {
+        for _ in 0..300 {
+            ui.frames(1);
+            if lines(&args).len() >= n {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    ui.harness.state_mut().open_folder_for_test(shop.clone());
+    wait_for(&mut ui, 1);
+    let first = lines(&args);
+    assert!(first.len() == 1 && first[0].contains("--remote-control") && first[0].contains("— shop"), "started with the project, window closed: {first:?}");
+    let shop_pid: i32 = first[0].split(' ').next().unwrap().parse().unwrap();
+    ui.harness.state_mut().open_folder_for_test(other.clone());
+    wait_for(&mut ui, 2);
+    unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
+    let all = lines(&args);
+    assert!(all.len() == 2 && all[1].contains("— kernway-ui"), "a new session for the other folder: {all:?}");
+    let mut gone = false;
+    for _ in 0..200 {
+        // kill -0: is the process still there?
+        if !std::process::Command::new("kill").args(["-0", &shop_pid.to_string()]).status().is_ok_and(|s| s.success()) {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(gone, "shop's Claude Code stopped with its project");
+}
+
 /// Purpose: the person can keep Claude Code to one agent — no subagents or
 /// workflows running in parallel (on some company machines each burst of
 /// agents asks for authentication, which ends a remote session when nobody
@@ -6242,7 +6305,9 @@ exec cat > "{got}"
 /// Agent window opened; its row's "Many agents" picker set to "One agent".
 /// Expected: first started without --disallowedTools; after the choice,
 /// started again with `--disallowedTools Agent,Workflow`; agent_state says
-/// one_agent; the choice is kept for the project (.kernway/agent.json).
+/// one_agent; the choice is kept for the project (.kernway/agent.json); a
+/// model change then is typed as `/model sonnet` into the same process (no
+/// third launch).
 #[cfg(unix)]
 #[test]
 fn agent_window_can_be_kept_to_one_agent() {
@@ -6252,12 +6317,14 @@ fn agent_window_can_be_kept_to_one_agent() {
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
     let args = ui.home.join("args.txt");
+    let typed = ui.home.join("typed.txt");
     let fake = ui.home.join("claude");
     std::fs::write(
         &fake,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\ncase \"$*\" in *--remote-control*) ;; *) exit 0 ;; esac\necho READY\nexec cat > /dev/null\n",
-            args.display()
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\ncase \"$*\" in *--remote-control*) ;; *) exit 0 ;; esac\necho READY\nstty raw -echo\nexec cat >> \"{}\"\n",
+            args.display(),
+            typed.display()
         ),
     )
     .unwrap();
@@ -6290,12 +6357,23 @@ fn agent_window_can_be_kept_to_one_agent() {
     ui.click("One agent");
     ui.frames(3);
     wait(&mut ui, &launches(2));
-    unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
     let second = last(&args);
     assert!(second.contains("--disallowedTools Agent,Workflow"), "restarted without subagents / workflows: {second}");
     assert_eq!(mcp(&mut ui, "agent_state", serde_json::json!({})).unwrap()["one_agent"], true);
     let ws = std::fs::read_to_string(dir.join(".kernway/agent.json")).unwrap_or_default();
     assert!(ws.contains("\"agents\": \"one\"") || ws.contains("\"agents\":\"one\""), "kept for the project: {ws}");
+    // Model (and effort, the same way): told to the running Claude Code with
+    // its own /model, not a restart (a restart is another Remote Control
+    // session, the old one left disconnected in claude.ai's list).
+    ui.harness.get(By::new().role(egui::accesskit::Role::ComboBox).value("Default model")).click();
+    ui.frames(3);
+    ui.click("Sonnet");
+    wait(&mut ui, &|| std::fs::read_to_string(&typed).unwrap_or_default().contains("/model sonnet"));
+    ui.frames(20);
+    unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
+    assert!(std::fs::read_to_string(&typed).unwrap_or_default().contains("/model sonnet"), "typed into the running session");
+    let n = std::fs::read_to_string(&args).unwrap_or_default().lines().filter(|l| l.contains("--remote-control")).count();
+    assert_eq!(n, 2, "no third launch for a model change");
 }
 
 /// Purpose: the person sees and sets what the code index covers. Input: a
@@ -6629,12 +6707,9 @@ fn run_menu_case(i: usize, c: &MenuCase) -> Result<(), String> {
     std::fs::write(dir.join("a.txt"), "hello\nworld\n").unwrap();
     std::fs::write(dir.join("README.md"), "# Title\n").unwrap();
     // Not under Git, even inside a checkout: git stops at the scratch home.
-    // Docker: none unless the case brings its stand-in.
+    // Docker: none (Ui::start) unless the case brings its stand-in.
     // SAFETY: tests holding ENV run one at a time.
-    unsafe {
-        std::env::set_var("GIT_CEILING_DIRECTORIES", &ui.home);
-        std::env::remove_var("KERNWAY_DOCKER");
-    }
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", &ui.home) };
     let docker = match c.given {
         ComposeNoDocker => Some(ui.home.join("no-docker-here")),
         ComposeDockerStopped => Some(fake_docker(&ui.home, false)),
