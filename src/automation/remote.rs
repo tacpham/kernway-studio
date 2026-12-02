@@ -55,10 +55,18 @@ pub fn claude_cli() -> Option<std::path::PathBuf> {
 
 /// One-time setup command that gives every Claude Code session kernway's tools.
 pub fn setup_command() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "kernway".into());
+    let exe = std::env::current_exe().map(|p| program_for_others(&p.display().to_string())).unwrap_or_else(|_| "kernway".into());
     // Remove first: `mcp add` refuses a name already there, and an older
     // registration may point at an app that was moved or rebuilt elsewhere.
     format!("claude mcp remove --scope user kernway >/dev/null 2>&1; claude mcp add --scope user --transport stdio kernway -- \"{exe}\" mcp")
+}
+
+/// How another program (Claude Code's MCP config) should start this one.
+/// Installed from the Microsoft Store, kernway lives under `…\WindowsApps\…`,
+/// which only the package itself may start: others go through its command
+/// alias `kernway.exe` (packaging/msix/AppxManifest.xml).
+fn program_for_others(exe: &str) -> String {
+    if exe.to_ascii_lowercase().contains("\\windowsapps\\") { "kernway.exe".into() } else { exe.to_string() }
 }
 
 /// First `https://…` URL in a line (the session link Remote Control prints).
@@ -204,6 +212,17 @@ fn strip_ansi(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Purpose: Claude Code can start a kernway installed from the Microsoft
+    /// Store (its folder cannot be started from outside the package). Input:
+    /// a Store install path, an ordinary one. Expected: the Store one becomes
+    /// the command alias `kernway.exe`; the ordinary one stays as it is.
+    #[test]
+    fn a_store_install_is_started_through_its_alias() {
+        assert_eq!(program_for_others(r"C:\Program Files\WindowsApps\Kernway.Studio_0.1.0.0_x64__abc\kernway.exe"), "kernway.exe");
+        assert_eq!(program_for_others(r"C:\software\kernway.exe"), r"C:\software\kernway.exe");
+        assert_eq!(program_for_others("/Applications/kernway studio.app/Contents/MacOS/kernway"), "/Applications/kernway studio.app/Contents/MacOS/kernway");
+    }
 
     #[test]
     fn urls_and_ansi() {

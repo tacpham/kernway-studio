@@ -149,6 +149,19 @@ jobs:
       - name: Smoke test (binary starts and prints its version)
         run: ./dist/${{ matrix.bin }} --version
 
+      # The Microsoft Store package (the Store signs it when it publishes it).
+      # Needs the product's identity from Partner Center as repository
+      # variables (Settings ▸ Secrets and variables ▸ Actions ▸ Variables):
+      # MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME.
+      - name: Package for the Microsoft Store (MSIX)
+        if: runner.os == 'Windows' && vars.MSIX_IDENTITY_NAME != ''
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: ./packaging/msix/build-msix.ps1
+
       # macOS: ship the .app bundle (icon, name in Dock/Finder) next to the bare binary.
       - name: Zip the macOS app
         if: runner.os == 'macOS'
@@ -160,6 +173,7 @@ jobs:
           path: |
             kernway-studio/dist/${{ matrix.bin }}
             kernway-studio/dist/kernway-studio-app.zip
+            kernway-studio/dist/kernway-studio.msix
           if-no-files-found: error
 
   # Only for version tags: collect all build artifacts into one GitHub Release.
