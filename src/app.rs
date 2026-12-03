@@ -1437,7 +1437,7 @@ impl App {
             });
         }
         if let Some(p) = open_folder {
-            self.open_folder(p);
+            self.open_project(p);
             return;
         }
         if let Some(p) = select {
