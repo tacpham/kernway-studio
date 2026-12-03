@@ -177,7 +177,7 @@ mod tests {
                 ""
             }
             fn mcp_tools(&self) -> Vec<McpTool> {
-                vec![McpTool { name: "do_it", group: "x", description: "", params: json!({}), risk: Risk::Run }]
+                vec![McpTool { screen: false, name: "do_it", group: "x", description: "", params: json!({}), risk: Risk::Run }]
             }
             fn mcp_call(&mut self, _: &str, _: &J, _: &mut dyn crate::module::Host) -> Option<McpReply> {
                 None

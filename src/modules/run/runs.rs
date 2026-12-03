@@ -20,7 +20,7 @@ const KEEP: usize = 100;
 /// The folder of a project's runs: `runs/shop-1a2b3c` (its folder's name and
 /// a hash of its path: two projects named alike stay apart).
 pub fn dir(project: Option<&Path>) -> Option<PathBuf> {
-    let runs = crate::applog::path()?.parent()?.join("runs");
+    let runs = studio_log::path()?.parent()?.join("runs");
     Some(match project {
         None => runs.join("_no-project"),
         Some(p) => {

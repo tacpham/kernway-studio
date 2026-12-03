@@ -54,6 +54,20 @@ pub struct Tool {
     /// JSON schema of the arguments object.
     pub params: J,
     pub risk: Risk,
+    /// It acts on what the window shows, or depends on it: opens or closes
+    /// tabs, tool windows, dialogs, moves the focus, or reads / drives the
+    /// screen (`flow_click`, `screenshot`). Flows running at the same time
+    /// take the screen in turn for these (Ultimate's flowlock.rs); a tool
+    /// that is not marked but changes the screen is logged as a WARN.
+    pub screen: bool,
+}
+
+impl Tool {
+    /// Mark it as acting on the screen (see [`Tool::screen`]).
+    pub fn on_screen(mut self) -> Self {
+        self.screen = true;
+        self
+    }
 }
 
 fn obj(props: J, required: &[&str]) -> J {
@@ -92,7 +106,7 @@ pub fn registry() -> Vec<Tool> {
 /// The core's commands.
 pub(crate) fn core_registry() -> Vec<Tool> {
     let none = || obj(json!({}), &[]);
-    let t = |name, group, risk, description, params| Tool { name, group, description, params, risk };
+    let t = |name, group, risk, description, params| Tool { screen: false, name, group, description, params, risk };
     use Risk::*;
     vec![
         // ---- modules
@@ -105,17 +119,17 @@ pub(crate) fn core_registry() -> Vec<Tool> {
           none()),
         t("screenshot", "app", Read,
           "PNG screenshot of the kernway window, to see exactly what the user sees. A dialog is its own OS window: give `window` (part of its title, e.g. \"New Database Connection\") to see it; app_state lists the open ones.",
-          obj(json!({ "window": { "type": "string", "description": "a dialog's title (default: the main window)" } }), &[])),
+          obj(json!({ "window": { "type": "string", "description": "a dialog's title (default: the main window)" } }), &[])).on_screen(),
         t("show_tool_window", "app", Read, "Show a tool window to the user (handy before a screenshot): the core's — project, debug, events, database, usages — or a module's, by the id the `modules` tool lists (run, http, ssh = Remote Hosts, git, terminal, agent…).",
-          obj(json!({ "name": { "type": "string", "description": "project, debug, events, database, usages, or a module's tool window id (run, http, ssh, git, agent…)" } }), &["name"])),
+          obj(json!({ "name": { "type": "string", "description": "project, debug, events, database, usages, or a module's tool window id (run, http, ssh, git, agent…)" } }), &["name"])).on_screen(),
         // ---- files & project
         t("open_folder", "files", Edit, "Open a project folder (loads its run configurations and breakpoints) in this window, or with new_window in another kernway window (each window has one project; calls then go to the window whose project holds the caller's folder).",
-          obj(json!({ "path": { "type": "string" }, "new_window": { "type": "boolean", "description": "open it in a new kernway window instead of replacing this window's project" } }), &["path"])),
-        t("app_focus", "app", Read, "Bring this kernway window to the front.", none()),
+          obj(json!({ "path": { "type": "string" }, "new_window": { "type": "boolean", "description": "open it in a new kernway window instead of replacing this window's project" } }), &["path"])).on_screen(),
+        t("app_focus", "app", Read, "Bring this kernway window to the front.", none()).on_screen(),
         t("open_file", "files", Read, "Open a file in a tab (any size; huge files are memory-mapped) and optionally jump to a 1-based line.",
-          obj(json!({ "path": { "type": "string" }, "line": { "type": "integer" } }), &["path"])),
+          obj(json!({ "path": { "type": "string" }, "line": { "type": "integer" } }), &["path"])).on_screen(),
         t("close_file", "files", Edit, "Close a file's tab, as ⌘W does: its unsaved edits are saved first (IntelliJ). all=true closes every tab (a flow cleaning up). Answers with the tabs still open.",
-          obj(json!({ "path": { "type": "string" }, "all": { "type": "boolean" } }), &[])),
+          obj(json!({ "path": { "type": "string" }, "all": { "type": "boolean" } }), &[])).on_screen(),
         t("read_file", "files", Read,
           "Read lines of a file from disk without opening a tab. Works on multi-GB files. Returns numbered lines and the total line count.",
           obj(json!({ "path": { "type": "string" }, "start_line": { "type": "integer", "description": "1-based, default 1" },
@@ -167,13 +181,13 @@ pub(crate) fn core_registry() -> Vec<Tool> {
           obj(json!({ "linked": { "type": "array", "items": { "type": "string" } } }), &["linked"])),
         t("code_index_dialog", "code", Read,
           "Open the Code Index dialog for the user (what is indexed, linked folders, suggestions, Index now).",
-          none()),
+          none()).on_screen(),
         // ---- code navigation (language servers)
         t("code_navigate", "code", Read,
           "Code navigation through the language's server (rust-analyzer, pyright, typescript-language-server, jdtls, csharp-ls, gopls): action = declaration | implementation | usages | callers | callees of the symbol at path:line:column (1-based) — or of the first occurrence of `symbol` in the file. Opens the file in the editor. The first question in a project waits while the server indexes. A missing server is reported (the user is offered to install it).",
           obj(json!({ "path": { "type": "string" }, "action": { "type": "string", "enum": ["declaration", "implementation", "usages", "callers", "callees"] },
                       "line": { "type": "integer" }, "column": { "type": "integer" }, "symbol": { "type": "string" },
-                      "timeout_ms": { "type": "integer", "description": "default 120000" } }), &["path", "action"])),
+                      "timeout_ms": { "type": "integer", "description": "default 120000" } }), &["path", "action"])).on_screen(),
         t("code_problems", "code", Read,
           "Errors and warnings the language server reports for a file (as the editor shows them: wavy underlines, error / warning marks in the gutter). Opens the file in the editor and waits for the server's report of its current text (the first time in a project, while the server indexes). Each problem: line, column, end (1-based), severity (error | warning | info | hint), message.",
           obj(json!({ "path": { "type": "string" }, "timeout_ms": { "type": "integer", "description": "default 60000" } }), &["path"])),
@@ -371,6 +385,17 @@ mod tests {
             assert!(unknown(old).contains(new));
             assert!(docs.contains(&format!("| `{old}` | `{new}` |")), "docs/MODULES.md: add | `{old}` | `{new}` | to Renamed tools");
         }
+    }
+
+    #[test]
+    fn tools_that_show_something_are_marked_screen() {
+        // Purpose: a tool named for showing a window or a dialog says it acts
+        // on the screen (flows take the screen in turn for those). Input:
+        // every tool. Expected: each `_show`, `_dialog`, `_window` is marked.
+        crate::modules::register_builtin_tools();
+        // (`git_show` is git's show: one commit's data, nothing shown.)
+        let bad: Vec<&str> = registry().iter().filter(|t| t.name != "git_show" && (t.name.ends_with("_show") || t.name.ends_with("_dialog") || t.name.ends_with("_window")) && !t.screen).map(|t| t.name).collect();
+        assert!(bad.is_empty(), "mark these `screen`: {bad:?}");
     }
 
     #[test]

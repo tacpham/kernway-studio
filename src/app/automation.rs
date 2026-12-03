@@ -53,6 +53,17 @@ pub(super) struct Automation {
     /// A covered or minimized window draws no frame, so it is shown — without
     /// taking the focus — until it is captured.
     pub shots: Vec<(std::time::Instant, std::sync::Arc<std::sync::atomic::AtomicBool>, eframe::egui::ViewportId, bool)>,
+    /// A tool not marked `screen` that was called: what the window showed
+    /// then, looked at again a few frames later (see [`App::screen_watch`]).
+    pub screen_watch: Option<ScreenWatch>,
+    /// Tools found changing the screen unmarked (each logged once).
+    pub screen_warned: Vec<String>,
+}
+
+pub(super) struct ScreenWatch {
+    tool: String,
+    before: String,
+    at_pass: u64,
 }
 
 enum Outcome {
@@ -96,10 +107,45 @@ impl App {
             }
             self.dispatch(call);
         }
+        self.screen_watch(ctx);
         self.resolve_waiting();
         self.screenshots_pending(ctx);
         if !self.auto.waiting.is_empty() || !self.auto.approvals.is_empty() || !self.auto.shots.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(50));
+        }
+    }
+
+    /// What the window shows, coarsely: tabs and the active one, the tool
+    /// windows open, the dialogs. A tool not marked `screen` must not change it.
+    fn screen_signature(&self, ctx: &eframe::egui::Context) -> String {
+        let tabs: Vec<String> = self.tabs.iter().map(|t| t.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| t.title().to_string())).collect();
+        let l = &self.layout;
+        let dialogs: Vec<String> = crate::dialog::native_windows(ctx).into_iter().map(|(t, _)| t).collect();
+        format!(
+            "tabs {tabs:?} active {} | project {} bottom {} {:?} {:?} side {:?} right {:?} | dialogs {dialogs:?}",
+            self.active, l.show_project, l.show_bottom, l.bottom, l.module_bottom, l.module_window, l.module_right
+        )
+    }
+
+    /// A few frames after an unmarked tool ran: did the screen change? Then
+    /// it should be marked `screen` (flows running side by side take the
+    /// screen in turn for those): a WARN in kernway's log, once per tool.
+    /// The person acting meanwhile can cause it too — hence "seems".
+    fn screen_watch(&mut self, ctx: &eframe::egui::Context) {
+        let Some(w) = &self.auto.screen_watch else { return };
+        if ctx.cumulative_pass_nr() < w.at_pass {
+            ctx.request_repaint();
+            return;
+        }
+        let w = self.auto.screen_watch.take().unwrap();
+        let now = self.screen_signature(ctx);
+        if now != w.before {
+            crate::applog::log(
+                crate::applog::Level::Warn,
+                "mcp",
+                &format!("tool {} seems to change the screen but is not marked `screen` (its McpTool: screen: true / .on_screen()); flows running side by side may clash. Before: {} — after: {now}", w.tool, w.before),
+            );
+            self.auto.screen_warned.push(w.tool);
         }
     }
 
@@ -146,6 +192,11 @@ impl App {
         let (reply, rx) = std::sync::mpsc::channel();
         self.dispatch(Call { tool: tool.into(), args, reply, auto: false });
         rx
+    }
+
+    /// Tests: the tools found changing the screen without being marked `screen`.
+    pub fn screen_warnings_for_test(&self) -> Vec<String> {
+        self.auto.screen_warned.clone()
     }
 
     /// Tests: call an MCP tool as an agent does — a Run action waits for the
@@ -219,6 +270,16 @@ impl App {
 
     fn dispatch(&mut self, call: Call) {
         self.status = format!("Agent: {}", call.tool);
+        // Watch what an unmarked tool does to the screen; a marked one
+        // changes it anyway (nothing to tell apart meanwhile).
+        let ctx = self.ctx.clone();
+        match crate::automation::find(&call.tool) {
+            Some(t) if t.screen => self.auto.screen_watch = None,
+            Some(_) if self.auto.screen_watch.is_none() && !self.auto.screen_warned.contains(&call.tool) => {
+                self.auto.screen_watch = Some(ScreenWatch { tool: call.tool.clone(), before: self.screen_signature(&ctx), at_pass: ctx.cumulative_pass_nr() + 3 });
+            }
+            _ => {}
+        }
         // Tools that run a command, which may write files kernway does not
         // see being written: Local History records them under the command.
         let command = match call.tool.as_str() {

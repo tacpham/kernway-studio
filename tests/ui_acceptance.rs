@@ -4063,7 +4063,7 @@ fn a_file_a_module_shows_itself_opens_in_its_tab() {
             "test module: shows KWBIN files itself"
         }
         fn mcp_tools(&self) -> Vec<kernway::module::McpTool> {
-            vec![kernway::module::McpTool { name: "viewer_state", group: "test", description: "nothing to show", params: serde_json::json!({ "type": "object" }), risk: kernway::module::Risk::Read }]
+            vec![kernway::module::McpTool { screen: false, name: "viewer_state", group: "test", description: "nothing to show", params: serde_json::json!({ "type": "object" }), risk: kernway::module::Risk::Read }]
         }
         fn opens_file(&self, _path: &std::path::Path, head: &[u8]) -> bool {
             head.starts_with(b"KWBIN")
@@ -4128,7 +4128,7 @@ fn modules_keep_their_state_when_a_module_switches_projects() {
             "test module: opens another project from its hook"
         }
         fn mcp_tools(&self) -> Vec<kernway::module::McpTool> {
-            vec![kernway::module::McpTool { name: "switcher_state", group: "test", description: "nothing to show", params: serde_json::json!({ "type": "object" }), risk: kernway::module::Risk::Read }]
+            vec![kernway::module::McpTool { screen: false, name: "switcher_state", group: "test", description: "nothing to show", params: serde_json::json!({ "type": "object" }), risk: kernway::module::Risk::Read }]
         }
         fn probe(&mut self, _q: &str, args: &serde_json::Value, host: &mut dyn kernway::module::Host) -> Option<serde_json::Value> {
             host.open_folder(std::path::Path::new(args["to"].as_str()?));
@@ -4389,8 +4389,8 @@ impl kernway::module::Module for Kit {
         use kernway::module::{McpTool, Risk};
         let o = serde_json::json!({ "type": "object", "properties": { "where": { "type": "string" } } });
         vec![
-            McpTool { name: "kit_state", group: "kit", risk: Risk::Read, description: "hellos and events", params: o.clone() },
-            McpTool { name: "kit_hello", group: "kit", risk: Risk::Edit, description: "say hello", params: o },
+            McpTool { screen: false, name: "kit_state", group: "kit", risk: Risk::Read, description: "hellos and events", params: o.clone() },
+            McpTool { screen: false, name: "kit_hello", group: "kit", risk: Risk::Edit, description: "say hello", params: o },
         ]
     }
     fn mcp_call(&mut self, tool: &str, a: &serde_json::Value, _h: &mut dyn kernway::module::Host) -> Option<kernway::module::McpReply> {
@@ -4663,7 +4663,7 @@ fn modules_plug_into_menus_keys_context_menus_editor_and_events() {
             "takes ⌘S and needs a missing module"
         }
         fn mcp_tools(&self) -> Vec<kernway::module::McpTool> {
-            vec![kernway::module::McpTool { name: "greedy_state", group: "greedy", risk: kernway::module::Risk::Read, description: "state", params: serde_json::json!({ "type": "object" }) }]
+            vec![kernway::module::McpTool { screen: false, name: "greedy_state", group: "greedy", risk: kernway::module::Risk::Read, description: "state", params: serde_json::json!({ "type": "object" }) }]
         }
         fn requires(&self) -> Vec<&'static str> {
             vec!["nowhere"]
@@ -4753,7 +4753,7 @@ fn modules_add_menus_toolbar_status_and_windows_on_every_side() {
             "puts its items in a menu named File and a toolbar button without icon"
         }
         fn mcp_tools(&self) -> Vec<kernway::module::McpTool> {
-            vec![kernway::module::McpTool { name: "squatter_state", group: "squatter", risk: kernway::module::Risk::Read, description: "state", params: serde_json::json!({ "type": "object" }) }]
+            vec![kernway::module::McpTool { screen: false, name: "squatter_state", group: "squatter", risk: kernway::module::Risk::Read, description: "state", params: serde_json::json!({ "type": "object" }) }]
         }
         fn commands(&self) -> Vec<kernway::module::Command> {
             vec![kernway::module::Command::new("squatter_state", serde_json::json!({}), "Mine").menu(kernway::module::Menu::Own("File"))]
@@ -4940,7 +4940,7 @@ fn modules_reach_each_other_through_services_extension_points_and_channels() {
             "adds numbers for other modules"
         }
         fn mcp_tools(&self) -> Vec<McpTool> {
-            vec![McpTool { name: "calc_state", group: "calc", description: "calls served", params: json!({ "type": "object", "properties": {}, "required": [] }), risk: Risk::Read }]
+            vec![McpTool { screen: false, name: "calc_state", group: "calc", description: "calls served", params: json!({ "type": "object", "properties": {}, "required": [] }), risk: Risk::Read }]
         }
         fn mcp_call(&mut self, t: &str, _a: &J, _h: &mut dyn Host) -> Option<McpReply> {
             (t == "calc_state").then(|| McpReply::Done(Ok(json!({ "served": self.served }))))
@@ -4992,7 +4992,7 @@ fn modules_reach_each_other_through_services_extension_points_and_channels() {
             vec![Contribution { point: "calc.units", data: json!({ "unit": "kg" }) }]
         }
         fn mcp_tools(&self) -> Vec<McpTool> {
-            vec![McpTool { name: "pad_state", group: "pad", description: "uses calc", params: json!({ "type": "object", "properties": {}, "required": [] }), risk: Risk::Read }]
+            vec![McpTool { screen: false, name: "pad_state", group: "pad", description: "uses calc", params: json!({ "type": "object", "properties": {}, "required": [] }), risk: Risk::Read }]
         }
         fn mcp_call(&mut self, t: &str, _a: &J, h: &mut dyn Host) -> Option<McpReply> {
             if t != "pad_state" {
@@ -5047,7 +5047,7 @@ impl kernway::module::Module for Gate {
         "test module: completion and declarations in .gate files, holds leaving"
     }
     fn mcp_tools(&self) -> Vec<kernway::module::McpTool> {
-        vec![kernway::module::McpTool { name: "gate_state", group: "test", description: "nothing to show", params: serde_json::json!({ "type": "object" }), risk: kernway::module::Risk::Read }]
+        vec![kernway::module::McpTool { screen: false, name: "gate_state", group: "test", description: "nothing to show", params: serde_json::json!({ "type": "object" }), risk: kernway::module::Risk::Read }]
     }
     fn completions(&mut self, tab: kernway::module::TabId, ask: &kernway::module::CompletionAsk, host: &mut dyn kernway::module::Host) -> Option<kernway::module::Completion> {
         use kernway::module::{Completion, CompletionItem};
@@ -6953,4 +6953,32 @@ fn every_main_menu_item_does_what_it_says() {
         }
     }
     assert!(failed.is_empty(), "{} menu case(s) failed:\n{}", failed.len(), failed.join("\n"));
+}
+
+/// Purpose: every tool not marked `screen` leaves the screen as it was, so
+/// flows running side by side need not take it in turn for them (and a new
+/// tool that opens a tab, a tool window or a dialog without saying so is
+/// caught here). Input: each Read tool not marked `screen`, called with no
+/// arguments on a project with a file open. Expected: none is found changing
+/// the screen (the window's own check, which logs a WARN in real use).
+#[test]
+fn tools_not_marked_screen_leave_the_screen_alone() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("screen-sweep");
+    let proj = ui.home.join("shop");
+    std::fs::create_dir_all(proj.join("src")).unwrap();
+    std::fs::write(proj.join("src/order.json"), "{\"id\": 7}\n").unwrap();
+    ui.harness.state_mut().open_folder_for_test(proj.clone());
+    ui.frames(4);
+    ui.harness.state_mut().open_file_for_test(&proj.join("src/order.json"));
+    ui.frames(6);
+    kernway::modules::register_builtin_tools();
+    let tools: Vec<_> = kernway::automation::registry().into_iter().filter(|t| t.risk == kernway::automation::Risk::Read && !t.screen).collect();
+    assert!(tools.len() > 50, "the sweep covers the read tools: {}", tools.len());
+    // Waiting tools would only wait; the rest answer at once (an error for missing arguments is fine).
+    for t in tools.iter().filter(|t| !t.name.contains("wait")) {
+        let _rx = ui.harness.state_mut().mcp_call_for_test(t.name, serde_json::json!({}));
+        ui.frames(5);
+    }
+    assert_eq!(ui.harness.state().screen_warnings_for_test(), Vec::<String>::new(), "these change the screen: mark them `screen`");
 }

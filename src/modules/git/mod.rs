@@ -55,7 +55,7 @@ fn obj(props: J, required: &[&str]) -> J {
 }
 
 fn tool(name: &'static str, risk: Risk, description: &'static str, params: J) -> McpTool {
-    McpTool { name, group: "git", risk, description, params }
+    McpTool { screen: false, name, group: "git", risk, description, params }
 }
 
 /// A path an agent gave: absolute, or in the project; it must exist.
@@ -303,12 +303,12 @@ impl Module for Git {
             tool("git_show", Risk::Read, "One commit: its message and stats and the change of `path` in it (or of every file without path); with content=true, the whole file as it was in that commit instead.",
                 obj(json!({ "rev": { "type": "string" }, "path": { "type": "string" }, "content": { "type": "boolean" } }), &["rev"])),
             tool("git_init", Risk::Edit, "Create Git Repository: put the project folder under Git (git init), when it is not in a repository yet.", obj(json!({}), &[])),
-            tool("git_commit_window", Risk::Read, "Open (or close) the Commit tool window; focus_message=true opens it with the message field focused (⌘K).", obj(json!({ "focus_message": { "type": "boolean" } }), &[])),
-            tool("git_push_dialog", Risk::Read, "Show the Push dialog (the commits that would be pushed) for the person to confirm.", obj(json!({}), &[])),
-            tool("git_rollback_dialog", Risk::Read, "Ask the person to roll back the ticked (or selected) changes of the Commit window.", obj(json!({}), &[])),
-            tool("git_annotate", Risk::Read, "Turn the annotate (git blame) column on or off for a file in the editor (it opens the file).", obj(json!({ "path": { "type": "string" } }), &["path"])),
+            tool("git_commit_window", Risk::Read, "Open (or close) the Commit tool window; focus_message=true opens it with the message field focused (⌘K).", obj(json!({ "focus_message": { "type": "boolean" } }), &[])).on_screen(),
+            tool("git_push_dialog", Risk::Read, "Show the Push dialog (the commits that would be pushed) for the person to confirm.", obj(json!({}), &[])).on_screen(),
+            tool("git_rollback_dialog", Risk::Read, "Ask the person to roll back the ticked (or selected) changes of the Commit window.", obj(json!({}), &[])).on_screen(),
+            tool("git_annotate", Risk::Read, "Turn the annotate (git blame) column on or off for a file in the editor (it opens the file).", obj(json!({ "path": { "type": "string" } }), &["path"])).on_screen(),
             tool("git_history_window", Risk::Read, "Show a file's or folder's history in the Git window (from_line/to_line, 1-based: of those lines only).",
-                obj(json!({ "path": { "type": "string" }, "from_line": { "type": "integer" }, "to_line": { "type": "integer" } }), &["path"])),
+                obj(json!({ "path": { "type": "string" }, "from_line": { "type": "integer" }, "to_line": { "type": "integer" } }), &["path"])).on_screen(),
         ]
     }
 

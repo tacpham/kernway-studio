@@ -6,7 +6,7 @@ use serde_json::{Value as J, json};
 
 fn t(name: &'static str, group: &'static str, risk: crate::module::Risk, description: &'static str, params: J) -> Tool {
     let _ = group;
-    Tool { name, group: "debug", description, params, risk }
+    Tool { screen: false, name, group: "debug", description, params, risk }
 }
 
 fn obj(props: J, required: &[&str]) -> J {
@@ -24,19 +24,19 @@ pub(super) fn all() -> Vec<Tool> {
           "Add or replace (by name) a run/debug configuration (VS Code launch.json object, e.g. {name, type:'java', request:'launch', server:'tomcat', serverHome}). Stored in .kernway/launch.json when a folder is open.",
           obj(json!({ "config": { "type": "object" } }), &["config"])),
         t("debug_start", "debug", Run, "Start debugging a configuration (by name; default: the selected one). Other running sessions keep running (debug several services at once); a compound configuration starts all its parts. Launch configurations start processes.",
-          obj(json!({ "name": { "type": "string" } }), &[])),
+          obj(json!({ "name": { "type": "string" } }), &[])).on_screen(),
         t("debug_stop", "debug", Edit, "Stop a debug session (default: the focused one; launched programs/servers are terminated). name=\"*\" stops all.",
           obj(json!({ "name": { "type": "string" } }), &[])),
         t("debug_sessions", "debug", Read, "Running debug sessions (several services can be debugged at once) with their state; the focused one receives step/inspect commands.", none()),
         t("debug_focus", "debug", Edit, "Focus a running session by name (stack, variables, evaluate, stepping then act on it).",
-          obj(json!({ "name": { "type": "string" } }), &["name"])),
+          obj(json!({ "name": { "type": "string" } }), &["name"])).on_screen(),
         t("debug_state", "debug", Read, "Debugger state: detached / connecting / running / paused, and when paused: reason, thread, top frames.", none()),
         t("debug_wait", "debug", Read,
           "Wait until the debuggee stops (breakpoint, step, exception) or the session ends. Use after debug_start, continue or a step, or after triggering a request.",
           obj(json!({ "timeout_ms": { "type": "integer", "description": "default 30000" } }), &[])),
-        t("debug_continue", "debug", Edit, "Resume the paused thread.", none()),
+        t("debug_continue", "debug", Edit, "Resume the paused thread.", none()).on_screen(),
         t("debug_step", "debug", Edit, "Step the paused thread: over, into or out.",
-          obj(json!({ "kind": { "type": "string", "enum": ["over", "into", "out"] } }), &["kind"])),
+          obj(json!({ "kind": { "type": "string", "enum": ["over", "into", "out"] } }), &["kind"])).on_screen(),
         t("debug_pause", "debug", Edit, "Pause the running debuggee.", none()),
         t("debug_breakpoint_set", "breakpoints", Edit,
           "Set or update a line breakpoint. Optional condition (e.g. `total > 100 && name.equals(\"x\")`), hit_condition (`5`, `>= 5`, `% 5`), log_message (logpoint: prints `{expr}` values without stopping), enabled.",
@@ -49,7 +49,7 @@ pub(super) fn all() -> Vec<Tool> {
         t("debug_stack", "inspect", Read, "Call stack of the paused thread (loads all frames when all=true).",
           obj(json!({ "all": { "type": "boolean" } }), &[])),
         t("debug_frame", "inspect", Read, "Make a stack frame (0 = top) current for variables/evaluate and show it in the editor.",
-          obj(json!({ "index": { "type": "integer" } }), &["index"])),
+          obj(json!({ "index": { "type": "integer" } }), &["index"])).on_screen(),
         t("debug_variables", "inspect", Read,
           "Variables of the current frame, or the children of an expandable value (pass its variablesReference). Arrays can be paged with start/count.",
           obj(json!({ "variables_reference": { "type": "integer" }, "start": { "type": "integer" }, "count": { "type": "integer" } }), &[])),

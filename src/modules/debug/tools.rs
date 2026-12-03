@@ -440,14 +440,14 @@ impl Debug {
 
 /// The module's tools.
 pub(super) fn list() -> Vec<McpTool> {
-    let t = |name, risk, description, params| McpTool { name, group: "debug", description, params, risk };
+    let t = |name, risk, description, params| McpTool { screen: false, name, group: "debug", description, params, risk };
     let obj = |props: J, req: &[&str]| json!({ "type": "object", "properties": props, "required": req });
     let mut v = vec![
-        t("debug_show", Risk::Read, "Show the Debug window (frames, variables, breakpoints) to the user.", obj(json!({}), &[])),
-        t("debug_configurations_dialog", Risk::Read, "Open Run/Debug Configurations for the user (name = select the configuration whose name contains it).", obj(json!({ "name": { "type": "string" } }), &[])),
+        t("debug_show", Risk::Read, "Show the Debug window (frames, variables, breakpoints) to the user.", obj(json!({}), &[])).on_screen(),
+        t("debug_configurations_dialog", Risk::Read, "Open Run/Debug Configurations for the user (name = select the configuration whose name contains it).", obj(json!({ "name": { "type": "string" } }), &[])).on_screen(),
         t("debug_action", Risk::Run,
           "Do what a debugger button / key does: debug (start the selected configuration), resume, pause, stop, step_over, step_into, step_out, run_to_cursor (the editor's caret), toggle_breakpoint / edit_breakpoint (the caret's line).",
-          obj(json!({ "action": { "type": "string", "enum": Act::ALL.iter().map(|a| a.id()).collect::<Vec<_>>() } }), &["action"])),
+          obj(json!({ "action": { "type": "string", "enum": Act::ALL.iter().map(|a| a.id()).collect::<Vec<_>>() } }), &["action"])).on_screen(),
         t("debug_hotswap", Risk::Run, "Reload Changed Classes: compile, then reload the changed Java classes into the program being debugged.", obj(json!({}), &[])),
         t("debug_breakpoints_enable", Risk::Edit, "Enable (enabled=true) or disable every breakpoint.", obj(json!({ "enabled": { "type": "boolean" } }), &["enabled"])),
     ];

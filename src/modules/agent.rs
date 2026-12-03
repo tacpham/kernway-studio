@@ -1614,13 +1614,13 @@ impl Module for Agent {
     }
 
     fn mcp_tools(&self) -> Vec<McpTool> {
-        let t = |name, risk, description, params| McpTool { name, group: "app", description, params, risk };
+        let t = |name, risk, description, params| McpTool { screen: false, name, group: "app", description, params, risk };
         vec![
             t("agent_state", Risk::Read, "The Agent chat: the agents kernway found (id, label, why one is unavailable), the one chosen, and whether it is answering.", json!({ "type": "object", "properties": {}, "required": [] })),
-            t("agent_show", Risk::Read, "Show the Agent chat window (right of the editor) to the user.", json!({ "type": "object", "properties": {}, "required": [] })),
+            t("agent_show", Risk::Read, "Show the Agent chat window (right of the editor) to the user.", json!({ "type": "object", "properties": {}, "required": [] })).on_screen(),
             t("agent_chat", Risk::Run,
               "Send a message to the agent chat inside kernway (opens the Agent window). With Claude Code it is typed into its CLI there and submitted. agent = id from the picker (agent_state lists them: claude, codex, gemini, ollama…; default: the selected one). Returns immediately; the conversation shows in the window (agent_transcript reads it).",
-              json!({ "type": "object", "properties": { "message": { "type": "string" }, "agent": { "type": "string" }, "model": { "type": "string" }, "new": { "type": "boolean", "description": "start a new conversation" }, "mode": { "type": "string", "enum": ["agent", "autoedit", "auto", "ask"], "description": "how much it may do alone; auto = no questions (also none from kernway before Run actions)" } }, "required": ["message"] })),
+              json!({ "type": "object", "properties": { "message": { "type": "string" }, "agent": { "type": "string" }, "model": { "type": "string" }, "new": { "type": "boolean", "description": "start a new conversation" }, "mode": { "type": "string", "enum": ["agent", "autoedit", "auto", "ask"], "description": "how much it may do alone; auto = no questions (also none from kernway before Run actions)" } }, "required": ["message"] })).on_screen(),
             t("agent_sessions", Risk::Read, "The project's saved agent-chat conversations, newest first: id (file name), title, agent, updated (unix seconds).", json!({ "type": "object", "properties": {}, "required": [] })),
             t("agent_session_delete", Risk::Edit, "Delete a saved agent-chat conversation by its id (agent_sessions); the open one is replaced by a new chat.", json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] })),
             t("agent_transcript", Risk::Read, "The conversation in kernway's agent chat: busy flag and the messages / tool calls (tail). With Claude Code (its CLI in the window): the screen's text.",

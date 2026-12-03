@@ -233,7 +233,7 @@ impl Run {
                     });
                 });
                 // kernway's own log (and the one before it started over).
-                let text = if kernway_shown { shown.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::applog::FILE_NAME.into()) } else { "Kernway".into() };
+                let text = if kernway_shown { shown.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| studio_log::FILE_NAME.into()) } else { "Kernway".into() };
                 let r = dropdown(ui, "Kernway log", &text, !kernway_shown, 200.0).on_hover_text("kernway's own log: clicks, agents' MCP calls, errors, stalls");
                 egui::Popup::menu(&r).show(|ui| {
                     for (file, label) in kernlog::kernway_files() {
@@ -309,12 +309,12 @@ impl Run {
                         // The level kernway writes its own log at (kept for the next runs).
                         if kernway_shown {
                             ui.separator();
-                            let now = crate::applog::level();
+                            let now = studio_log::level();
                             // In the menu itself, not a submenu: the Run window is at the
                             // bottom, where a submenu would open off the screen.
                             ui.label(RichText::new("Log level (kernway writes)").small().color(palette().muted))
                                 .on_hover_text("The level kernway writes its own log at (kept for the next runs)");
-                            for l in std::iter::once(None).chain(crate::applog::LEVELS.into_iter().map(Some)) {
+                            for l in std::iter::once(None).chain(studio_log::LEVELS.into_iter().map(Some)) {
                                 let tip = match l {
                                     None => "Nothing is written",
                                     Some(Level::Error) => "Failures only",
@@ -324,7 +324,7 @@ impl Run {
                                     Some(Level::Trace) => "+ the start of every MCP result, libraries' info lines",
                                 };
                                 if dropdown_row(ui, l.map(|l| l.label()).unwrap_or("Off"), now == l).on_hover_text(tip).clicked() {
-                                    crate::applog::set_level(l);
+                                    studio_log::set_level(l);
                                 }
                             }
                         }
@@ -504,7 +504,7 @@ impl Run {
                 if a["show"].as_bool() != Some(false) {
                     self.show_kernlog(file.clone(), host);
                 }
-                let path = file.or_else(crate::applog::path).ok_or("no config folder")?;
+                let path = file.or_else(studio_log::path).ok_or("no config folder")?;
                 let min = match a["min_level"].as_str() {
                     Some(s) => Some(kernlog::parse_level(s).ok_or("min_level: error, warn, info, debug or trace")?),
                     None => None,
@@ -515,7 +515,7 @@ impl Run {
                 done(json!({
                     "path": path,
                     "runs": names,
-                    "level": crate::applog::level().map(|l| l.label().to_ascii_lowercase()).unwrap_or_else(|| "off".into()),
+                    "level": studio_log::level().map(|l| l.label().to_ascii_lowercase()).unwrap_or_else(|| "off".into()),
                     "lines": lines,
                 }))
             }
@@ -670,12 +670,12 @@ impl Module for Run {
     }
 
     fn mcp_tools(&self) -> Vec<McpTool> {
-        let t = |name, risk, description, params| McpTool { name, group: "run", description, params, risk };
+        let t = |name, risk, description, params| McpTool { screen: false, name, group: "run", description, params, risk };
         let obj = |props: J, req: &[&str]| json!({ "type": "object", "properties": props, "required": req });
         vec![
             t("run_state", Risk::Read, "The Run module: the task running (its command), how the last one ended, the console's size.", obj(json!({}), &[])),
-            t("run_show", Risk::Read, "Show the Run window (the console) to the user.", obj(json!({}), &[])),
-            t("run_task_dialog", Risk::Read, "Open the Run Task dialog for the user (cwd = a folder to start in).", obj(json!({ "cwd": { "type": "string" } }), &[])),
+            t("run_show", Risk::Read, "Show the Run window (the console) to the user.", obj(json!({}), &[])).on_screen(),
+            t("run_task_dialog", Risk::Read, "Open the Run Task dialog for the user (cwd = a folder to start in).", obj(json!({ "cwd": { "type": "string" } }), &[])).on_screen(),
             t("run_task", Risk::Run, "Run a shell command in the project folder (curl, scripts…); output goes to the console. wait=true waits for it to finish and returns exit code + output tail.",
               obj(json!({ "command": { "type": "string" }, "wait": { "type": "boolean" }, "timeout_ms": { "type": "integer" } }), &["command"])),
             t("run_build", Risk::Run,
@@ -689,7 +689,7 @@ impl Module for Run {
                           "lines": { "type": "integer", "description": "default 50, 0 = none" },
                           "min_level": { "type": "string", "enum": ["error", "warn", "info", "debug", "trace"], "description": "only lines at this level or above" },
                           "contains": { "type": "string", "description": "only lines containing this text" },
-                          "show": { "type": "boolean", "description": "default true: show it to the person" } }), &[])),
+                          "show": { "type": "boolean", "description": "default true: show it to the person" } }), &[])).on_screen(),
             t("run_clear", Risk::Edit, "Clear the console.", obj(json!({}), &[])),
             t("run_output", Risk::Read, "Last lines of the console (program output, debugger messages, task output).",
               obj(json!({ "lines": { "type": "integer", "description": "default 100" }, "contains": { "type": "string", "description": "only lines containing this text" } }), &[])),

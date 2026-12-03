@@ -546,7 +546,7 @@ impl Module for Http {
     }
 
     fn mcp_tools(&self) -> Vec<McpTool> {
-        let t = |name, risk, description, params| McpTool { name, group: "http", description, params, risk };
+        let t = |name, risk, description, params| McpTool { screen: false, name, group: "http", description, params, risk };
         vec![
             t("http_state", Risk::Read,
               "The HTTP window: whether it is open, its mode (a .http file, or the Manual form), the file shown, the environment, captured variables, the last response (status, time, checks) and whether a request or a load test is running.",

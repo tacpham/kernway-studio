@@ -400,7 +400,7 @@ impl kernway::module::Module for Demo {
     }
     fn mcp_tools(&self) -> Vec<kernway::module::McpTool> {
         let o = serde_json::json!({ "type": "object" });
-        vec![kernway::module::McpTool { name: "demo_state", group: "demo", risk: kernway::module::Risk::Read, description: "state", params: o }]
+        vec![kernway::module::McpTool { screen: false, name: "demo_state", group: "demo", risk: kernway::module::Risk::Read, description: "state", params: o }]
     }
     fn context_menu(&self, at: &kernway::module::ContextAt, _h: &dyn kernway::module::Host) -> Vec<kernway::module::Command> {
         use kernway::module::{Command, ContextAt};

@@ -758,11 +758,11 @@ impl Module for Ssh {
     }
 
     fn mcp_tools(&self) -> Vec<McpTool> {
-        let t = |name, risk, description, params| McpTool { name, group: "ssh", description, params, risk };
+        let t = |name, risk, description, params| McpTool { screen: false, name, group: "ssh", description, params, risk };
         let obj = |props: J, req: &[&str]| json!({ "type": "object", "properties": props, "required": req });
         vec![
             t("ssh_state", Risk::Read, "The Remote Hosts module: the open project's hosts (as ssh_hosts), or why they are locked.", obj(json!({}), &[])),
-            t("ssh_show", Risk::Read, "Show the Remote Hosts window (the hosts by folder) to the user.", obj(json!({}), &[])),
+            t("ssh_show", Risk::Read, "Show the Remote Hosts window (the hosts by folder) to the user.", obj(json!({}), &[])).on_screen(),
             t("ssh_hosts", Risk::Read,
               "The open project's Remote Hosts (SSH): name, address, user, login method, folder, environment (prod is marked), whether it is connected (with the server's version and host key) and its open terminals' ids. Secrets are never returned.",
               obj(json!({}), &[])),
@@ -773,7 +773,7 @@ impl Module for Ssh {
                           "env": { "type": "string" }, "rename": { "type": "string" } }), &["name", "host", "user"])),
             t("ssh_terminal_open", Risk::Run,
               "Open a terminal on a Remote Host in the window (logging in first; an unknown host key or a missing password is asked of the user in the window). Waits until the terminal shows its first output (or timeout_ms) and returns its id and screen.",
-              obj(json!({ "host": { "type": "string" }, "timeout_ms": { "type": "integer", "description": "default 30000" } }), &["host"])),
+              obj(json!({ "host": { "type": "string" }, "timeout_ms": { "type": "integer", "description": "default 30000" } }), &["host"])).on_screen(),
             t("ssh_terminal_read", Risk::Read, "The screen of an SSH terminal (text, cursor position, whether it is still connected).", obj(json!({ "terminal": { "type": "integer" } }), &["terminal"])),
             t("ssh_terminal_type", Risk::Run,
               "Type into an SSH terminal (a newline is Enter) — it runs on the server. wait_ms (default 1500) lets the output come; wait_for = text to wait for on the screen instead (up to timeout_ms). Returns the screen.",
@@ -781,13 +781,13 @@ impl Module for Ssh {
                           "timeout_ms": { "type": "integer", "description": "default 30000" } }), &["terminal", "text"])),
             t("ssh_sftp_show", Risk::Read,
               "Show a Remote Host's SFTP file manager to the user (a tab: this computer | the server, transfers), logging in first. path = the server folder to show, local = this computer's folder, select = names to select in the server folder (to point the user at them).",
-              obj(json!({ "host": { "type": "string" }, "path": { "type": "string" }, "local": { "type": "string" }, "select": { "type": "array", "items": { "type": "string" } } }), &["host"])),
+              obj(json!({ "host": { "type": "string" }, "path": { "type": "string" }, "local": { "type": "string" }, "select": { "type": "array", "items": { "type": "string" } } }), &["host"])).on_screen(),
             t("ssh_sftp_list", Risk::Read,
               "List a folder on a Remote Host over SFTP (logging in first): name, dir, size, modified (UTC), mode. path defaults to the login's home folder.",
               obj(json!({ "host": { "type": "string" }, "path": { "type": "string" }, "timeout_ms": { "type": "integer" } }), &["host"])),
             t("ssh_sftp_open", Risk::Read,
               "Open a file of a Remote Host in the editor (a local copy; saving the tab — or edit_file / replace_in_file on local_copy — uploads it back to the server).",
-              obj(json!({ "host": { "type": "string" }, "path": { "type": "string" }, "timeout_ms": { "type": "integer" } }), &["host", "path"])),
+              obj(json!({ "host": { "type": "string" }, "path": { "type": "string" }, "timeout_ms": { "type": "integer" } }), &["host", "path"])).on_screen(),
             t("ssh_sftp_download", Risk::Edit,
               "Download a file from a Remote Host to this computer (local = the file to write; relative paths are in the project).",
               obj(json!({ "host": { "type": "string" }, "remote": { "type": "string" }, "local": { "type": "string" }, "timeout_ms": { "type": "integer", "description": "default 600000" } }), &["host", "remote", "local"])),
@@ -806,7 +806,7 @@ impl Module for Ssh {
               obj(json!({ "host": { "type": "string" }, "index": { "type": "integer" }, "timeout_ms": { "type": "integer", "description": "default 30000" } }), &["host", "index"])),
             t("ssh_tunnel_stop", Risk::Edit, "Stop a tunnel (the connection stays).", obj(json!({ "host": { "type": "string" }, "index": { "type": "integer" } }), &["host", "index"])),
             t("ssh_tunnel_remove", Risk::Edit, "Remove a tunnel from a Remote Host (stopped first); the ones after it move up one index.", obj(json!({ "host": { "type": "string" }, "index": { "type": "integer" } }), &["host", "index"])),
-            t("ssh_tunnels_show", Risk::Read, "Show a host's Tunnels dialog to the user (the list with Start / Stop, Add / Edit).", obj(json!({ "host": { "type": "string" } }), &["host"])),
+            t("ssh_tunnels_show", Risk::Read, "Show a host's Tunnels dialog to the user (the list with Start / Stop, Add / Edit).", obj(json!({ "host": { "type": "string" } }), &["host"])).on_screen(),
         ]
     }
 

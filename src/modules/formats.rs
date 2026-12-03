@@ -434,6 +434,7 @@ impl Module for Format {
                 name: self.tools[0],
                 group: self.id,
                 risk: Risk::Read,
+                screen: false,
                 description: self.tool_docs[0],
                 params: json!({ "type": "object", "properties": {}, "required": [] }),
             },
@@ -441,6 +442,7 @@ impl Module for Format {
                 name: self.tools[1],
                 group: self.id,
                 risk: Risk::Read,
+                screen: false,
                 description: self.tool_docs[1],
                 params: json!({ "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] }),
             },
@@ -448,6 +450,7 @@ impl Module for Format {
                 name: self.tools[2],
                 group: self.id,
                 risk: Risk::Edit,
+                screen: false,
                 description: self.tool_docs[2],
                 params: json!({ "type": "object", "properties": {
                     "path": { "type": "string" }, "to": { "type": "string", "enum": targets },

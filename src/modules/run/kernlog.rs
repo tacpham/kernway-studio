@@ -38,7 +38,7 @@ impl Tail {
 
     /// The file shown.
     pub fn path(&self) -> Option<std::path::PathBuf> {
-        self.file.clone().or_else(crate::applog::path)
+        self.file.clone().or_else(studio_log::path)
     }
 
     /// New lines of the log, at most every [`EVERY`] (`now`: at once).
@@ -84,15 +84,15 @@ impl Tail {
 
 /// Is `file` kernway's own log (None) or the one before it started over?
 pub(super) fn is_kernway(file: Option<&std::path::Path>) -> bool {
-    file.is_none_or(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with(crate::applog::FILE_NAME)))
+    file.is_none_or(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with(studio_log::FILE_NAME)))
 }
 
 /// kernway's log files for the Kernway dropdown: the current one (None),
 /// and the one before it started over, when there is one.
 pub(super) fn kernway_files() -> Vec<(Option<std::path::PathBuf>, String)> {
-    let mut v = vec![(None, crate::applog::FILE_NAME.to_string())];
-    if let Some(old) = crate::applog::path().map(|p| p.with_extension("log.1")).filter(|p| p.exists()) {
-        v.push((Some(old), format!("{}.1 (older)", crate::applog::FILE_NAME)));
+    let mut v = vec![(None, studio_log::FILE_NAME.to_string())];
+    if let Some(old) = studio_log::path().map(|p| p.with_extension("log.1")).filter(|p| p.exists()) {
+        v.push((Some(old), format!("{}.1 (older)", studio_log::FILE_NAME)));
     }
     v
 }
@@ -109,7 +109,7 @@ pub(super) fn last_lines(file: &std::path::Path, n: usize, min: Option<Level>, c
 
 /// `warn`, `ERROR`… as a level.
 pub(super) fn parse_level(s: &str) -> Option<Level> {
-    crate::applog::LEVELS.into_iter().find(|l| l.label().eq_ignore_ascii_case(s.trim()) || (s.trim().eq_ignore_ascii_case("warning") && *l == Level::Warn))
+    studio_log::LEVELS.into_iter().find(|l| l.label().eq_ignore_ascii_case(s.trim()) || (s.trim().eq_ignore_ascii_case("warning") && *l == Level::Warn))
 }
 
 #[cfg(test)]

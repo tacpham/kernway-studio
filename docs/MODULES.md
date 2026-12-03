@@ -26,6 +26,11 @@ module, and `App::add_module` refuses a module that fails it, giving the reasons
      - Run starts processes.
 
      The person approves Edit and Run first.
+   - Each tool also says whether it acts on the screen (`screen: true`, or `.on_screen()`):
+     it opens or closes tabs, tool windows or dialogs, moves the focus, or reads or drives
+     what is shown. Flows running at the same time take the screen in turn for these tools.
+     kernway logs a WARN when an unmarked tool changes the screen, and a test calls every
+     unmarked Read tool to catch one.
 3. **Tool windows** are named `<id>` or `<id>-…`, and agents can open them with `show_tool_window`.
 4. **Only `Host`.** A module never touches the app's or another module's state. When it needs
    something the core lacks, that service is added to `Host`, so every module can use it.

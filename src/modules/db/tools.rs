@@ -53,7 +53,7 @@ pub(super) const SQL_ACTIONS: &[&str] = &["run", "script", "explain", "measure",
 
 /// The tools, as agents see them.
 pub(super) fn descriptions() -> Vec<McpTool> {
-    let t = |name, group, risk, description, params| McpTool { name, group, description, params, risk };
+    let t = |name, group, risk, description, params| McpTool { screen: false, name, group, description, params, risk };
     use Risk::*;
     vec![
         t("db_state", "db", Read,
@@ -64,7 +64,7 @@ pub(super) fn descriptions() -> Vec<McpTool> {
           obj(json!({ "path": { "type": "string" } }), &["path"])),
         t("db_sql_action", "db", Run,
           "Do what a SQL file's menu does, in the active SQL tab at the caret: run (the statement), script (every statement), explain, measure, compile, simulate (opens the dialog), spec / body (the other part of a package), declaration, usages, hierarchy, diagram (relations of the table at the caret).",
-          obj(json!({ "action": { "type": "string", "enum": SQL_ACTIONS } }), &["action"])),
+          obj(json!({ "action": { "type": "string", "enum": SQL_ACTIONS } }), &["action"])).on_screen(),
         t("db_connections", "db", Read,
           "Database connections of the project (.kernway/connections.json): name, type (mysql, postgres, oracle, sqlserver), host, port, database / service name, user, readOnly, connected — plus which types are available.",
           obj(json!({}), &[])),
@@ -79,7 +79,7 @@ pub(super) fn descriptions() -> Vec<McpTool> {
         t("db_connection_form", "db", Read,
           "Open the connection form in the editor for the user (empty, or an existing connection by name, or prefilled with the given fields) — e.g. to let them type the password.",
           obj(json!({ "name": { "type": "string" }, "type": { "type": "string" }, "host": { "type": "string" }, "port": { "type": "integer" },
-                      "database": { "type": "string" }, "user": { "type": "string" } }), &[])),
+                      "database": { "type": "string" }, "user": { "type": "string" } }), &[])).on_screen(),
         t("db_query", "db", Run,
           "Run one SQL statement on a connection and return columns + rows (text, null = SQL NULL), or rows affected. Read-only connections refuse writes.",
           obj(json!({ "connection": { "type": "string", "description": "default: the selected one" }, "sql": { "type": "string" },
@@ -91,7 +91,7 @@ pub(super) fn descriptions() -> Vec<McpTool> {
                       "max_rows": { "type": "integer", "description": "default 100000 when sql is given" } }), &["format"])),
         t("db_show_value", "db", Read,
           "Open the value viewer on a cell of the console's result (row 0-based, column name or index) — full text, pretty JSON/XML, hex for binary — and return it.",
-          obj(json!({ "row": { "type": "integer" }, "column": {} }), &["row", "column"])),
+          obj(json!({ "row": { "type": "integer" }, "column": {} }), &["row", "column"])).on_screen(),
         t("db_tables", "db", Read, "Tables and views of a connection's database/schema.",
           obj(json!({ "connection": { "type": "string" } }), &[])),
         t("db_columns", "db", Read, "Columns of a table: name, type, nullable.",
@@ -136,10 +136,10 @@ pub(super) fn descriptions() -> Vec<McpTool> {
         t("db_find_in_source", "db", Read, "Every line of stored code (packages, procedures, functions, views, triggers) that mentions a name, with its line.",
           obj(json!({ "connection": { "type": "string" }, "word": { "type": "string" } }), &["word"])),
         t("db_diagram", "db", Read, "Open an ER diagram in the editor: one table and its related tables, or the whole schema (no table). Returns the diagram's Mermaid text once loaded is not needed — use db_table_details for data.",
-          obj(json!({ "connection": { "type": "string" }, "table": { "type": "string" } }), &[])),
+          obj(json!({ "connection": { "type": "string" }, "table": { "type": "string" } }), &[])).on_screen(),
         t("db_diagram_export", "db", Edit,
           "Save the active ER diagram tab (open one with db_diagram, or open a .kwdiagram file) as png, svg, kwdiagram (kernway's diagram file: tables, columns, positions, relations — opens in any kernway studio without a database) or mmd (Mermaid), by the extension of `path` (project-relative).",
-          obj(json!({ "path": { "type": "string" } }), &["path"])),
+          obj(json!({ "path": { "type": "string" } }), &["path"])).on_screen(),
         t("db_generate_entities", "db", Edit,
           "Entity classes for tables: language java (JPA) | csharp (EF Core) | python (SQLAlchemy 2.0) | go (db/gorm tags) | rust (sqlx). Keys, nullability, decimals and dates mapped per database; foreign keys between the given tables become relations. Returns the files; `dir` (project-relative) also writes them. No tables = every table.",
           obj(json!({ "connection": { "type": "string" }, "tables": { "type": "array", "items": { "type": "string" } }, "language": { "type": "string" },
