@@ -215,6 +215,60 @@ fn endpoints_for(cwd: Option<&std::path::Path>, windows: Vec<J>, default: Option
     out
 }
 
+/// Where a call about `project` goes: `(windows to try, folder to open a
+/// window on if none of them answers)`. The windows whose project holds it,
+/// the deepest first, and nothing else: another project's window must not
+/// act for it. With no project — none given, the home folder or a root,
+/// where an agent with no project runs — the window used last.
+fn route(project: Option<&std::path::Path>, home: Option<&std::path::Path>, windows: Vec<J>, default: Option<J>) -> (Vec<J>, Option<std::path::PathBuf>) {
+    match project.filter(|p| p.parent().is_some() && Some(*p) != home) {
+        Some(p) => (endpoints_for(Some(p), windows, None), Some(p.to_path_buf())),
+        None => (default.into_iter().collect(), None),
+    }
+}
+
+/// How a call from the bridge ended.
+#[derive(Debug)]
+pub enum Reach {
+    /// A window answered (or failed in its own way).
+    Answered(Result<J, String>),
+    /// No window has this project open (None: no kernway runs at all).
+    NoWindow(Option<std::path::PathBuf>),
+}
+
+/// The windows' endpoints as their files say, and the one used last.
+fn known_windows() -> (Vec<J>, Option<J>) {
+    let default = super::endpoint_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok());
+    let windows = windows_dir().map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str(&t).ok())).collect()).unwrap_or_default();
+    (windows, default)
+}
+
+fn home() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from)
+}
+
+/// One call from the bridge, to the window that has `project` open (see
+/// [`route`]); the bridge opens one when this says there is none.
+pub fn reach(project: Option<&std::path::Path>, tool: &str, args: &J, auto: bool) -> Reach {
+    let (windows, default) = known_windows();
+    let (eps, open) = route(project, home().as_deref(), windows, default);
+    for ep in eps {
+        match call_at(&ep, tool, args, auto) {
+            Err(e) if e == NOT_RUNNING => continue,
+            r => return Reach::Answered(r),
+        }
+    }
+    Reach::NoWindow(open)
+}
+
+/// Is an agent's call to run in auto mode (`KERNWAY_AGENT_AUTO=1`, set in
+/// its MCP server entry or by the chat)?
+pub fn auto_from_env() -> bool {
+    std::env::var("KERNWAY_AGENT_AUTO").is_ok_and(|v| v == "1")
+}
+
+const NOT_RUNNING: &str = "kernway is not running";
+
 /// Remove this window's files (on exit); a default pointing at it moves to
 /// another window still running.
 pub fn stop() {
@@ -288,7 +342,7 @@ fn serve(stream: TcpStream, token: &str, tx: &Sender<Call>, notify: &(dyn Fn() +
 /// Auto when `KERNWAY_AGENT_AUTO=1` (set in the agent's MCP server entry, or
 /// by the chat for an agent in auto mode).
 pub fn call(tool: &str, args: &J) -> Result<J, String> {
-    call_as(tool, args, std::env::var("KERNWAY_AGENT_AUTO").is_ok_and(|v| v == "1"))
+    call_as(tool, args, auto_from_env())
 }
 
 /// The bridge's parent and grandparent: the agent that started `kernway mcp`
@@ -313,16 +367,15 @@ fn ancestors() -> Vec<u32> {
 
 /// One call; `auto`: from an agent in auto mode (no approval prompt).
 pub fn call_as(tool: &str, args: &J, auto: bool) -> Result<J, String> {
-    let file = super::endpoint_file().ok_or("no config directory")?;
-    let default: Option<J> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok());
-    // Several windows: the one with the caller's project (an agent runs in
-    // its project's folder), else the one used last.
-    let windows = windows_dir().map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str(&t).ok())).collect()).unwrap_or_default();
+    super::endpoint_file().ok_or("no config directory")?;
+    // Several windows: the one with the caller's project, else the one used
+    // last (a window's own agents and scripts: their folder may be none).
+    let (windows, default) = known_windows();
     let cwd = std::env::current_dir().ok();
-    let mut last = Err("kernway is not running".to_string());
+    let mut last = Err(NOT_RUNNING.to_string());
     for ep in endpoints_for(cwd.as_deref(), windows, default) {
         last = call_at(&ep, tool, args, auto);
-        if !matches!(&last, Err(e) if e == "kernway is not running") {
+        if !matches!(&last, Err(e) if e == NOT_RUNNING) {
             break;
         }
     }
@@ -334,7 +387,7 @@ fn call_at(ep: &J, tool: &str, args: &J, auto: bool) -> Result<J, String> {
     static FROM: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
     let from = FROM.get_or_init(ancestors);
     let port = ep["port"].as_u64().ok_or("bad endpoint file")? as u16;
-    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|_| "kernway is not running".to_string())?;
+    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|_| NOT_RUNNING.to_string())?;
     let req = json!({ "token": ep["token"], "tool": tool, "args": args, "auto": auto, "from": from });
     writeln!(s, "{req}").map_err(|e| e.to_string())?;
     let mut line = String::new();
@@ -346,6 +399,7 @@ fn call_at(ep: &J, tool: &str, args: &J, auto: bool) -> Result<J, String> {
 #[cfg(test)]
 mod starting_tests {
     use super::*;
+    use std::path::Path;
 
     /// Purpose: with several windows a call reaches the one with the
     /// caller's project. Input: windows on /w/shop and /w/shop/api and a
@@ -360,6 +414,30 @@ mod starting_tests {
         assert_eq!(pids(endpoints_for(Some(std::path::Path::new("/w/shop")), all(), Some(w(1, "/w/shop")))), [1]);
         assert_eq!(pids(endpoints_for(Some(std::path::Path::new("/tmp")), all(), Some(w(3, "/w/blog")))), [3]);
         assert_eq!(pids(endpoints_for(None, all(), None)), Vec::<u64>::new());
+    }
+
+    /// Purpose: an agent's call reaches its own project's window, and never
+    /// another project's (the default used to take any call no window held:
+    /// an agent in joy-pos drove the kernway-ui window). Input: windows on
+    /// /w/shop, /w/shop/api, /w/blog, default /w/blog; calls about a folder
+    /// in api, one no window has, the home folder, a root, and none.
+    /// Expected: the holders, deepest first, with no default after them; a
+    /// folder no window has is to be opened, with no window tried; with no
+    /// project (home, a root, none) the window used last.
+    #[test]
+    fn a_call_about_a_project_reaches_only_its_window() {
+        let w = |pid: u64, root: &str| json!({ "pid": pid, "port": 1, "root": root });
+        let all = || vec![w(1, "/w/shop"), w(2, "/w/shop/api"), w(3, "/w/blog"), json!({ "pid": 4, "port": 1, "root": null })];
+        let home = Some(Path::new("/Users/me"));
+        let pids = |(v, open): (Vec<J>, Option<std::path::PathBuf>)| (v.iter().map(|e| e["pid"].as_u64().unwrap()).collect::<Vec<_>>(), open);
+        let go = |p: Option<&str>| pids(route(p.map(Path::new), home, all(), Some(w(3, "/w/blog"))));
+        assert_eq!(go(Some("/w/shop/api/src")), (vec![2, 1], Some("/w/shop/api/src".into())));
+        assert_eq!(go(Some("/w/joy-pos")), (vec![], Some("/w/joy-pos".into())), "another project's window is never used");
+        assert_eq!(go(Some("/w/shopping")), (vec![], Some("/w/shopping".into())), "a name that only begins the same is another folder");
+        assert_eq!(go(Some("/Users/me")), (vec![3], None), "the home folder is no project");
+        assert_eq!(go(Some("/")), (vec![3], None), "nor is a root");
+        assert_eq!(go(None), (vec![3], None));
+        assert_eq!(pids(route(None, home, all(), None)), (vec![], None), "no kernway at all");
     }
 
     /// Purpose: one window, however many agents call while it starts (two

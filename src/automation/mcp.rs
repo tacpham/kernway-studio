@@ -5,13 +5,15 @@
 //! tools need: `initialize`, `tools/list`, `tools/call`, `ping`.
 //!
 //! `tools/list` is generated from [`super::registry`]; `tools/call` is
-//! forwarded to the running kernway window ([`super::server::call`]). If no
-//! window is running, one is started (the user then watches the agent work).
+//! forwarded to the kernway window that has the agent's project open (or the
+//! one a call names with `project`, [`super::server::reach`]). If none has
+//! it, a window is started on it (the user then watches the agent work).
 //! stdout carries only protocol messages; diagnostics go to stderr.
 
 use super::{Risk, registry, server};
 use serde_json::{Value as J, json};
 use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const INSTRUCTIONS: &str = "kernway is a code editor with a multi-language debugger (Java via built-in JDWP, \
@@ -35,13 +37,20 @@ pub fn tools_list() -> J {
         .into_iter()
         .map(|t| {
             let mut d = t.description.to_string();
+            let mut params = t.params.clone();
+            if let Some(o) = params.as_object_mut() {
+                let props = o.entry("properties").or_insert_with(|| json!({}));
+                if let Some(props) = props.as_object_mut() {
+                    props.insert(PROJECT.into(), json!({ "type": "string", "description": "Folder of the project whose kernway window runs this (default: the agent's own folder). A window is opened on it if none has it open." }));
+                }
+            }
             if t.risk == Risk::Run {
                 d.push_str(" Requires the user's approval in the kernway window.");
             }
             json!({
                 "name": t.name,
                 "description": d,
-                "inputSchema": t.params,
+                "inputSchema": params,
                 "annotations": { "readOnlyHint": t.risk == Risk::Read, "destructiveHint": t.risk == Risk::Run, "openWorldHint": false },
             })
         })
@@ -59,22 +68,42 @@ pub(crate) fn app_bundle(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     is_app.then(|| app.to_path_buf())
 }
 
-/// Start the window. On macOS an app in a bundle is opened through Launch
-/// Services (`open`), as the Dock does: started as a plain child of this
-/// bridge, it ran with no window (not a registered app, not brought to the
-/// front) and a later `open` of the same bundle did not reach it either —
-/// seen after an install, while agents kept calling.
-fn start_window(exe: &std::path::Path) -> std::io::Result<()> {
-    use std::process::Stdio;
-    let mut cmd = match app_bundle(exe) {
+/// How to start a window, on `folder` if given: `(program, arguments)`.
+/// On macOS an app in a bundle is opened through Launch Services (`open`),
+/// as the Dock does: started as a plain child of this bridge, it ran with no
+/// window (not a registered app, not brought to the front) and a later
+/// `open` of the same bundle did not reach it either — seen after an
+/// install, while agents kept calling. A window on a folder is a new one
+/// (`-n`): without it `open` only brings the running app to the front.
+fn start_command(exe: &Path, folder: Option<&Path>) -> (PathBuf, Vec<PathBuf>) {
+    match app_bundle(exe) {
         Some(app) if cfg!(target_os = "macos") => {
-            let mut c = studio_sys::process::command("/usr/bin/open");
-            c.arg(app);
-            c
+            let args = match folder {
+                Some(f) => vec!["-n".into(), app, "--args".into(), f.into()],
+                None => vec![app],
+            };
+            ("/usr/bin/open".into(), args)
         }
-        _ => studio_sys::process::command(exe),
-    };
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
+        _ => (exe.into(), folder.map(PathBuf::from).into_iter().collect()),
+    }
+}
+
+fn start_window(exe: &Path, folder: Option<&Path>) -> std::io::Result<()> {
+    use std::process::Stdio;
+    let (program, args) = start_command(exe, folder);
+    studio_sys::process::command(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
+}
+
+/// The argument every tool takes here: the project whose window runs it.
+const PROJECT: &str = "project";
+
+/// The project a call is about: the one it names (taken out of the tool's
+/// arguments; relative to the agent's folder), else the agent's own folder.
+fn target(args: &mut J, cwd: Option<&Path>) -> Option<PathBuf> {
+    match args.as_object_mut().and_then(|a| a.remove(PROJECT)).as_ref().and_then(J::as_str) {
+        Some(p) => Some(cwd.map(|c| c.join(p)).unwrap_or_else(|| p.into())),
+        None => cwd.map(Path::to_path_buf),
+    }
 }
 
 #[cfg(test)]
@@ -90,29 +119,80 @@ mod start_tests {
         assert_eq!(app_bundle(Path::new("/Applications/Kernway Studio.app/Contents/MacOS/kernway")).as_deref(), Some(Path::new("/Applications/Kernway Studio.app")));
         assert_eq!(app_bundle(Path::new("/Users/me/kernway/target/debug/kernway")), None);
     }
+
+    /// Purpose: a window started for a project opens that project, beside
+    /// the windows already running (`open` without -n only brings the
+    /// running app to the front: the call then went to another project).
+    /// Input: the app and a bare binary, with a folder and without.
+    /// Expected: the app through `open -n … --args <folder>` (macOS), the
+    /// binary with the folder; with no folder, nothing added.
+    #[test]
+    fn a_window_is_started_on_the_callers_project() {
+        let app = Path::new("/Applications/Kernway Studio.app/Contents/MacOS/kernway");
+        let bare = Path::new("/k/target/debug/kernway");
+        let on = Some(Path::new("/w/joy-pos"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(super::start_command(app, on), ("/usr/bin/open".into(), vec!["-n".into(), "/Applications/Kernway Studio.app".into(), "--args".into(), "/w/joy-pos".into()]));
+            assert_eq!(super::start_command(app, None), ("/usr/bin/open".into(), vec!["/Applications/Kernway Studio.app".into()]));
+        }
+        assert_eq!(super::start_command(bare, on), (bare.into(), vec!["/w/joy-pos".into()]));
+        assert_eq!(super::start_command(bare, None), (bare.into(), vec![]));
+    }
+
+    /// Purpose: an agent can name the project whose window runs its call
+    /// (one working in kernway-ui could not reach joy-pos's window), and the
+    /// tool itself never sees that choice. Input: a call naming a project,
+    /// absolute and relative, and one naming none. Expected: the named
+    /// folder (relative to the agent's own), removed from the arguments;
+    /// with none, the agent's own folder.
+    #[test]
+    fn a_call_may_name_its_project() {
+        use serde_json::json;
+        let cwd = Some(Path::new("/w/kernway-ui"));
+        let mut a = json!({ "project": "/w/joy-pos", "path": "x" });
+        assert_eq!(super::target(&mut a, cwd).as_deref(), Some(Path::new("/w/joy-pos")));
+        assert_eq!(a, json!({ "path": "x" }), "the tool gets its own arguments only");
+        let mut a = json!({ "project": "../joy-pos" });
+        assert_eq!(super::target(&mut a, cwd).as_deref(), Some(Path::new("/w/kernway-ui/../joy-pos")));
+        let mut a = json!({ "path": "x" });
+        assert_eq!(super::target(&mut a, cwd).as_deref(), cwd);
+        assert_eq!(super::target(&mut json!({}), None), None);
+    }
 }
 
-/// Forward to the window, starting kernway if needed.
+/// Longest wait for a window being started to answer.
+const START_WAIT: Duration = Duration::from_secs(60);
+
+/// Forward to the window that has the call's project open ([`target`]),
+/// starting one on it if none has (beside the windows already running);
+/// with no project, to the window used last, starting kernway if none runs.
 fn call_window(tool: &str, args: &J) -> Result<J, String> {
-    match server::call(tool, args) {
-        Err(e) if e == "kernway is not running" => {
-            // One that is starting (opened by the person, or by another agent's
-            // call a moment ago) is waited for; only the caller that claims the
-            // start opens the window.
-            if !server::someone_starting() && server::claim_start() {
-                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                start_window(&exe).map_err(|e| format!("could not start kernway: {e}"))?;
-            }
-            let deadline = Instant::now() + Duration::from_secs(30);
-            loop {
-                std::thread::sleep(Duration::from_millis(300));
-                match server::call(tool, args) {
-                    Err(e) if e == "kernway is not running" && Instant::now() < deadline => continue,
-                    r => return r,
-                }
-            }
+    let mut args = args.clone();
+    let cwd = std::env::current_dir().ok();
+    let project = target(&mut args, cwd.as_deref()).map(|p| p.canonicalize().unwrap_or(p));
+    let auto = server::auto_from_env();
+    let deadline = Instant::now() + START_WAIT;
+    let mut opened = false;
+    loop {
+        let folder = match server::reach(project.as_deref(), tool, &args, auto) {
+            server::Reach::Answered(r) => return r,
+            server::Reach::NoWindow(folder) => folder,
+        };
+        // One that is starting (opened by the person, or by another agent's
+        // call a moment ago) is waited for; only the caller that claims the
+        // start opens the window.
+        if !opened && !server::someone_starting() && server::claim_start() {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            start_window(&exe, folder.as_deref()).map_err(|e| format!("could not start kernway: {e}"))?;
+            opened = true;
         }
-        r => r,
+        if Instant::now() >= deadline {
+            return Err(match folder {
+                Some(f) => format!("no kernway window has {} open, and none opened on it in {} s", f.display(), START_WAIT.as_secs()),
+                None => "kernway is not running".into(),
+            });
+        }
+        std::thread::sleep(Duration::from_millis(300));
     }
 }
 
@@ -186,5 +266,9 @@ mod tests {
         let run = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "run_task").unwrap();
         assert!(run["description"].as_str().unwrap().contains("approval"));
         assert_eq!(run["annotations"]["destructiveHint"], true);
+        // Every tool can be sent to a named project's window.
+        for t in list["tools"].as_array().unwrap() {
+            assert_eq!(t["inputSchema"]["properties"]["project"]["type"], "string", "{}", t["name"]);
+        }
     }
 }
