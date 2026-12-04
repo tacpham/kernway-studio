@@ -70,9 +70,96 @@ pub fn main() -> eframe::Result {
             .with_icon(std::sync::Arc::new(crate::brand::icon())),
         // Only the fonts kernway ships (theme::install_fonts): the same look on every OS.
         system_font_fallback: false,
+        #[cfg(windows)]
+        wgpu_options: windows_frames(),
         ..Default::default()
     };
     eframe::run_native("kernway", options, Box::new(move |cc| {
         Ok(Box::new(crate::app::App::new(cc, args)))
     }))
+}
+
+/// Windows: how kernway's frames reach the screen, so that dragging the
+/// window's edge is as smooth as on macOS — no black band where the window
+/// grew, no stutter.
+///
+/// * DirectX 12 first (Vulkan, then OpenGL, where it is missing): Windows'
+///   own GPU interface, its swap chain resized cheaply.
+/// * Its swap chain presented through DirectComposition (as Chromium and
+///   Zed do), not from the window itself: while the window grows, Windows
+///   shows the last frame stretched instead of an unpainted (black) area.
+/// * One frame queued at most: each size drawn now, not two frames late.
+///
+/// `WGPU_BACKEND` (dx12, vulkan, gl) and `WGPU_DX12_PRESENTATION_SYSTEM`
+/// (visual, hwnd) still choose, to compare on a given machine.
+#[cfg(windows)]
+fn windows_frames() -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::egui_wgpu::{self, wgpu};
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual.with_env();
+    setup.native_adapter_selector = Some(std::sync::Arc::new(|adapters, surface| {
+        adapters
+            .iter()
+            .filter(|a| surface.is_none_or(|s| a.is_surface_supported(s)))
+            .min_by_key(|a| {
+                let info = a.get_info();
+                adapter_rank(info.backend, info.device_type)
+            })
+            .cloned()
+            .ok_or_else(|| "no GPU adapter can draw to the window".to_string())
+    }));
+    egui_wgpu::WgpuConfiguration {
+        surface: egui_wgpu::SurfaceConfig { present_mode: wgpu::PresentMode::AutoVsync, desired_maximum_frame_latency: Some(1) },
+        wgpu_setup: setup.into(),
+        ..Default::default()
+    }
+}
+
+/// The order adapters are tried in on Windows, lowest first: DirectX 12,
+/// then Vulkan, then OpenGL; within one, a discrete GPU, an integrated one,
+/// then the rest (a software one — WARP — last).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn adapter_rank(backend: eframe::wgpu::Backend, device: eframe::wgpu::DeviceType) -> (u8, u8) {
+    use eframe::wgpu::{Backend, DeviceType};
+    let b = match backend {
+        Backend::Dx12 => 0,
+        Backend::Vulkan => 1,
+        Backend::Gl => 2,
+        _ => 3,
+    };
+    let d = match device {
+        DeviceType::DiscreteGpu => 0,
+        DeviceType::IntegratedGpu => 1,
+        DeviceType::VirtualGpu => 2,
+        DeviceType::Other => 3,
+        DeviceType::Cpu => 4,
+    };
+    (b, d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::adapter_rank;
+    use eframe::wgpu::{Backend, DeviceType};
+
+    /// Purpose: on Windows DirectX 12 is chosen over Vulkan and OpenGL
+    /// whatever GPU they run on (its DirectComposition swap chain is what
+    /// makes resizing smooth); within one interface, a real GPU over a
+    /// software one.
+    #[test]
+    fn directx_12_on_a_real_gpu_first() {
+        let mut all = vec![
+            (Backend::Gl, DeviceType::DiscreteGpu),
+            (Backend::Vulkan, DeviceType::DiscreteGpu),
+            (Backend::Dx12, DeviceType::Cpu),
+            (Backend::Dx12, DeviceType::IntegratedGpu),
+            (Backend::Dx12, DeviceType::DiscreteGpu),
+        ];
+        all.sort_by_key(|(b, d)| adapter_rank(*b, *d));
+        assert_eq!(all[0], (Backend::Dx12, DeviceType::DiscreteGpu));
+        assert_eq!(all[1], (Backend::Dx12, DeviceType::IntegratedGpu));
+        assert_eq!(all[2], (Backend::Dx12, DeviceType::Cpu), "WARP: still DirectX 12, before Vulkan");
+        assert_eq!(all[3].0, Backend::Vulkan);
+        assert_eq!(all[4].0, Backend::Gl);
+    }
 }
