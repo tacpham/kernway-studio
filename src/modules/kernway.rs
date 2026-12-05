@@ -16,19 +16,27 @@
 //!   the crate and its comment ([`crate::kernway_keys`]); keys nothing reads are
 //!   warned of by the properties module.
 //!
-//! MCP: `kernway_state`, `kernway_config_keys`, `kernway_run`.
+//! * The **Endpoints** window (bottom), as Spring's Mappings: every route the
+//!   app declares with the access its `HttpSecurity` policy gives it, a click
+//!   away from its declaration ([`crate::kernway_routes`]).
+//!
+//! MCP: `kernway_state`, `kernway_config_keys`, `kernway_endpoints`, `kernway_run`.
 
 use crate::kernway_app::{self, Deploy, DevStatus};
 use crate::module::services::run::{self, TaskRun};
-use crate::module::{Command, Completion, CompletionAsk, CompletionItem, ContextAt, Event, Host, McpReply, McpTool, Menu, Module, Risk, StatusItem, TabId};
+use crate::module::{Command, Completion, CompletionAsk, CompletionItem, ContextAt, Event, Host, McpReply, McpTool, Menu, Module, Risk, Side, StatusItem, TabId, ToolWindow};
+use eframe::egui::{self, RichText};
 use serde_json::{Value as J, json};
 use crate::kernway_keys::{self, Keys};
+use crate::kernway_routes::{self, Endpoints};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 const ID: &str = "kernway";
+/// The Endpoints tool window.
+const ENDPOINTS: &str = "kernway-endpoints";
 
 /// What kernway-cli does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +96,10 @@ pub struct Kernway {
     /// application.properties), and a scan running.
     app_keys: HashMap<PathBuf, Arc<Keys>>,
     scanning: Option<(PathBuf, mpsc::Receiver<Arc<Keys>>)>,
+    /// The app's routes and their access (Endpoints window), a scan running, the filter.
+    endpoints: Option<Arc<Endpoints>>,
+    ep_scan: Option<mpsc::Receiver<Arc<Endpoints>>>,
+    ep_filter: String,
 }
 
 /// `path` quoted for the shell the Run console uses.
@@ -196,6 +208,109 @@ impl Kernway {
             .collect()
     }
 
+    /// The Cargo workspace of the open project.
+    fn workspace(host: &dyn Host) -> Option<PathBuf> {
+        host.project_root().and_then(|r| kernway_keys::cargo_root(&r.join("Cargo.toml")))
+    }
+
+    /// Read the routes again, apart from the UI.
+    fn scan_endpoints(&mut self, host: &dyn Host) {
+        let Some(root) = Self::workspace(host) else { return };
+        if self.ep_scan.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let ctx = host.ctx().clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Arc::new(kernway_routes::scan(&root)));
+            ctx.request_repaint();
+        });
+        self.ep_scan = Some(rx);
+    }
+
+    fn take_endpoints(&mut self) {
+        if let Some(rx) = &self.ep_scan
+            && let Ok(e) = rx.try_recv()
+        {
+            self.endpoints = Some(e);
+            self.ep_scan = None;
+        }
+    }
+
+    /// The Endpoints window: every route, its access, where it is declared.
+    fn endpoints_window(&mut self, ui: &mut egui::Ui, host: &mut dyn Host) {
+        let pal = crate::theme::palette();
+        self.take_endpoints();
+        if self.endpoints.is_none() {
+            self.scan_endpoints(host);
+        }
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.ep_filter).hint_text("Filter: path, method, role…").desired_width(260.0));
+            if let Some(e) = &self.endpoints {
+                ui.label(RichText::new(format!("{} routes · {} security rules · otherwise {}", e.routes.len(), e.rules.len(), e.fallback.as_deref().unwrap_or("login"))).color(pal.muted));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::chrome::icon_button(ui, crate::chrome::Icon::Refresh, "Read the routes again", self.ep_scan.is_none()).clicked() {
+                    self.scan_endpoints(host);
+                }
+            });
+        });
+        ui.separator();
+        let Some(e) = self.endpoints.clone() else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Reading the app's routes…").color(pal.muted));
+            });
+            return;
+        };
+        if e.routes.is_empty() {
+            ui.label(RichText::new("No routes found: a Kernway app declares them with .get(\"/path\", handler), .post(…) on KernwayApp::builder().").color(pal.muted));
+            return;
+        }
+        let f = self.ep_filter.to_lowercase();
+        let mut open: Option<(PathBuf, usize)> = None;
+        egui::ScrollArea::vertical().id_salt("kernway-endpoints").auto_shrink([false, false]).show(ui, |ui| {
+            egui::Grid::new("kernway-endpoints-grid").num_columns(5).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+                for r in &e.routes {
+                    let (access, by) = e.access(&r.method, &r.path);
+                    let here = format!("{}:{}", r.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), r.line + 1);
+                    if !f.is_empty() && ![r.method.as_str(), r.path.as_str(), access.as_str(), r.handler.as_str(), here.as_str()].iter().any(|t| t.to_lowercase().contains(&f)) {
+                        continue;
+                    }
+                    let mc = match r.method.as_str() {
+                        "GET" => pal.ok,
+                        "DELETE" => pal.danger,
+                        _ => pal.accent,
+                    };
+                    ui.label(RichText::new(&r.method).monospace().color(mc));
+                    let path = RichText::new(&r.path).monospace();
+                    let path = if r.computed { path.italics().color(pal.muted) } else { path };
+                    if ui.add(egui::Label::new(path).sense(egui::Sense::click())).on_hover_text("Go to the route").clicked() {
+                        open = Some((r.file.clone(), r.line));
+                    }
+                    let ac = match access.as_str() {
+                        "public" => pal.ok,
+                        "denied" => pal.danger,
+                        "login" => pal.muted,
+                        _ => pal.accent,
+                    };
+                    ui.label(RichText::new(&access).color(ac)).on_hover_text(match &by {
+                        Some(p) => format!("HttpSecurity rule `{p}` (the first one matching)"),
+                        None => "no rule names it: any_request".to_string(),
+                    });
+                    ui.label(RichText::new(&r.handler).color(pal.muted));
+                    if ui.add(egui::Label::new(RichText::new(&here).color(pal.muted).small()).sense(egui::Sense::click())).clicked() {
+                        open = Some((r.file.clone(), r.line));
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+        if let Some((file, line)) = open {
+            host.open_file_at(&file, line);
+        }
+    }
+
     /// A finished scan of a workspace's configuration keys.
     fn take_scan(&mut self) {
         if let Some((root, rx)) = &self.scanning
@@ -211,7 +326,7 @@ impl Kernway {
         let path = host.tab_path(tab)?;
         if path.file_name()? == kernway_app::DEPLOY_FILE {
             let text = host.tab_text(tab)?;
-            return Some(complete_line_keys(&text, ask, None, |t| kernway_app::deploy_keys(t)));
+            return Some(complete_line_keys(&text, ask, None, kernway_app::deploy_keys));
         }
         if !kernway_keys::is_app_config(&path) {
             return None;
@@ -273,7 +388,7 @@ impl Module for Kernway {
     }
 
     fn description(&self) -> &'static str {
-        "Kernway Framework apps: deploy.properties and application.properties keys completed (from what kernway-cli and the app's code read), and kernway-cli run from the Run menu — kernway dev with its server's state in the status bar, build, deploy, roll back, releases."
+        "Kernway Framework apps: deploy.properties and application.properties keys completed (from what kernway-cli and the app's code read), and kernway-cli run from the Run menu — kernway dev with its server's state in the status bar, build, deploy, roll back, releases; its routes in the Endpoints window with the access its HttpSecurity policy gives them."
     }
 
     fn requires(&self) -> Vec<&'static str> {
@@ -308,6 +423,18 @@ impl Module for Kernway {
         }]
     }
 
+    fn tool_windows(&self) -> Vec<ToolWindow> {
+        vec![ToolWindow { id: ENDPOINTS, side: Side::Bottom, icon: crate::chrome::Icon::Exchange, tip: "Endpoints — the Kernway app's routes and who may call them".into(), order: 55 }]
+    }
+
+    fn tool_window_ui(&mut self, _id: &str, ui: &mut egui::Ui, host: &mut dyn Host) {
+        self.endpoints_window(ui, host);
+    }
+
+    fn tool_window_opened(&mut self, _id: &str, host: &mut dyn Host) {
+        self.scan_endpoints(host);
+    }
+
     fn completions(&mut self, tab: TabId, ask: &CompletionAsk, host: &mut dyn Host) -> Option<Completion> {
         self.take_scan();
         self.complete_keys(host, tab, ask)
@@ -324,7 +451,14 @@ impl Module for Kernway {
                 self.look(host);
             }
             // Code changed: the keys it reads are read again when next asked.
-            Event::FileSaved(p) if p.extension().is_some_and(|e| e == "rs") => self.app_keys.retain(|root, _| !p.starts_with(root)),
+            Event::FileSaved(p) if p.extension().is_some_and(|e| e == "rs") => {
+                self.app_keys.retain(|root, _| !p.starts_with(root));
+                if host.tool_window_open(ENDPOINTS) {
+                    self.scan_endpoints(host);
+                } else {
+                    self.endpoints = None;
+                }
+            }
             _ => {}
         }
     }
@@ -333,6 +467,7 @@ impl Module for Kernway {
         self.look(host);
         self.follow(host);
         self.take_scan();
+        self.take_endpoints();
     }
 
     fn mcp_tools(&self) -> Vec<McpTool> {
@@ -352,6 +487,14 @@ impl Module for Kernway {
                 screen: false,
                 description: "The configuration keys a Kernway app's code reads (its crates and the Kernway crates it uses, found in their sources): each key with its default, the KW_ environment variable that overrides it, its comment and where it is read; and the prefixes read whole (logging.level.). `path`: a file or folder of the Cargo project (default: the open project).",
                 params: json!({ "type": "object", "properties": { "path": { "type": "string" }, "filter": { "type": "string", "description": "only keys containing this" } }, "required": [] }),
+            },
+            McpTool {
+                name: "kernway_endpoints",
+                group: ID,
+                risk: Risk::Read,
+                screen: false,
+                description: "The Kernway app's routes (Spring's Mappings): each .get/.post/.put/.delete/.patch(\"/path\", handler) its crates declare, with the access its HttpSecurity policy gives it (public, login, role X, roles A, B, denied — the first rule matching, then any_request), the rule's pattern, the handler and where it is declared. `filter`: only routes whose method, path or access contain it.",
+                params: json!({ "type": "object", "properties": { "filter": { "type": "string" } }, "required": [] }),
             },
             McpTool {
                 name: "kernway_run",
@@ -385,6 +528,21 @@ impl Module for Kernway {
                         Ok(json!({ "workspace": root, "keys": keys, "prefixes": k.prefixes }))
                     }
                 }))
+            }
+            "kernway_endpoints" => {
+                let Some(root) = Self::workspace(host) else { return Some(McpReply::Done(Err("not in a Cargo project".into()))) };
+                let e = kernway_routes::scan(&root);
+                let f = a["filter"].as_str().unwrap_or("").to_lowercase();
+                let routes: Vec<J> = e
+                    .routes
+                    .iter()
+                    .map(|r| (r, e.access(&r.method, &r.path)))
+                    .filter(|(r, (acc, _))| f.is_empty() || [r.method.as_str(), r.path.as_str(), acc.as_str()].iter().any(|t| t.to_lowercase().contains(&f)))
+                    .map(|(r, (acc, by))| json!({ "method": r.method, "path": r.path, "computed": r.computed, "access": acc, "rule": by, "handler": r.handler, "file": r.file, "line": r.line + 1 }))
+                    .collect();
+                let rules: Vec<J> = e.rules.iter().map(|r| json!({ "method": r.method, "pattern": r.pattern, "access": r.access, "file": r.file, "line": r.line + 1 })).collect();
+                self.endpoints = Some(Arc::new(e.clone()));
+                Some(McpReply::Done(Ok(json!({ "workspace": root, "routes": routes, "rules": rules, "otherwise": e.fallback.unwrap_or_else(|| "login".into()) }))))
             }
             "kernway_run" => {
                 let Some(action) = a["action"].as_str().and_then(Action::parse) else { return Some(McpReply::Done(Err("`action` is dev, build, deploy, rollback or releases".into()))) };

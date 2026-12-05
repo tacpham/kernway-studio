@@ -18,10 +18,10 @@ OUT = os.path.join(ROOT, "docs", "modules")
 MARK = "<!-- GENERATED below by scripts/module-docs.py from the running kernway: do not edit by hand -->"
 # Only the modules of this repository (a build with more modules lists them too).
 BUILTIN = ["run", "debug", "markdown", "db", "http", "xml", "json", "csv", "yaml", "toml", "properties",
-           "ini", "vault", "docker", "shell", "coverage", "terminal", "git", "ssh", "agent"]
+           "ini", "kernway", "vault", "docker", "shell", "coverage", "terminal", "git", "ssh", "agent"]
 TITLES = {"run": "Run", "debug": "Debug", "markdown": "Markdown", "db": "Databases", "http": "HTTP client",
           "xml": "XML", "json": "JSON", "csv": "CSV", "yaml": "YAML", "toml": "TOML", "properties": ".properties",
-          "ini": "INI", "vault": "Vault (encrypted settings)", "docker": "Docker", "shell": "Shell scripts",
+          "ini": "INI", "kernway": "Kernway apps", "vault": "Vault (encrypted settings)", "docker": "Docker", "shell": "Shell scripts",
           "coverage": "Code coverage", "terminal": "Terminal", "git": "Git", "ssh": "Remote hosts (SSH / SFTP)",
           "agent": "Agent chat"}
 

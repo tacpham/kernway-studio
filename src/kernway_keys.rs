@@ -457,7 +457,9 @@ pub fn keys_of(root: &Path) -> std::sync::Arc<Keys> {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
     use std::time::{Duration, Instant};
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Instant, Arc<Keys>)>>> = OnceLock::new();
+    /// Each workspace's keys, with when they were read.
+    type Cache = Mutex<HashMap<PathBuf, (Instant, Arc<Keys>)>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some((at, k)) = cache.lock().unwrap().get(root)
         && at.elapsed() < Duration::from_secs(60)

@@ -1,0 +1,134 @@
+{
+ "module": "kernway",
+ "title": "Kernway: a Kernway Framework app",
+ "project": {
+  "files": {
+   "Cargo.toml": "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+   "src/main.rs": "const STAFF: &[&str] = &[\"CASHIER\", \"MANAGER\"];\n\nfn security_policy() -> SecurityLayer {\n    HttpSecurity::new()\n        .permit_all(\"/health\")\n        .permit_all(\"/media/**\")\n        .request(\"DELETE\", \"/api/orders/{id}\", Access::HasRole(\"MANAGER\".into()))\n        .has_any_role(\"/api/orders/**\", STAFF)\n        .has_role(\"/api/admin/**\", \"OWNER\")\n        .any_request(Access::Authenticated)\n        .build()\n}\n\nfn main() {\n    let config = Config::load();\n    // How long a request may take, in seconds.\n    let timeout = config.get_or(\"shop.request-timeout\", 30);\n    let app = KernwayApp::builder()\n        .get(\"/health\", |_req: Request, _s: &RequestScope| async move { ok() })\n        .get(\"/api/orders/{id}\", orders::show)\n        .delete(\"/api/orders/{id}\", orders::remove)\n        .post(\"/api/admin/prices\", admin::prices)\n        .get(\"/api/me\", me::show);\n}\n",
+   "deploy.properties": "app.name = shop\napp.port = 80800\napp.prot = 1\ngroup.cloud.hosts = deploy@vps\n",
+   "application.properties": "shop.request-timeout = 10\nshop.nobody = 1\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "The app",
+   "purpose": "Its deploy.properties read: name and deploy groups",
+   "steps": [
+    {
+     "tool": "kernway_state",
+     "why": "The app and its group",
+     "args": {},
+     "expect": [
+      "shop",
+      "cloud"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Endpoints",
+   "purpose": "Each route with the access the HttpSecurity policy gives it (first rule matching, then any_request), where it is declared",
+   "steps": [
+    {
+     "tool": "kernway_endpoints",
+     "why": "Every route",
+     "args": {},
+     "expect": [
+      "\"path\":\"/health\"",
+      "\"access\":\"public\"",
+      "\"handler\":\"orders::show\"",
+      "roles CASHIER, MANAGER",
+      "role OWNER",
+      "\"otherwise\":\"login\"",
+      "\"line\":20"
+     ]
+    },
+    {
+     "tool": "kernway_endpoints",
+     "why": "DELETE is the method-aware rule's, GET the pattern's",
+     "args": {
+      "filter": "role MANAGER"
+     },
+     "expect": [
+      "\"method\":\"DELETE\"",
+      "orders::remove"
+     ],
+     "absent": [
+      "orders::show"
+     ]
+    },
+    {
+     "tool": "kernway_endpoints",
+     "why": "A path no rule names: login",
+     "args": {
+      "filter": "/api/me"
+     },
+     "expect": [
+      "\"access\":\"login\"",
+      "\"rule\":null"
+     ]
+    },
+    {
+     "tool": "show_tool_window",
+     "why": "The Endpoints window opens",
+     "args": {
+      "name": "kernway-endpoints"
+     },
+     "expect": [
+      "kernway-endpoints"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "deploy.properties",
+   "purpose": "kernway-cli's keys checked: a bad port, a misspelt key with the one meant",
+   "steps": [
+    {
+     "tool": "properties_validate",
+     "why": "Two problems",
+     "args": {
+      "path": "deploy.properties"
+     },
+     "expect": [
+      "app.port",
+      "port",
+      "app.prot",
+      "app.port"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "application.properties",
+   "purpose": "The keys the code reads, with default, comment and KW_ variable; one nothing reads",
+   "steps": [
+    {
+     "tool": "kernway_config_keys",
+     "why": "The app's own key",
+     "args": {
+      "filter": "shop."
+     },
+     "expect": [
+      "shop.request-timeout",
+      "\"default\":\"30\"",
+      "How long a request may take"
+     ]
+    },
+    {
+     "tool": "properties_validate",
+     "why": "A key nothing reads",
+     "args": {
+      "path": "application.properties"
+     },
+     "expect": [
+      "shop.nobody"
+     ],
+     "absent": [
+      "shop.request-timeout"
+     ]
+    }
+   ]
+  }
+ ]
+}

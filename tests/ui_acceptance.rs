@@ -6983,3 +6983,45 @@ fn tools_not_marked_screen_leave_the_screen_alone() {
     }
     assert_eq!(ui.harness.state().screen_warnings_for_test(), Vec::<String>::new(), "these change the screen: mark them `screen`");
 }
+
+/// Purpose: the Endpoints window of a Kernway app (Spring's Mappings) —
+/// each route with the access its HttpSecurity policy gives it, and a click
+/// on where it is declared opens the file there. Input: a Cargo project with
+/// a security policy and a builder's routes. Expected: the rows, then the
+/// editor on main.rs at the DELETE route's line.
+#[test]
+fn kernway_endpoints_list_routes_with_their_access_and_open_where_declared() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("kernway-endpoints");
+    let p = ui.home.join("shop");
+    std::fs::create_dir_all(p.join("src")).unwrap();
+    std::fs::write(p.join("Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+    std::fs::write(p.join("deploy.properties"), "app.name = shop\napp.port = 8080\n").unwrap();
+    std::fs::write(
+        p.join("src/main.rs"),
+        "fn security_policy() -> SecurityLayer {\n    HttpSecurity::new()\n        .permit_all(\"/health\")\n        .request(\"DELETE\", \"/api/orders/{id}\", Access::HasRole(\"MANAGER\".into()))\n        .any_request(Access::Authenticated)\n        .build()\n}\n\nfn main() {\n    let app = KernwayApp::builder()\n        .get(\"/health\", health)\n        .delete(\"/api/orders/{id}\", orders::remove)\n        .get(\"/api/me\", me::show);\n}\n",
+    )
+    .unwrap();
+    ui.harness.state_mut().open_folder_for_test(p.clone());
+    mcp(&mut ui, "show_tool_window", serde_json::json!({ "name": "kernway-endpoints" })).unwrap();
+    for _ in 0..200 {
+        ui.frames(1);
+        if ui.has("orders::remove") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(ui.has("3 routes") && ui.has("otherwise login"), "the summary");
+    assert!(ui.has("role MANAGER") && ui.has("public") && ui.has("me::show"), "each route's access and handler");
+    ui.click("main.rs:12");
+    ui.frames(3);
+    let a = mcp(&mut ui, "app_state", serde_json::json!({})).unwrap()["active"].clone();
+    assert!(a["path"].as_str().is_some_and(|f| f.ends_with("src/main.rs")), "{a}");
+    assert_eq!(a["line"], 12, "on the DELETE route");
+    // The filter keeps the rows that say it.
+    let f = ui.field("");
+    f.focus();
+    f.type_text("MANAGER");
+    ui.frames(3);
+    assert!(ui.has("orders::remove") && !ui.has("me::show"));
+}
