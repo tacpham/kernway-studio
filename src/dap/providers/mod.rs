@@ -24,6 +24,7 @@
 //! | `node.rs`   | `node`, `pwa-node` | vscode-js-debug's DAP server (JavaScript, TypeScript; child sessions) |
 //! | `go.rs`     | `go`, `dlv` | `dlv dap` over TCP (Delve) |
 //! | `lldb.rs`   | `lldb-dap`, `lldb`, `rust`, `cpp`, `c` | `lldb-dap` (C, C++, Rust, Swift) |
+//! | `kernway.rs` | `kernway` | LLDB's, for a Kernway app made from its `deploy.properties` |
 //! | `sql.rs`    | `sql`, `plsql` | kernway's SQL / PL/SQL simulator (in-process; Oracle, MySQL) |
 //! | `custom.rs` | any, if `"kernway.adapter"` is set | whatever it names |
 //!
@@ -41,6 +42,7 @@ mod go;
 mod java;
 pub mod java_env;
 mod jvm_langs;
+mod kernway;
 pub mod lldb;
 pub mod node;
 mod python;
@@ -126,6 +128,7 @@ pub fn registry() -> &'static [Box<dyn DebuggerProvider>] {
             Box::new(ruby::Ruby),
             Box::new(node::Node),
             Box::new(go::Go),
+            Box::new(kernway::Kernway),
             Box::new(lldb::Lldb),
             Box::new(sql::Sql),
             Box::new(shell::Shell),

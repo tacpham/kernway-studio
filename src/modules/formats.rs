@@ -93,14 +93,14 @@ pub fn toml() -> Format {
 pub fn properties() -> Format {
     Format {
         id: "properties",
-        description: "Java .properties and .env files: checked while typing (lines without a key, keys given twice), converted to JSON or YAML",
+        description: "Java .properties and .env files: checked while typing (lines without a key, keys given twice; a Kernway app's deploy.properties and application.properties against the keys kernway-cli and the app's code read), converted to JSON or YAML",
         extensions: &["properties", "env"],
         prefixes: &[".env"],
         tools: ["properties_state", "properties_validate", "properties_convert"],
         read: read_properties_or_env,
         lint: |t| duplicate_keys(t, false),
         targets: &[Target::Json, Target::Yaml],
-        check: None,
+        check: Some(check_properties),
         tool_docs: [""; 3],
         checked: HashMap::new(),
         schemas: HashMap::new(),
@@ -269,6 +269,25 @@ fn check_yaml(path: &Path, text: &str) -> (Vec<Problem>, SchemaUse) {
         }
     }
     (out, used)
+}
+
+/// A properties file: syntax and keys given twice; a Kernway app's
+/// `deploy.properties` also against the keys kernway-cli reads, and its
+/// `application.properties` against those its code reads.
+fn check_properties(path: &Path, text: &str) -> (Vec<Problem>, SchemaUse) {
+    let mut p = match read_properties_or_env(text) {
+        Err(e) => return (vec![to_problem(e)], SchemaUse::default()),
+        Ok(_) => duplicate_keys(text, false),
+    };
+    if path.file_name().is_some_and(|n| n == crate::kernway_app::DEPLOY_FILE) {
+        p.extend(crate::kernway_app::deploy_problems(text));
+    } else if crate::kernway_keys::is_app_config(path)
+        && let Some(root) = crate::kernway_keys::cargo_root(path)
+    {
+        // Run apart from the UI: the keys come from reading the app's crates.
+        p.extend(crate::kernway_app::app_config_problems(text, &crate::kernway_keys::keys_of(&root)));
+    }
+    (p.into_iter().map(to_problem).collect(), SchemaUse::default())
 }
 
 fn to_problem(p: DataProblem) -> Problem {
@@ -535,5 +554,20 @@ mod tests {
         assert!(yaml().handles(Path::new("compose.YML")));
         assert!(!yaml().handles(Path::new("a.json")));
         assert!(ini().handles(Path::new("setup.cfg")));
+    }
+
+    #[test]
+    fn a_kernway_deploy_file_is_checked_against_kernway_cli() {
+        let pr = properties();
+        let text = "app.name = a\napp.port = 8080 # the port\napp.port = 1\n";
+        let p = pr.problems(Path::new("/p/deploy.properties"), text).0;
+        // Given twice (the properties check) and a comment kept in the value (kernway-cli's).
+        assert_eq!(p.iter().map(|p| (p.line, p.severity)).collect::<Vec<_>>(), vec![(2, Severity::Warning), (1, Severity::Warning)], "{p:?}");
+        assert!(p[1].message.contains("part of the value"), "{p:?}");
+        // Another properties file is not a deploy file.
+        assert_eq!(pr.problems(Path::new("/p/app.properties"), text).0.len(), 1);
+        // A syntax error is said alone.
+        let p = pr.problems(Path::new("/p/deploy.properties"), "export A=\"open\n").0;
+        assert_eq!((p.len(), p[0].severity), (1, Severity::Error), "{p:?}");
     }
 }

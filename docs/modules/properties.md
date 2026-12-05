@@ -2,7 +2,7 @@
 
 ## How to use
 
-Java `.properties` and `.env` files checked while you type (lines without a key, keys given twice) and converted to JSON or YAML (right-click ▸ **Convert to ▸**).
+Java `.properties` and `.env` files checked while you type (lines without a key, keys given twice) and converted to JSON or YAML (right-click ▸ **Convert to ▸**). A Kernway app's `deploy.properties` and `application.properties` are also checked against the keys kernway-cli and the app's code read — see [Kernway apps](kernway.md).
 
 <!-- GENERATED below by scripts/module-docs.py from the running kernway: do not edit by hand -->
 

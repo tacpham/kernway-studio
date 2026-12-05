@@ -222,16 +222,21 @@ impl DebuggerProvider for Lldb {
             crate::build::Tool::Make => (".", "make", "lldb-dap"),
             _ => return vec![],
         };
+        // A Kernway app's binary has its own configuration ("Kernway app: …", providers/kernway.rs).
+        let kernway_bin = crate::kernway_app::find_deploy(ws).and_then(|f| crate::kernway_app::Deploy::read(&f)).map(|d| d.binary);
         info.modules
             .iter()
             .filter(|m| m.app)
-            .map(|m| {
+            .filter_map(|m| {
                 // Cargo: the binary is named after the package (`.` = the root crate).
                 let name = if m.name == "." { ws.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { m.name.clone() };
                 let name = if info.tool == crate::build::Tool::Cargo { cargo_package_name(&ws.join(&m.path)).unwrap_or(name) } else { name };
+                if info.tool == crate::build::Tool::Cargo && kernway_bin.as_deref() == Some(name.as_str()) {
+                    return None;
+                }
                 // Windows executables end in `.exe`.
                 let exe = std::env::consts::EXE_SUFFIX;
-                json!({ "name": name, "type": kind, "request": "launch", "program": if dir == "." { format!("${{workspaceFolder}}/{name}{exe}") } else { format!("${{workspaceFolder}}/{dir}/{name}{exe}") }, "args": [], "cwd": "${workspaceFolder}", "buildCommand": format!("{build} {name}") })
+                Some(json!({ "name": name, "type": kind, "request": "launch", "program": if dir == "." { format!("${{workspaceFolder}}/{name}{exe}") } else { format!("${{workspaceFolder}}/{dir}/{name}{exe}") }, "args": [], "cwd": "${workspaceFolder}", "buildCommand": format!("{build} {name}") }))
             })
             .collect()
     }

@@ -1,0 +1,34 @@
+# Kernway apps
+
+## How to use
+
+For an app built on the Kernway Framework (KEP-0016) — a Cargo project with a `deploy.properties` — kernway knows the app as IntelliJ knows a Spring Boot one:
+
+* **Run/Debug configuration "Kernway app: <app.name>"**, made when the project opens (in place of the plain Cargo one for that binary). Debug builds `cargo build --bin <app.binary>` and runs it under LLDB from `app.dir`, with `KW_DEV=1` and `KW_RELEASE=dev` as `kernway dev` gives it: breakpoints in handlers stop.
+* **Run ▸ Kernway** (also on `deploy.properties`' right-click menu), kernway-cli in the Run console from the folder of `deploy.properties`:
+  * **Run App (kernway dev)**: rebuild on save and hand over without dropping a connection. The status bar says how the server is: *building…*, *serving (pid 4242, handed over in 3.7s)*, *build failed — the last build still serves*, *stopped*.
+  * **Build Release** (`kernway build`), and for each deploy group (`group.<g>.hosts`): **Deploy to <g>**, **Roll Back <g>**, **Releases on <g>**.
+  * `kernway` is kernway-cli's command (`cargo install --path <kernway>/crates/kernway-cli`), found on the PATH or in `~/.cargo/bin`.
+* **`deploy.properties`**: the keys kernway-cli reads are offered as you type (with their default), and checked: `app.name` / `app.port` missing, a port or number it cannot read, a group without `hosts`, a key it does not read (with the one meant: `app.readypath` → `app.ready-path`), a line without `=`.
+* **`application.properties`** (and `application-<profile>.properties`): the keys the app's code and its Kernway crates read are found in their sources — `config.get_str("server.port")`, `get_or("kernway.session.ttl-secs", 3600)`, `#[configuration(prefix = "db")]` fields, `with_prefix("logging.level.")` — and offered as you type with their default, the `KW_` environment variable that overrides them (`KW_SERVER__DRAIN_TIMEOUT`), the crate and their comment. A key no code reads is a warning, with the one meant.
+* In both files a `# comment` after a value is a warning: kernway-config keeps it in the value (`app.port = 8080  # web` is not a port).
+
+<!-- GENERATED below by scripts/module-docs.py from the running kernway: do not edit by hand -->
+
+## Where to find it
+
+* **Run ▸ Kernway**: Run App (kernway dev), Build Release (kernway build), Deploy to / Roll Back / Releases on each deploy group.
+* Right-click `deploy.properties`: the same.
+* The status bar, while `kernway dev` runs.
+
+## For agents (MCP)
+
+Every action above is also a tool, so an agent connected to kernway can do it. State: `kernway_state`. Read tools only look; Edit tools change files or settings; Run tools start something.
+
+| Tool | Risk | What it does |
+|---|---|---|
+| `kernway_state` | Read | The open project's Kernway app (its deploy.properties: app name, port, deploy groups) and, while `kernway dev` runs, how its server is (building, serving with its pid, build failed while the last build serves, stopped). |
+| `kernway_config_keys` | Read | The configuration keys a Kernway app's code reads (its crates and the Kernway crates it uses, found in their sources): each key with its default, the KW_ environment variable that overrides it, its comment and where it is read; and the prefixes read whole (logging.level.). `path`: a file or folder of the Cargo project (default: the open project). |
+| `kernway_run` | Run | Run kernway-cli for the project's app in the Run console, from the folder of its deploy.properties: dev (rebuild on change and hand over; answers once the server serves or fails), build (a release tarball), deploy / rollback / releases (on a deploy group). Waits for it and returns the output tail. |
+
+_Module `kernway` 1.0.0._

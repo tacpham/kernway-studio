@@ -116,6 +116,7 @@ A page per module — how to use it, where to find it, its tools for agents: [do
   }
   ```
   `"jar": "…"`, or `"mainClass"` together with `"classPaths"`, builds a plain `java` command for you. kernway sets the breakpoints while the VM is still frozen, so code that runs during startup (constructors, `@PostConstruct`, static initializers) can be debugged.
+- **Kernway app auto-detection**: a Cargo project with a `deploy.properties` (Kernway Framework, KEP-0016) gets a "Kernway app" configuration (its binary under LLDB, as `kernway dev` runs it), **Run ▸ Kernway** (kernway dev with its handover state in the status bar, build, deploy, roll back), and its `deploy.properties` / `application.properties` keys completed and checked — see [docs/modules/kernway.md](docs/modules/kernway.md).
 - **Spring Boot auto-detection**: if the workspace has a `pom.xml` or a Gradle build that uses Spring Boot, kernway creates a ready-to-use "debug from startup" configuration (`"framework": "spring-boot"`, `"buildTool": "maven" | "gradle"`; optional `mavenHome`, `javaHome`, `profiles`, `vmArgs`). It uses the project's `./mvnw` / `./gradlew`, else Maven / Gradle on `PATH`.
 - **Application servers** — just name the server and its folder; kernway builds the command:
   ```jsonc

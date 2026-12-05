@@ -73,6 +73,25 @@ pub mod run {
         host.call("run.task", json!({ "command": command })).map(|v| TaskRun::from_json(&v))
     }
 
+    /// The console's lines from line number `from` on (a task's `from`, or a
+    /// previous answer's next number), while the task runs too; and the
+    /// number to ask from next time. Lines trimmed away are skipped.
+    pub fn lines(host: &mut dyn Host, from: u64) -> (Vec<String>, u64) {
+        let Ok(v) = host.call("run.lines", json!({ "from": from })) else { return (vec![], from) };
+        let lines = v["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
+        (lines, v["next"].as_u64().unwrap_or(from))
+    }
+
+    /// Stop the running task, if any.
+    pub fn stop(host: &mut dyn Host) {
+        let _ = host.call("run.stop", json!({}));
+    }
+
+    /// Is a task running?
+    pub fn running(host: &mut dyn Host) -> bool {
+        host.call("run.running", json!({})).ok().and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
     /// How a task started with [`task`] ended; `None` while it runs.
     pub fn result(host: &mut dyn Host, run: &TaskRun) -> Option<TaskEnd> {
         let v = host.call("run.result", run.to_json()).ok()?;

@@ -570,6 +570,14 @@ impl Module for Run {
                 let run = TaskRun::from_json(a);
                 Ok(self.end(&run).map(|e| e.to_json()).unwrap_or(J::Null))
             }
+            // The console's lines from line number `from` on (while the task runs too), and the next number.
+            "run.lines" => {
+                let buf = self.buf.lock().unwrap();
+                let first = buf.total - buf.lines.len() as u64;
+                let from = a["from"].as_u64().unwrap_or(0).max(first);
+                let lines: Vec<&str> = buf.lines.iter().skip((from - first) as usize).map(|(_, l)| l.as_str()).collect();
+                Ok(json!({ "lines": lines, "next": buf.total }))
+            }
             "run.stop" => Ok(json!(self.stop())),
             "run.running" => Ok(json!(self.task.is_some())),
             // Lines for the console: {"lines": [["out" | "err" | "info", text], …]} or {"text"}.

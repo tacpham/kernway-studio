@@ -15,7 +15,8 @@ Writing a module: [../MODULE-AUTHORS.md](../MODULE-AUTHORS.md). The module stand
 | [CSV](csv.md) | CSV and TSV files: a table view, rows checked while typing (field counts, column names), converted to JSON, YAML, XML, TSV / CSV or SQL INSERT |
 | [YAML](yaml.md) | YAML files: checked while typing (syntax, keys given twice, and their JSON Schema — the `# yaml-language-server: $schema=` comment, SchemaStore's by file name: docker compose, GitHub workflows…, or Kubernetes' by apiVersion and kind; each `---` document on its own), converted to JSON, TOML, XML or Properties |
 | [TOML](toml.md) | TOML files: checked while typing (syntax, keys given twice, with their line), converted to JSON, YAML or Properties |
-| [.properties](properties.md) | Java .properties and .env files: checked while typing (lines without a key, keys given twice), converted to JSON or YAML |
+| [.properties](properties.md) | Java .properties and .env files: checked while typing (lines without a key, keys given twice; a Kernway app's deploy.properties and application.properties against the keys kernway-cli and the app's code read), converted to JSON or YAML |
+| [Kernway apps](kernway.md) | Kernway Framework apps: deploy.properties and application.properties keys completed (from what kernway-cli and the app's code read), and kernway-cli run from the Run menu — kernway dev with its server's state in the status bar, build, deploy, roll back, releases. |
 | [INI](ini.md) | INI files ([section], key = value): checked while typing (broken lines, keys given twice in a section), converted to JSON, YAML or TOML |
 | [Vault (encrypted settings)](vault.md) | The project's master password: unlock, set, change or lock the encrypted settings (.kernway/secrets.json) that keep database connections, SSH hosts and other secrets. |
 | [Docker](docker.md) | Docker Compose: the project's services with their state, ports and logs; up, down, restart, stop… in the Run console. |

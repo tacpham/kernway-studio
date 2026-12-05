@@ -36,6 +36,8 @@ pub mod codeindex;
 pub mod passages;
 pub mod langs;
 pub mod build;
+pub mod kernway_app;
+pub mod kernway_keys;
 pub mod buffer;
 pub mod chrome;
 pub mod console;

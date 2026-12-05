@@ -6705,6 +6705,7 @@ const MENU_CASES: &[MenuCase] = &[
     case("Run", "Reload Changed Classes (HotSwap)", Project, Disabled, "nothing is being debugged"),
     case("Run", "Breakpoints", Project, Shows("Remove All Breakpoints"), "the breakpoints submenu"),
     case("Run", "Run Tests with Coverage", Project, Shows("Coverage"), "the Coverage window says what it needs"),
+    case("Run", "Kernway", Project, Shows("Run App (kernway dev)"), "the Kernway submenu: kernway-cli's actions (greyed without a deploy.properties)"),
     // Docker
     case("Docker", "Compose Up Without Building", Project, Disabled, "no compose file"),
     case("Docker", "Compose Up", Project, Disabled, "no compose file"),

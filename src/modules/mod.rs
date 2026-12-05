@@ -11,6 +11,7 @@ pub mod formats;
 pub mod git;
 pub mod http;
 pub mod json;
+pub mod kernway;
 pub mod markdown;
 pub mod run;
 pub mod shell;
@@ -23,7 +24,7 @@ use crate::module::Module;
 
 /// The built-in modules, in the order they are asked (the first that takes a tab wins).
 pub fn builtin() -> Vec<Box<dyn Module>> {
-    vec![Box::new(run::Run::default()), Box::new(debug::Debug::default()), Box::new(markdown::Markdown::default()), Box::new(db::Db::default()), Box::new(http::Http::default()), Box::new(xml::Xml::default()), Box::new(json::Json::default()), Box::new(csv::Csv::default()), Box::new(formats::yaml()), Box::new(formats::toml()), Box::new(formats::properties()), Box::new(formats::ini()), Box::new(vault::VaultModule::default()), Box::new(docker::Docker::default()), Box::new(shell::Shell::default()), Box::new(coverage::Coverage::default()), Box::new(terminal::Terminal::default()), Box::new(git::Git::default()), Box::new(ssh::Ssh::default()), Box::new(agent::Agent::default())]
+    vec![Box::new(run::Run::default()), Box::new(debug::Debug::default()), Box::new(markdown::Markdown::default()), Box::new(db::Db::default()), Box::new(http::Http::default()), Box::new(xml::Xml::default()), Box::new(json::Json::default()), Box::new(csv::Csv::default()), Box::new(formats::yaml()), Box::new(formats::toml()), Box::new(formats::properties()), Box::new(formats::ini()), Box::new(kernway::Kernway::default()), Box::new(vault::VaultModule::default()), Box::new(docker::Docker::default()), Box::new(shell::Shell::default()), Box::new(coverage::Coverage::default()), Box::new(terminal::Terminal::default()), Box::new(git::Git::default()), Box::new(ssh::Ssh::default()), Box::new(agent::Agent::default())]
 }
 
 /// Modules a program built on kernway adds to the built-in ones.
