@@ -376,6 +376,44 @@ fn complete_line_keys(text: &str, ask: &CompletionAsk, waiting: Option<&str>, of
     if items.is_empty() { Completion::Close } else { Completion::Show { start, items, waiting: None, explicit: ask.explicit } }
 }
 
+/// kernway-ui's elements, attributes, values and commands in a page that uses it.
+fn complete_kernway_ui(host: &dyn Host, tab: TabId, ask: &CompletionAsk) -> Option<Completion> {
+    let path = host.tab_path(tab)?;
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm")) {
+        return None;
+    }
+    let text = host.tab_text(tab)?;
+    Some(complete_ui_at(&path, &text, ask, crate::kernway_ui::catalog))
+}
+
+fn complete_ui_at(path: &Path, text: &str, ask: &CompletionAsk, catalog: impl FnOnce(&Path) -> Arc<crate::kernway_ui::Catalog>) -> Completion {
+    use crate::kernway_ui::{Spot, locate, offer, spot};
+    // The caret's byte offset.
+    let mut at = 0;
+    for (n, l) in text.split_inclusive('\n').enumerate() {
+        if n == ask.caret.0 {
+            at += l.char_indices().nth(ask.caret.1).map(|(i, _)| i).unwrap_or(l.trim_end_matches('\n').len());
+            break;
+        }
+        at += l.len();
+    }
+    let Some(s) = spot(text, at) else { return Completion::Close };
+    let typed = match &s {
+        Spot::Tag { typed } | Spot::Attr { typed, .. } | Spot::Value { typed, .. } => typed.clone(),
+    };
+    // A tag's name or a value is offered as soon as `<` or the quote is typed; an attribute once a letter is.
+    let wanted = ask.explicit || ask.open.is_some() || (ask.typed && (!typed.is_empty() || !matches!(s, Spot::Attr { .. })));
+    if !wanted {
+        return Completion::Close;
+    }
+    let Some(dir) = locate(path, text) else { return Completion::Close };
+    let items: Vec<CompletionItem> = offer(&catalog(&dir), &s).into_iter().map(|(label, insert, kind, detail)| CompletionItem { label, insert, kind, detail }).collect();
+    if items.is_empty() {
+        return Completion::Close;
+    }
+    Completion::Show { start: ask.caret.1 - typed.chars().count().min(ask.caret.1), items, waiting: None, explicit: ask.explicit }
+}
+
 /// The key list of a deploy.properties.
 #[cfg(test)]
 fn complete_deploy_keys(text: &str, ask: &CompletionAsk) -> Completion {
@@ -388,7 +426,7 @@ impl Module for Kernway {
     }
 
     fn description(&self) -> &'static str {
-        "Kernway Framework apps: deploy.properties and application.properties keys completed (from what kernway-cli and the app's code read), and kernway-cli run from the Run menu — kernway dev with its server's state in the status bar, build, deploy, roll back, releases; its routes in the Endpoints window with the access its HttpSecurity policy gives them."
+        "Kernway Framework apps: deploy.properties and application.properties keys completed (from what kernway-cli and the app's code read), and kernway-cli run from the Run menu — kernway dev with its server's state in the status bar, build, deploy, roll back, releases; its routes in the Endpoints window with the access its HttpSecurity policy gives them; kernway-ui's elements, attributes and commands offered in its HTML pages."
     }
 
     fn requires(&self) -> Vec<&'static str> {
@@ -437,6 +475,9 @@ impl Module for Kernway {
 
     fn completions(&mut self, tab: TabId, ask: &CompletionAsk, host: &mut dyn Host) -> Option<Completion> {
         self.take_scan();
+        if let Some(c) = complete_kernway_ui(host, tab, ask) {
+            return Some(c);
+        }
         self.complete_keys(host, tab, ask)
     }
 
@@ -655,6 +696,40 @@ mod tests {
         let c = complete_deploy_keys("group.", &ask(0, 6, false, true));
         let Completion::Show { items, .. } = &c else { panic!("{c:?}") };
         assert!(items.iter().any(|i| i.label == "group.<name>.hosts" && i.insert == "group.<name>.hosts"));
+    }
+
+    #[test]
+    fn kernway_ui_is_offered_in_a_page_that_uses_it() {
+        use crate::kernway_ui::{Attr, Catalog, Element};
+        let root = std::env::temp_dir().join(format!("kw-ui-page-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("vendor/kernway-ui")).unwrap();
+        std::fs::write(root.join("vendor/kernway-ui/index.js"), "").unwrap();
+        let page = root.join("index.html");
+        let map = "<script type=\"importmap\">{\"imports\":{\"kernway-ui\":\"/vendor/kernway-ui/index.js\"}}</script>\n";
+        let cat = || {
+            Arc::new(Catalog {
+                elements: vec![Element { tag: "ui-shell".into(), attrs: vec![Attr { name: "nav".into(), values: vec!["full".into(), "drawer".into()], doc: String::new() }], ..Default::default() }],
+                ..Default::default()
+            })
+        };
+        let text = format!("{map}<body>\n  <ui-shell nav=\"dr");
+        let c = complete_ui_at(&page, &text, &ask(2, 19, false, true), |d| {
+            assert_eq!(d, root.join("vendor/kernway-ui"), "found through the import map");
+            cat()
+        });
+        assert_eq!(labels(&c), ["drawer"]);
+        assert!(matches!(c, Completion::Show { start: 17, .. }), "{c:?}");
+        // `<` typed: the elements, from column 3.
+        let text = format!("{map}<body>\n  <");
+        let c = complete_ui_at(&page, &text, &ask(2, 3, false, true), |_| cat());
+        assert_eq!(labels(&c), ["ui-shell"]);
+        // A space in a tag is not yet a reason to show attributes; a letter is.
+        let text = format!("{map}  <ui-shell ");
+        assert_eq!(complete_ui_at(&page, &text, &ask(1, 12, false, true), |_| cat()), Completion::Close);
+        // A page without kernway-ui: nothing.
+        assert_eq!(complete_ui_at(&root.join("other/x.html"), "<", &ask(0, 1, true, false), |_| cat()), Completion::Close);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

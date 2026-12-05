@@ -39,6 +39,7 @@ pub mod build;
 pub mod kernway_app;
 pub mod kernway_keys;
 pub mod kernway_routes;
+pub mod kernway_ui;
 pub mod buffer;
 pub mod chrome;
 pub mod console;
