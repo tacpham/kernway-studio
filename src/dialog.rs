@@ -30,6 +30,10 @@ pub enum Size {
     Medium,
     /// Settings-like dialogs with a list and a form (Run/Debug Configurations).
     Large,
+    /// A list to look through (Find in Files): most of the main window's
+    /// height, the body filling the window — it grows with it when the
+    /// window is resized or maximized, and scrolls its own parts.
+    Tall,
 }
 
 impl Size {
@@ -37,7 +41,7 @@ impl Size {
         match self {
             Size::Small => [520.0, 300.0],
             Size::Medium => [620.0, 500.0],
-            Size::Large => [960.0, 640.0],
+            Size::Large | Size::Tall => [960.0, 640.0],
         }
     }
     fn min(self) -> [f32; 2] {
@@ -46,7 +50,12 @@ impl Size {
             Size::Small => [420.0, 160.0],
             Size::Medium => [520.0, 200.0],
             Size::Large => [760.0, 260.0],
+            Size::Tall => [760.0, 420.0],
         }
+    }
+    /// A tall dialog's size over a main window `main` tall: 80% of it.
+    fn tall(self, main: f32) -> [f32; 2] {
+        [self.inner()[0], (main * 0.8).max(self.min()[1])]
     }
 }
 
@@ -146,8 +155,16 @@ fn show_dialog(
     }
     // Title bar is the OS's; the footer and margins are ours.
     let chrome = FOOTER_H + 2.0 * MARGIN;
-    let body_h = body_height(ctx, id, title, size, chrome);
-    let fit = [size.inner()[0], body_h + chrome];
+    let tall = matches!(size, Size::Tall);
+    let vid = ViewportId::from_hash_of(id);
+    let fit = if tall { size.tall(ctx.content_rect().height()) } else { [size.inner()[0], body_height(ctx, id, title, size, chrome) + chrome] };
+    // Maximized or full screen, the window keeps the OS's size: a new height
+    // from the content (results arriving) would un-maximize it — on Windows
+    // the window then jumped between the two sizes every frame.
+    let held = egui::Id::unique((id, "dialog-held-size"));
+    let big = ctx.input(|i| i.raw.viewports.get(&vid).is_some_and(|v| v.maximized == Some(true) || v.fullscreen == Some(true)));
+    let fit = hold_size(ctx.data(|d| d.get_temp::<[f32; 2]>(held)), fit, big);
+    ctx.data_mut(|d| d.insert_temp(held, fit));
     let builder = ViewportBuilder::default()
         .with_title(title)
         .with_inner_size(fit)
@@ -158,14 +175,13 @@ fn show_dialog(
     // may put it in a screen corner).
     let builder = match ctx.input(|i| i.viewport().outer_rect) {
         Some(main) => {
-            let [w, h] = size.inner();
+            let [w, h] = fit;
             builder.with_position(egui::pos2(main.center().x - w / 2.0, (main.center().y - h / 2.0).max(main.top())))
         }
         None => builder,
     };
     // Raise and focus the window when it (re)appears: a new OS window can open
     // behind the main one, and macOS does not draw windows that are covered.
-    let vid = ViewportId::from_hash_of(id);
     // The main window stays visible behind the OS dialog: dim it and swallow
     // its clicks, like the embedded dialog. A click there brings the dialog
     // back to the front (macOS would otherwise raise the main window over it).
@@ -233,9 +249,13 @@ fn show_dialog(
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| footer_left(ui));
                     });
                 });
-            egui::CentralPanel::no_frame()
-                .frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(MARGIN))
-                .show(ui, |ui| fitted_body_ui(ui, id, title, &mut body));
+            egui::CentralPanel::no_frame().frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(MARGIN)).show(ui, |ui| {
+                if tall {
+                    body(ui)
+                } else {
+                    fitted_body_ui(ui, id, title, &mut body)
+                }
+            });
         };
         match class {
             ViewportClass::EmbeddedWindow => {
@@ -246,9 +266,14 @@ fn show_dialog(
             }
             _ => {
                 // The content changed height (an error under a field, another
-                // database type): the OS window follows.
+                // database type): the OS window follows. Only then — a window
+                // the person resized or maximized keeps its size until the
+                // content changes again.
+                let prev = egui::Id::unique((id, "dialog-prev-size"));
+                let before = ui.ctx().data(|d| d.get_temp::<[f32; 2]>(prev));
+                ui.ctx().data_mut(|d| d.insert_temp(prev, fit));
                 let now = ui.input(|i| i.viewport().inner_rect).map(|r| r.height());
-                if now.is_some_and(|h| (h - fit[1]).abs() > 2.0) {
+                if follow_content(before, fit, big, now) {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(fit[0], fit[1])));
                 }
                 draw(ui);
@@ -264,6 +289,25 @@ fn show_dialog(
         crate::applog::clicks(ui.ctx(), title);
         out
     })
+}
+
+/// The size a dialog's window is given: `fit` (from its content), or — while
+/// it is maximized or full screen (`big`) — the size it had before, `held`.
+fn hold_size(held: Option<[f32; 2]>, fit: [f32; 2], big: bool) -> [f32; 2] {
+    match held {
+        Some(h) if big => h,
+        _ => fit,
+    }
+}
+
+/// Whether to resize a dialog's window to `fit` now: only when its content
+/// asked for another height than the frame `before` (not every frame its
+/// height is not `fit` — that undid the person's own resizing and, on a
+/// maximized window, made it jump between two sizes), never while it is
+/// maximized or full screen (`big`), and not when it is that tall (`now`).
+fn follow_content(before: Option<[f32; 2]>, fit: [f32; 2], big: bool, now: Option<f32>) -> bool {
+    let changed = before.is_some_and(|p| (p[1] - fit[1]).abs() > 2.0);
+    changed && !big && now.is_some_and(|h| (h - fit[1]).abs() > 2.0)
 }
 
 /// Dim the main window behind a dialog and swallow its clicks (every dialog,
@@ -299,7 +343,8 @@ fn embedded(
     let [w, _] = size.inner();
     // Our title bar (28 + 6), the footer and the margins around them.
     let chrome = 34.0 + FOOTER_H + 3.0 * MARGIN;
-    let body_h = body_height(ctx, id, title, size, chrome);
+    let tall = matches!(size, Size::Tall);
+    let body_h = if tall { (size.tall(screen.height())[1] - chrome).min(screen.height() - chrome).max(40.0) } else { body_height(ctx, id, title, size, chrome) };
     let mut out = Outcome::None;
     let mut open = true;
     // Our own title bar so it looks like the OS: traffic lights on macOS,
@@ -324,7 +369,11 @@ fn embedded(
             ui.allocate_ui_with_layout(egui::vec2(w - 2.0 * MARGIN, body_h), Layout::top_down(Align::Min), |ui| {
                 ui.set_min_size(egui::vec2(w - 2.0 * MARGIN, body_h));
                 ui.set_max_height(body_h);
-                fitted_body_ui(ui, id, title, &mut body);
+                if tall {
+                    body(ui)
+                } else {
+                    fitted_body_ui(ui, id, title, &mut body)
+                }
             });
             ui.separator();
             ui.horizontal(|ui| {
@@ -904,4 +953,38 @@ pub fn popup<R>(ctx: &egui::Context, id: &str, at: egui::Pos2, width: f32, max_h
         r
     });
     (Some(out), dismissed)
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::{follow_content, hold_size, Size};
+
+    /// Purpose: a maximized dialog stays maximized. Its window follows its
+    /// content's height only when that height changes, never while it is
+    /// maximized (on Windows, Find in Files jumped between its own size and
+    /// the screen's every frame after the maximize button).
+    #[test]
+    fn a_maximized_dialog_keeps_the_screen() {
+        let small = [960.0, 500.0];
+        let more = [960.0, 560.0];
+        // Results arrive while maximized: the size it had is kept.
+        assert_eq!(hold_size(Some(small), more, true), small);
+        assert!(!follow_content(Some(small), more, true, Some(1000.0)));
+        // The window is as tall as the screen, the content did not change: left alone.
+        assert!(!follow_content(Some(small), small, false, Some(1000.0)));
+        // Not maximized, the content grew: the window follows.
+        assert_eq!(hold_size(Some(small), more, false), more);
+        assert!(follow_content(Some(small), more, false, Some(500.0)));
+        // Already that tall: nothing to do; the first frame: the builder's size.
+        assert!(!follow_content(Some(small), more, false, Some(560.0)));
+        assert!(!follow_content(None, more, false, Some(500.0)));
+    }
+
+    /// Purpose: a tall dialog (Find in Files) takes most of the main window's
+    /// height — never less than its floor.
+    #[test]
+    fn a_tall_dialog_takes_most_of_the_main_window() {
+        assert_eq!(Size::Tall.tall(1000.0), [960.0, 800.0]);
+        assert_eq!(Size::Tall.tall(300.0)[1], 420.0);
+    }
 }

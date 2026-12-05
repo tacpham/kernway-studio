@@ -311,7 +311,7 @@ impl App {
         let preview = self.find_files_preview();
         let rels: Vec<String> = self.find_files.hits.iter().map(|h| format!("{}:{}", self.rel(&h.path), h.line + 1)).collect();
         let f = &mut self.find_files;
-        let out = dialog::show(ctx, "find-in-files", title, Size::Large, buttons, &enabled[..buttons.len()], |_| {}, |ui| {
+        let out = dialog::show(ctx, "find-in-files", title, Size::Tall, buttons, &enabled[..buttons.len()], |_| {}, |ui| {
             let pal = palette();
             // Keys of the options and the list (IntelliJ's).
             let (cc, ww, xx, up, down, enter) = ui.input_mut(|i| {
@@ -404,7 +404,11 @@ impl App {
                         ui.painter().rect_filled(rect, 3.0, pal.current_line);
                     }
                     let where_ = &rels[i];
-                    let where_w = (where_.chars().count() as f32 * 7.2).min(w * 0.4);
+                    // Which file, on the right — its name and line always whole,
+                    // its folder cut from the left — and the line's text in what
+                    // is left: never one over the other.
+                    let place = where_galley(ui, where_, (w * 0.45).max(80.0), pal.muted, ui.visuals().text_color());
+                    let where_w = place.size().x;
                     let mut job = egui::text::LayoutJob::default();
                     let text = h.text.trim_start();
                     let shift = h.text.chars().count() - text.chars().count();
@@ -425,7 +429,7 @@ impl App {
                     job.wrap = egui::text::TextWrapping { max_width: w - where_w - 24.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                     let galley = ui.painter().layout_job(job);
                     ui.painter().galley(egui::pos2(rect.min.x + 6.0, rect.center().y - galley.size().y / 2.0), galley, ui.visuals().text_color());
-                    ui.painter().text(egui::pos2(rect.max.x - 6.0, rect.center().y), egui::Align2::RIGHT_CENTER, where_, egui::FontId::proportional(12.0), pal.muted);
+                    ui.painter().galley(egui::pos2(rect.max.x - 6.0 - where_w, rect.center().y - place.size().y / 2.0), place, pal.muted);
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, format!("{} {where_}", h.text.trim())));
                     if resp.clicked() {
                         f.sel = i;
@@ -487,5 +491,67 @@ impl App {
     /// Results as the tests and MCP see them: "relative/path:line text".
     pub fn find_files_results_for_test(&self) -> (bool, Vec<String>) {
         (self.find_files.running.is_some(), self.find_files.hits.iter().map(|h| format!("{}:{} {}", self.rel(&h.path), h.line + 1, h.text.trim())).collect())
+    }
+}
+
+/// A result's place — `folder/name.ext:line` — laid out to fit `max` px:
+/// the name and line in `strong`, the folder in `muted` before it, its start
+/// replaced by `…` when it does not fit (the name is what tells files apart;
+/// it stays whole even where it alone is wider than `max`).
+fn where_galley(ui: &egui::Ui, place: &str, max: f32, muted: egui::Color32, strong: egui::Color32) -> std::sync::Arc<egui::Galley> {
+    let cut = place.rfind(['/', '\\']).map_or(0, |i| i + 1);
+    let (dir, name) = place.split_at(cut);
+    let font = egui::FontId::proportional(12.0);
+    let lay = |dir: &str| {
+        let mut job = egui::text::LayoutJob::default();
+        job.append(dir, 0.0, egui::TextFormat { font_id: font.clone(), color: muted, ..Default::default() });
+        job.append(name, 0.0, egui::TextFormat { font_id: font.clone(), color: strong, ..Default::default() });
+        ui.painter().layout_job(job)
+    };
+    let full = lay(dir);
+    if full.size().x <= max || dir.is_empty() {
+        return full;
+    }
+    // Drop the folder's first characters until it fits (halving the step).
+    let chars: Vec<char> = dir.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let g = lay(&format!("…{}", chars[mid..].iter().collect::<String>()));
+        if g.size().x <= max { hi = mid } else { lo = mid + 1 }
+    }
+    // Even the name alone does not fit: it stays whole, the `…` says there is a folder.
+    lay(&format!("…{}", chars[lo.min(chars.len())..].iter().collect::<String>()))
+}
+
+#[cfg(test)]
+mod where_tests {
+    use super::where_galley;
+    use eframe::egui;
+
+    /// Purpose: each result says which file it is in. The file's name and
+    /// line are always whole; a long folder is cut from its start, so the
+    /// place fits its share of the row and is never drawn over the line's text.
+    #[test]
+    fn a_result_names_its_file_whole() {
+        let ctx = egui::Context::default();
+        let mut out = Vec::new();
+        let mut done = ctx.run_ui(Default::default(), |ui| {
+            let place = r"HAS-6330\code-change\cis-hu-network-cis\files\hub_cis-lib\src\main\java\com\hsntech\hub\managed\bean\care\WorkflowAdmin.java:437";
+            for max in [200.0, 120.0] {
+                let g = where_galley(ui, place, max, egui::Color32::GRAY, egui::Color32::WHITE);
+                out.push((g.text().to_string(), g.size().x, max));
+            }
+            let short = where_galley(ui, "src/a.rs:3", 400.0, egui::Color32::GRAY, egui::Color32::WHITE);
+            out.push((short.text().to_string(), short.size().x, 400.0));
+        });
+        done.textures_delta.clear();
+        for (text, _, _) in &out[..2] {
+            assert!(text.ends_with("WorkflowAdmin.java:437"), "{text}");
+            assert!(text.starts_with('…'), "{text}");
+        }
+        assert!(out[0].1 <= out[0].2, "{}: {} > {}", out[0].0, out[0].1, out[0].2);
+        assert!(out[0].0.len() > out[1].0.len(), "a narrower row keeps less of the folder");
+        assert_eq!(out[2].0, "src/a.rs:3", "a short place is shown whole");
     }
 }
