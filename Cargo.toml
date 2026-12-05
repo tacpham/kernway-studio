@@ -75,7 +75,9 @@ eframe = "0.37.0"
 # text-field style for the whole app (src/theme.rs, `TextFields`).
 egui = { version = "0.37", features = ["experimental"] }
 # SVG icons (Lucide, Devicon — assets/icons) rendered by egui's image loaders.
-egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+egui_extras = { version = "0.37", default-features = false, features = ["svg", "image", "file"] }
+# Pictures opened as files (src/app/image_view.rs), through egui_extras' loaders.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 memchr = "2.8.3"
 memmap2 = "0.9.12"
 rfd = "0.18.0"

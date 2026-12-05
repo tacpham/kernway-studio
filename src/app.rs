@@ -64,6 +64,7 @@ pub use scratch::scratch_root_for_test;
 mod editor_menu;
 mod find_bar;
 mod find_files;
+mod image_view;
 mod goto;
 mod templates_ui;
 mod code_index_ui;
@@ -448,6 +449,11 @@ impl App {
         if let Ok(f) = std::fs::File::open(&p) {
             use std::io::Read;
             let _ = f.take(4096).read_to_end(&mut head);
+        }
+        // A picture: the core shows it.
+        if image_view::is_image(&head) {
+            self.push_file_tab(&p, image_view::OWNER);
+            return Some(self.active);
         }
         if let Some(owner) = self.mods.list.iter().find(|m| m.opens_file(&p, &head)).map(|m| m.id()) {
             let id = self.push_file_tab(&p, owner);
@@ -2038,6 +2044,10 @@ impl eframe::App for App {
                     self.welcome(ui);
                     return;
                 }
+            }
+            if self.tabs.get(self.active).is_some_and(|t| t.owner == Some(image_view::OWNER)) {
+                self.image_tab(self.active, ui);
+                return;
             }
             // A module's tab: the module draws it.
             if self.tabs.get(self.active).is_some_and(|t| t.owner.is_some()) {
