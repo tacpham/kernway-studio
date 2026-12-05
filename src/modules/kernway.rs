@@ -247,7 +247,7 @@ impl Kernway {
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.ep_filter).hint_text("Filter: path, method, role…").desired_width(260.0));
             if let Some(e) = &self.endpoints {
-                ui.label(RichText::new(format!("{} routes · {} security rules · otherwise {}", e.routes.len(), e.rules.len(), e.fallback.as_deref().unwrap_or("login"))).color(pal.muted));
+                ui.label(RichText::new(format!("{} routes · {} security rules in {} HttpSecurity {}", e.routes.len(), e.rules.len(), e.policies.len(), if e.policies.len() == 1 { "policy" } else { "policies" })).color(pal.muted));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::chrome::icon_button(ui, crate::chrome::Icon::Refresh, "Read the routes again", self.ep_scan.is_none()).clicked() {
@@ -272,9 +272,9 @@ impl Kernway {
         egui::ScrollArea::vertical().id_salt("kernway-endpoints").auto_shrink([false, false]).show(ui, |ui| {
             egui::Grid::new("kernway-endpoints-grid").num_columns(5).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
                 for r in &e.routes {
-                    let (access, by) = e.access(&r.method, &r.path);
+                    let (access, by) = e.access(r);
                     let here = format!("{}:{}", r.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), r.line + 1);
-                    if !f.is_empty() && ![r.method.as_str(), r.path.as_str(), access.as_str(), r.handler.as_str(), here.as_str()].iter().any(|t| t.to_lowercase().contains(&f)) {
+                    if !f.is_empty() && ![r.method.as_str(), r.path.as_str(), access.as_str(), r.handler.as_str(), r.app.as_str(), here.as_str()].iter().any(|t| t.to_lowercase().contains(&f)) {
                         continue;
                     }
                     let mc = match r.method.as_str() {
@@ -289,14 +289,17 @@ impl Kernway {
                         open = Some((r.file.clone(), r.line));
                     }
                     let ac = match access.as_str() {
-                        "public" => pal.ok,
+                        "public" | kernway_routes::OPEN => pal.ok,
+                        kernway_routes::UNKNOWN => pal.muted,
                         "denied" => pal.danger,
                         "login" => pal.muted,
                         _ => pal.accent,
                     };
-                    ui.label(RichText::new(&access).color(ac)).on_hover_text(match &by {
-                        Some(p) => format!("HttpSecurity rule `{p}` (the first one matching)"),
-                        None => "no rule names it: any_request".to_string(),
+                    ui.label(RichText::new(&access).color(ac)).on_hover_text(match (&by, &r.guard) {
+                        (Some(p), kernway_routes::Guard::Policy(pol)) => format!("HttpSecurity rule `{p}` of {pol} (the first one matching)"),
+                        (_, kernway_routes::Guard::Policy(pol)) => format!("no rule of {pol} names it: its any_request"),
+                        (_, kernway_routes::Guard::Open) => format!("{} layers no HttpSecurity", if r.app.is_empty() { "its app" } else { r.app.as_str() }),
+                        (_, kernway_routes::Guard::Unknown) => format!("{} adds it to a builder it is given; this crate has several HttpSecurity policies", r.app),
                     });
                     ui.label(RichText::new(&r.handler).color(pal.muted));
                     if ui.add(egui::Label::new(RichText::new(&here).color(pal.muted).small()).sense(egui::Sense::click())).clicked() {
@@ -534,7 +537,7 @@ impl Module for Kernway {
                 group: ID,
                 risk: Risk::Read,
                 screen: false,
-                description: "The Kernway app's routes (Spring's Mappings): each .get/.post/.put/.delete/.patch(\"/path\", handler) its crates declare, with the access its HttpSecurity policy gives it (public, login, role X, roles A, B, denied — the first rule matching, then any_request), the rule's pattern, the handler and where it is declared. `filter`: only routes whose method, path or access contain it.",
+                description: "The Kernway app's routes (Spring's Mappings): each .get/.post/.put/.delete/.patch(\"/path\", handler) its crates declare, with the access the HttpSecurity policy its app layers gives it (public, login, role X, roles A, B, denied — the first rule matching, then any_request; \"public (no HttpSecurity)\" for an app without one), the rule's pattern and policy, the function adding it (app), the handler and where it is declared. Only calls on a Kernway app builder count; .metrics(\"/path\") is a GET route. `filter`: only routes whose method, path or access contain it.",
                 params: json!({ "type": "object", "properties": { "filter": { "type": "string" } }, "required": [] }),
             },
             McpTool {
@@ -577,13 +580,20 @@ impl Module for Kernway {
                 let routes: Vec<J> = e
                     .routes
                     .iter()
-                    .map(|r| (r, e.access(&r.method, &r.path)))
-                    .filter(|(r, (acc, _))| f.is_empty() || [r.method.as_str(), r.path.as_str(), acc.as_str()].iter().any(|t| t.to_lowercase().contains(&f)))
-                    .map(|(r, (acc, by))| json!({ "method": r.method, "path": r.path, "computed": r.computed, "access": acc, "rule": by, "handler": r.handler, "file": r.file, "line": r.line + 1 }))
+                    .map(|r| (r, e.access(r)))
+                    .filter(|(r, (acc, _))| f.is_empty() || [r.method.as_str(), r.path.as_str(), acc.as_str(), r.app.as_str()].iter().any(|t| t.to_lowercase().contains(&f)))
+                    .map(|(r, (acc, by))| {
+                        let policy = match &r.guard {
+                            kernway_routes::Guard::Policy(p) => Some(p.as_str()),
+                            _ => None,
+                        };
+                        json!({ "method": r.method, "path": r.path, "computed": r.computed, "access": acc, "rule": by, "policy": policy, "app": r.app, "handler": r.handler, "file": r.file, "line": r.line + 1 })
+                    })
                     .collect();
-                let rules: Vec<J> = e.rules.iter().map(|r| json!({ "method": r.method, "pattern": r.pattern, "access": r.access, "file": r.file, "line": r.line + 1 })).collect();
+                let rules: Vec<J> = e.rules.iter().map(|r| json!({ "policy": r.policy, "method": r.method, "pattern": r.pattern, "access": r.access, "file": r.file, "line": r.line + 1 })).collect();
+                let policies: Vec<J> = e.policies.iter().map(|p| json!({ "policy": p, "otherwise": e.fallbacks.get(p).cloned().unwrap_or_else(|| "login".into()) })).collect();
                 self.endpoints = Some(Arc::new(e.clone()));
-                Some(McpReply::Done(Ok(json!({ "workspace": root, "routes": routes, "rules": rules, "otherwise": e.fallback.unwrap_or_else(|| "login".into()) }))))
+                Some(McpReply::Done(Ok(json!({ "workspace": root, "routes": routes, "rules": rules, "policies": policies }))))
             }
             "kernway_run" => {
                 let Some(action) = a["action"].as_str().and_then(Action::parse) else { return Some(McpReply::Done(Err("`action` is dev, build, deploy, rollback or releases".into()))) };

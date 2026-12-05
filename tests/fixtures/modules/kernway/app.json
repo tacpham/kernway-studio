@@ -4,7 +4,7 @@
  "project": {
   "files": {
    "Cargo.toml": "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-   "src/main.rs": "const STAFF: &[&str] = &[\"CASHIER\", \"MANAGER\"];\n\nfn security_policy() -> SecurityLayer {\n    HttpSecurity::new()\n        .permit_all(\"/health\")\n        .permit_all(\"/media/**\")\n        .request(\"DELETE\", \"/api/orders/{id}\", Access::HasRole(\"MANAGER\".into()))\n        .has_any_role(\"/api/orders/**\", STAFF)\n        .has_role(\"/api/admin/**\", \"OWNER\")\n        .any_request(Access::Authenticated)\n        .build()\n}\n\nfn main() {\n    let config = Config::load();\n    // How long a request may take, in seconds.\n    let timeout = config.get_or(\"shop.request-timeout\", 30);\n    let app = KernwayApp::builder()\n        .get(\"/health\", |_req: Request, _s: &RequestScope| async move { ok() })\n        .get(\"/api/orders/{id}\", orders::show)\n        .delete(\"/api/orders/{id}\", orders::remove)\n        .post(\"/api/admin/prices\", admin::prices)\n        .get(\"/api/me\", me::show);\n}\n",
+   "src/main.rs": "const STAFF: &[&str] = &[\"CASHIER\", \"MANAGER\"];\n\nfn security_policy() -> SecurityLayer {\n    HttpSecurity::new()\n        .permit_all(\"/health\")\n        .permit_all(\"/media/**\")\n        .request(\"DELETE\", \"/api/orders/{id}\", Access::HasRole(\"MANAGER\".into()))\n        .has_any_role(\"/api/orders/**\", STAFF)\n        .has_role(\"/api/admin/**\", \"OWNER\")\n        .any_request(Access::Authenticated)\n        .build()\n}\n\nfn main() {\n    let config = Config::load();\n    // How long a request may take, in seconds.\n    let timeout = config.get_or(\"shop.request-timeout\", 30);\n    let app = KernwayApp::builder()\n        .get(\"/health\", |_req: Request, _s: &RequestScope| async move { ok() })\n        .get(\"/api/orders/{id}\", orders::show)\n        .delete(\"/api/orders/{id}\", orders::remove)\n        .post(\"/api/admin/prices\", admin::prices)\n        .get(\"/api/me\", me::show)\n        .layer(security_policy())\n        .build();\n}\n\nfn admin_tools() -> KernwayApp {\n    KernwayApp::builder().get(\"/tools/ping\", tools::ping).build()\n}\n\n",
    "deploy.properties": "app.name = shop\napp.port = 80800\napp.prot = 1\ngroup.cloud.hosts = deploy@vps\n",
    "application.properties": "shop.request-timeout = 10\nshop.nobody = 1\n"
   }
@@ -39,8 +39,9 @@
       "\"handler\":\"orders::show\"",
       "roles CASHIER, MANAGER",
       "role OWNER",
-      "\"otherwise\":\"login\"",
-      "\"line\":20"
+      "\"policy\":\"shop::security_policy\",\"otherwise\":\"login\"",
+      "\"line\":20",
+      "\"app\":\"main\""
      ]
     },
     {
@@ -59,13 +60,25 @@
     },
     {
      "tool": "kernway_endpoints",
-     "why": "A path no rule names: login",
+     "why": "A path no rule names: its policy's any_request",
      "args": {
       "filter": "/api/me"
      },
      "expect": [
       "\"access\":\"login\"",
-      "\"rule\":null"
+      "\"rule\":null",
+      "\"policy\":\"shop::security_policy\""
+     ]
+    },
+    {
+     "tool": "kernway_endpoints",
+     "why": "Another app, layering no HttpSecurity: public",
+     "args": {
+      "filter": "/tools"
+     },
+     "expect": [
+      "public (no HttpSecurity)",
+      "\"app\":\"admin_tools\""
      ]
     },
     {

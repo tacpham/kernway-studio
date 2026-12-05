@@ -6999,7 +6999,7 @@ fn kernway_endpoints_list_routes_with_their_access_and_open_where_declared() {
     std::fs::write(p.join("deploy.properties"), "app.name = shop\napp.port = 8080\n").unwrap();
     std::fs::write(
         p.join("src/main.rs"),
-        "fn security_policy() -> SecurityLayer {\n    HttpSecurity::new()\n        .permit_all(\"/health\")\n        .request(\"DELETE\", \"/api/orders/{id}\", Access::HasRole(\"MANAGER\".into()))\n        .any_request(Access::Authenticated)\n        .build()\n}\n\nfn main() {\n    let app = KernwayApp::builder()\n        .get(\"/health\", health)\n        .delete(\"/api/orders/{id}\", orders::remove)\n        .get(\"/api/me\", me::show);\n}\n",
+        "fn security_policy() -> SecurityLayer {\n    HttpSecurity::new()\n        .permit_all(\"/health\")\n        .request(\"DELETE\", \"/api/orders/{id}\", Access::HasRole(\"MANAGER\".into()))\n        .any_request(Access::Authenticated)\n        .build()\n}\n\nfn main() {\n    let app = KernwayApp::builder()\n        .get(\"/health\", health)\n        .delete(\"/api/orders/{id}\", orders::remove)\n        .get(\"/api/me\", me::show)\n        .layer(security_policy());\n}\n",
     )
     .unwrap();
     ui.harness.state_mut().open_folder_for_test(p.clone());
@@ -7011,7 +7011,7 @@ fn kernway_endpoints_list_routes_with_their_access_and_open_where_declared() {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert!(ui.has("3 routes") && ui.has("otherwise login"), "the summary");
+    assert!(ui.has("3 routes") && ui.has("in 1 HttpSecurity policy"), "the summary");
     assert!(ui.has("role MANAGER") && ui.has("public") && ui.has("me::show"), "each route's access and handler");
     ui.click("main.rs:12");
     ui.frames(3);

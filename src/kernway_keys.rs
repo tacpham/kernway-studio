@@ -234,9 +234,102 @@ fn literals(line: &str) -> Vec<(usize, &str)> {
 }
 
 /// The keys one source file reads.
+/// The default a doc names: "`auto` (default)", "default false", "Default 10s.",
+/// "(… default 60s)", "Default 10 000", "Default 8 GiB".
+pub fn default_in_doc(doc: &str) -> Option<String> {
+    // "`x` (default)" / "`x` (the default)".
+    for pat in ["` (default)", "` (the default)"] {
+        if let Some(i) = doc.find(pat) {
+            let start = doc[..i].rfind('`')? + 1;
+            return Some(doc[start..i].to_string());
+        }
+    }
+    let lower = doc.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(i) = lower[from..].find("default") {
+        let at = from + i + "default".len();
+        from = at;
+        // A word of its own ("defaults" is not it).
+        if lower[at..].starts_with(|c: char| c.is_alphanumeric()) {
+            continue;
+        }
+        let rest = doc[at..].trim_start_matches([':', ' ', '`', '=']);
+        let mut words = rest.split_whitespace();
+        let Some(first) = words.next() else { continue };
+        let mut v = first.trim_matches(|c: char| matches!(c, '`' | '.' | ',' | ';' | ')' | '(' | '"')).to_string();
+        if v.is_empty() || !v.chars().next().is_some_and(|c| c.is_alphanumeric()) || matches!(v.as_str(), "is" | "the" | "a" | "an" | "of" | "when" | "if" | "value" | "values" | "applies") {
+            continue;
+        }
+        // "10 000" → 10000; "8 GiB" → "8 GiB".
+        if v.chars().all(|c| c.is_ascii_digit()) {
+            for w in words {
+                let w2 = w.trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ')'));
+                if w2.len() == 3 && w2.chars().all(|c| c.is_ascii_digit()) {
+                    v.push_str(w2);
+                } else {
+                    if matches!(w2, "KiB" | "MiB" | "GiB" | "TiB" | "KB" | "MB" | "GB" | "ms" | "s" | "seconds" | "minutes") {
+                        v = format!("{v} {w2}");
+                    }
+                    break;
+                }
+            }
+        }
+        return Some(v);
+    }
+    None
+}
+
+/// The `///` doc of a struct field named `name` in `lines` (its first paragraph).
+fn field_doc(lines: &[&str], name: &str) -> Option<String> {
+    for (n, l) in lines.iter().enumerate() {
+        let t = l.trim_start();
+        let t = t.strip_prefix("pub(crate) ").or_else(|| t.strip_prefix("pub ")).unwrap_or(t);
+        if !t.strip_prefix(name).is_some_and(|r| r.trim_start().starts_with(':') && !r.trim_start().starts_with("::")) {
+            continue;
+        }
+        let mut doc: Vec<&str> = vec![];
+        for k in (0..n).rev() {
+            let Some(d) = lines[k].trim_start().strip_prefix("///") else {
+                if lines[k].trim_start().starts_with("#[") {
+                    continue;
+                }
+                break;
+            };
+            doc.push(d.trim());
+        }
+        doc.reverse();
+        let first: Vec<&str> = doc.into_iter().take_while(|d| !d.is_empty()).collect();
+        if !first.is_empty() {
+            return Some(first.join(" "));
+        }
+    }
+    None
+}
+
+/// Closures of a file that read configuration (`let duration = |key: &str| { config.get_str(key)… }`): their calls are reads.
+fn reading_closures(lines: &[&str]) -> Vec<String> {
+    let mut out = vec![];
+    for (n, l) in lines.iter().enumerate() {
+        let t = l.trim_start();
+        let Some(rest) = t.strip_prefix("let ") else { continue };
+        let Some((name, rhs)) = rest.split_once('=') else { continue };
+        let name = name.trim().trim_start_matches("mut ").trim();
+        let rhs = rhs.trim_start();
+        if !(rhs.starts_with('|') || rhs.starts_with("move |")) || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let body = lines[n..(n + 8).min(lines.len())].join(" ");
+        if body.split(['.', '(', ' ']).any(|w| is_getter(w) && body.contains(&format!("{w}("))) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
 pub fn scan_file(file: &Path, text: &str, krate: &str, out: &mut Keys) {
     let lines: Vec<&str> = text.lines().collect();
     let test_code = test_lines(&lines);
+    let closures = reading_closures(&lines);
     let mut prefix: Option<(String, usize)> = None;
     // `key = value` lines of the comments: examples, kept if the code reads their family.
     let mut examples: Vec<(String, usize)> = vec![];
@@ -311,7 +404,7 @@ pub fn scan_file(file: &Path, text: &str, krate: &str, out: &mut Keys) {
                 }
                 continue;
             }
-            if !is_key(lit) || !is_getter(name) {
+            if !is_key(lit) || !(is_getter(name) || closures.iter().any(|c| c == name)) {
                 continue;
             }
             let after = &line[at + lit.len() + 1..];
@@ -340,6 +433,22 @@ pub fn scan_file(file: &Path, text: &str, krate: &str, out: &mut Keys) {
             // The comment after the example's value, if any (`… # "off" disables`).
             let doc = lines[n].split_once('#').map(|(_, d)| d.trim().to_string()).filter(|d| !d.is_empty()).unwrap_or_default();
             out.keys.push(ConfigKey { key: k, default: None, doc, file: file.to_path_buf(), line: n, krate: krate.to_string() });
+        }
+    }
+    // A key read here named like a field of a struct here: the field's doc
+    // (unless a comment says what the key is right where it is read, or the
+    // doc found already names it), and the default its doc names.
+    for k in out.keys.iter_mut().filter(|k| k.file == file) {
+        let commented = (1..=2).any(|d| k.line >= d && lines[k.line - d].trim_start().starts_with("//"));
+        let last = k.key.rsplit('.').next().unwrap_or("");
+        if !commented
+            && !k.doc.contains(last)
+            && let Some(d) = k.key.rsplit('.').next().and_then(|f| field_doc(&lines, &f.replace('-', "_")))
+        {
+            k.doc = d;
+        }
+        if k.default.is_none() {
+            k.default = default_in_doc(&k.doc);
         }
     }
 }
@@ -485,6 +594,66 @@ mod tests {
     }
 
     #[test]
+    fn a_default_named_in_the_doc_is_taken() {
+        assert_eq!(default_in_doc("The I/O driver: `auto` (default), `epoll`, `uring`.").as_deref(), Some("auto"));
+        assert_eq!(default_in_doc("Pin each shard (`true` / `false`, default false).").as_deref(), Some("false"));
+        assert_eq!(default_in_doc("How long it waits (`90s`; default 60s).").as_deref(), Some("60s"));
+        assert_eq!(default_in_doc("Most open connections. Default 10 000.").as_deref(), Some("10000"));
+        assert_eq!(default_in_doc("Most bytes on disk. Default 8 GiB.").as_deref(), Some("8 GiB"));
+        assert_eq!(default_in_doc("The defaults, with any key applied over them."), None, "\"defaults\" is not \"default\"");
+        assert_eq!(default_in_doc("When the default is not enough, set it."), None);
+    }
+
+    #[test]
+    fn a_limits_struct_read_through_helper_closures() {
+        let src = r#"
+pub struct ServerLimits {
+    /// Longest a request head may take to arrive. Default 10s.
+    ///
+    /// More about it.
+    pub head_timeout: Duration,
+    /// How long a body may arrive at any rate. Default 5s.
+    pub body_rate_grace: Duration,
+}
+
+impl ServerLimits {
+    /// The defaults, with any `server.limits.*` key in `config` applied over them.
+    pub fn from_config(config: &Config) -> Self {
+        let duration = |key: &str| {
+            let raw = config.get_str(key)?;
+            parse_duration(raw)
+        };
+        if let Some(d) = duration("server.limits.head_timeout") {
+            limits.head_timeout = d;
+        }
+        if let Some(d) = duration("server.limits.body_rate_grace") {
+            limits.body_rate_grace = d;
+        }
+    }
+}
+
+pub struct AppBuilder {
+    /// Set with `access_log`; otherwise read at `build`.
+    access_log: Option<String>,
+}
+
+/// `server.access-log` = `stdout` | `stderr` | a file path.
+fn access_log(config: &Config) -> Option<String> {
+    let c = config;
+    let on = c.enabled();
+    c.get_str("server.access-log")
+}
+"#;
+        let mut k = Keys::default();
+        scan_file(Path::new("/k/src/limits.rs"), src, "kernway-server", &mut k);
+        let get = |key: &str| k.keys.iter().find(|x| x.key == key).unwrap_or_else(|| panic!("{key}"));
+        assert_eq!(get("server.limits.head_timeout").doc, "Longest a request head may take to arrive. Default 10s.", "the field's doc, its first paragraph");
+        assert_eq!(get("server.limits.head_timeout").default.as_deref(), Some("10s"));
+        assert_eq!(get("server.limits.body_rate_grace").default.as_deref(), Some("5s"), "read through the `duration` closure");
+        assert_eq!(get("server.access-log").doc, "`server.access-log` = `stdout` | `stderr` | a file path.", "a doc naming the key is kept over a field's");
+    }
+
+    #[test]
     fn keys_passed_to_getters_are_read_with_their_comment_and_default() {
         let k = scan_text(
             r#"
@@ -601,3 +770,5 @@ fn after() { let x: u8 = 1; }
         assert_eq!(env_name("app.ready-path"), None);
     }
 }
+
+

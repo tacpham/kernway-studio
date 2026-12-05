@@ -6,8 +6,17 @@
 //! with kernway-server's Ant patterns (`/a/**`, `/a/*`).
 //!
 //! Read from the sources of the Cargo workspace's own crates (test code left
-//! out). A route whose path is computed (`.get(&path, …)`) is listed with the
-//! expression.
+//! out). A route is a call on a builder: `KernwayApp::builder()…`, a variable
+//! or parameter that is one (`app: AppBuilder`), or a function returning one —
+//! not a cache's `.get(key)`, nor kernway-server's own `self.get(path, …)`.
+//! A route whose path is computed (`.get(&path, …)`) is listed with the
+//! expression; `.metrics("/metrics")` is a GET route.
+//!
+//! Each route belongs to its app: the function building it. Its rules are
+//! those of the policy that app layers (`.layer(security_policy())`, or a
+//! `let security = HttpSecurity::new()…` it layers); an app without one is
+//! public. A helper adding routes to a builder it is given gets the crate's
+//! policy when the crate has one only.
 
 use std::path::{Path, PathBuf};
 
@@ -22,9 +31,24 @@ pub struct Route {
     pub computed: bool,
     /// What handles it, shortly: a function's name, or `closure`.
     pub handler: String,
+    /// The function adding it (`main`, `build_app_secured`, a helper).
+    pub app: String,
+    /// Which HttpSecurity guards it.
+    pub guard: Guard,
     pub file: PathBuf,
     /// 0-based.
     pub line: usize,
+}
+
+/// Which HttpSecurity a route's app layers.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Guard {
+    /// The policy built in this function (`crate::fn`).
+    Policy(String),
+    /// None: every request reaches it.
+    Open,
+    /// A helper given a builder, in a crate with several policies.
+    Unknown,
 }
 
 /// One rule of the security policy.
@@ -35,6 +59,8 @@ pub struct Rule {
     pub pattern: String,
     /// `public`, `login`, `role ADMIN`, `roles OWNER, PLATFORM_ADMIN`, `authority PAID`, `denied`.
     pub access: String,
+    /// The policy it belongs to (`crate::fn` building it).
+    pub policy: String,
     pub file: PathBuf,
     pub line: usize,
 }
@@ -44,15 +70,31 @@ pub struct Rule {
 pub struct Endpoints {
     pub routes: Vec<Route>,
     pub rules: Vec<Rule>,
-    /// `any_request(…)`: the access of a path no rule names (kernway-server's default: `login`).
-    pub fallback: Option<String>,
+    /// Each policy's `any_request(…)`: the access of a path no rule names (kernway-server's default: `login`).
+    pub fallbacks: std::collections::BTreeMap<String, String>,
+    /// The policies found (`crate::fn`), with or without rules.
+    pub policies: Vec<String>,
 }
 
+/// The access of a route with no HttpSecurity in front of it.
+pub const OPEN: &str = "public (no HttpSecurity)";
+/// …of a helper's route when the crate has several policies.
+pub const UNKNOWN: &str = "depends on the app (several HttpSecurity policies)";
+
 impl Endpoints {
-    /// The access a request gets: the first rule matching it, else the fallback.
-    /// `(access, the rule's pattern)` — no pattern for the fallback.
-    pub fn access(&self, method: &str, path: &str) -> (String, Option<String>) {
-        for r in &self.rules {
+    /// The access a route gets: the first rule of its app's policy matching
+    /// it, else that policy's `any_request`. `(access, the rule's pattern)`.
+    pub fn access(&self, r: &Route) -> (String, Option<String>) {
+        match &r.guard {
+            Guard::Open => (OPEN.into(), None),
+            Guard::Unknown => (UNKNOWN.into(), None),
+            Guard::Policy(p) => self.access_in(p, &r.method, &r.path),
+        }
+    }
+
+    /// A request's access under one policy.
+    pub fn access_in(&self, policy: &str, method: &str, path: &str) -> (String, Option<String>) {
+        for r in self.rules.iter().filter(|r| r.policy == policy) {
             if r.method.as_deref().is_some_and(|m| !m.eq_ignore_ascii_case(method)) {
                 continue;
             }
@@ -60,7 +102,7 @@ impl Endpoints {
                 return (r.access.clone(), Some(r.pattern.clone()));
             }
         }
-        (self.fallback.clone().unwrap_or_else(|| "login".into()), None)
+        (self.fallbacks.get(policy).cloned().unwrap_or_else(|| "login".into()), None)
     }
 }
 
@@ -229,79 +271,335 @@ fn test_lines(lines: &[&str]) -> Vec<bool> {
     out
 }
 
-/// The routes and security rules of one source file.
-pub fn scan_file(file: &Path, text: &str, out: &mut Endpoints) {
-    let lines: Vec<&str> = text.lines().collect();
-    let test = test_lines(&lines);
-    for (n, line) in lines.iter().enumerate() {
-        if test[n] || line.trim_start().starts_with("//") {
+/// A function: its name and lines (0-based, both ends in).
+#[derive(Clone, Debug)]
+struct FnSpan {
+    name: String,
+    start: usize,
+    end: usize,
+}
+
+/// The name of the function a line declares (`pub async fn name(`…).
+fn fn_name(line: &str) -> Option<&str> {
+    let t = line.trim_start();
+    if t.starts_with("//") {
+        return None;
+    }
+    let i = t.find("fn ")?;
+    // `fn` as a word, after visibility/qualifiers only.
+    let before = &t[..i];
+    if !before.split_whitespace().all(|w| matches!(w, "pub" | "pub(crate)" | "pub(super)" | "async" | "const" | "unsafe" | "extern" | "\"C\"")) {
+        return None;
+    }
+    let rest = &t[i + 3..];
+    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+    (end > 0 && rest[end..].starts_with(['(', '<'])).then(|| &rest[..end])
+}
+
+/// The functions of a file, with their bodies' lines.
+fn fn_spans(lines: &[&str]) -> Vec<FnSpan> {
+    let mut out = vec![];
+    for (n, l) in lines.iter().enumerate() {
+        let Some(name) = fn_name(l) else { continue };
+        let (mut depth, mut opened) = (0i32, false);
+        let mut end = None;
+        'outer: for (k, l) in lines.iter().enumerate().skip(n) {
+            let mut in_str = false;
+            let mut prev = ' ';
+            for c in l.chars() {
+                match c {
+                    '"' if prev != '\\' => in_str = !in_str,
+                    '{' if !in_str => {
+                        depth += 1;
+                        opened = true;
+                    }
+                    '}' if !in_str => depth -= 1,
+                    ';' if !in_str && !opened => break 'outer, // a declaration without a body
+                    _ => {}
+                }
+                prev = c;
+            }
+            if opened && depth <= 0 {
+                end = Some(k);
+                break;
+            }
+        }
+        if let Some(end) = end {
+            out.push(FnSpan { name: name.to_string(), start: n, end });
+        }
+    }
+    out
+}
+
+/// The innermost function holding line `n`.
+fn enclosing(spans: &[FnSpan], n: usize) -> Option<&FnSpan> {
+    spans.iter().filter(|s| s.start <= n && n <= s.end).max_by_key(|s| s.start)
+}
+
+/// The text a call's receiver chain starts from: `KernwayApp::builder()`,
+/// `app`, `resource::<X>(app, …)` — the line the chain began on, before its
+/// first `.call(`, with `let x =` / `return` taken off.
+fn chain_head(lines: &[&str], from: usize, n: usize, dot: usize) -> String {
+    // The text before the call (comments off) from the start of its function, back to where its statement or argument starts.
+    let mut pre = String::new();
+    for l in &lines[from..n] {
+        pre.push_str(l.find("//").map(|i| &l[..i]).unwrap_or(l));
+        pre.push('\n');
+    }
+    pre.push_str(&lines[n][..dot]);
+    let (mut depth, mut in_str, mut start) = (0i32, false, 0);
+    let b = pre.as_bytes();
+    let mut i = b.len();
+    while i > 0 {
+        i -= 1;
+        let c = b[i];
+        if in_str {
+            if c == b'"' && (i == 0 || b[i - 1] != b'\\') {
+                in_str = false;
+            }
             continue;
         }
-        // `.get(` / `app.post(` …: a route when its first argument is a path.
-        for m in METHODS {
-            let pat = format!(".{m}(");
-            let mut from = 0;
-            while let Some(i) = line[from..].find(&pat) {
-                let at = from + i + pat.len() - 1;
-                from = at + 1;
-                let args = split_args(&call_args(&lines, n, at));
-                let Some(first) = args.first() else { continue };
-                if args.len() < 2 {
-                    continue;
-                }
-                let lit = literals(first).first().map(|(_, s)| s.to_string()).filter(|_| first.starts_with('"'));
-                let (path, computed) = match lit {
-                    Some(p) if p.starts_with('/') => (p, false),
-                    Some(_) => continue,
-                    // A path held in a variable: only when the call looks like a route (a handler after it).
-                    None if handler_of(&args[1]) == "closure" && !first.contains('"') => (first.clone(), true),
-                    None => continue,
-                };
-                out.routes.push(Route { method: m.to_ascii_uppercase(), path, computed, handler: handler_of(&args[1]), file: file.to_path_buf(), line: n });
+        match c {
+            b'"' => in_str = true,
+            b')' | b']' | b'}' => depth += 1,
+            b'(' | b'[' | b'{' if depth == 0 => {
+                start = i + 1;
+                break;
+            }
+            b'(' | b'[' | b'{' => depth -= 1,
+            b';' | b',' if depth == 0 => {
+                start = i + 1;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let head = pre[start..].trim();
+    let mut h = head;
+    for p in ["return ", "let mut ", "let "] {
+        h = h.strip_prefix(p).unwrap_or(h);
+    }
+    // `x = rhs`, `x: T = rhs`, before the chain's first call.
+    let lead = h.find(['(', '.']).unwrap_or(h.len());
+    if let Some(i) = h[..lead].find('=').filter(|&i| !h[i + 1..].starts_with(['=', '>'])) {
+        h = h[i + 1..].trim_start();
+    }
+    h.to_string()
+}
+
+/// Whether a chain starting at `head`, in `body` (its function's text), is a Kernway app builder.
+fn is_builder(head: &str, body: &str, returns_builder: &[String]) -> bool {
+    if head.contains("KernwayApp::builder") || head.contains("AppBuilder") {
+        return true;
+    }
+    let id_end = head.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).unwrap_or(head.len());
+    let id = head[..id_end].trim_end_matches(':');
+    if id.is_empty() {
+        return false;
+    }
+    let callee = |id: &str| id.rsplit("::").next().unwrap_or(id).to_string();
+    if head[id_end..].starts_with(['(', ':']) || head[id_end..].starts_with("::<") {
+        // A call: a function returning a builder.
+        return returns_builder.contains(&callee(id));
+    }
+    // A variable: a parameter or binding that is one.
+    let decl = |rhs: &str| {
+        let r = rhs.trim_start();
+        r.starts_with("KernwayApp::builder") || {
+            let e = r.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).unwrap_or(r.len());
+            returns_builder.contains(&callee(r[..e].trim_end_matches(':')))
+        }
+    };
+    for (i, _) in body.match_indices(id) {
+        let before = body[..i].chars().last();
+        if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let after = body[i + id.len()..].trim_start();
+        if let Some(ty) = after.strip_prefix(':') {
+            let ty = ty.trim_start().trim_start_matches("&mut ").trim_start_matches("mut ");
+            if ty.starts_with("AppBuilder") || ty.starts_with("kernway_server::AppBuilder") {
+                return true;
             }
         }
-        // HttpSecurity rules.
-        let rule = |name: &str| line.find(&format!(".{name}(")).map(|i| i + name.len() + 1);
-        let mut push = |method: Option<String>, pattern: String, access: String| {
-            out.rules.push(Rule { method, pattern, access, file: file.to_path_buf(), line: n });
-        };
-        let first_lit = |args: &[String], i: usize| args.get(i).and_then(|a| literals(a).first().map(|(_, s)| s.to_string()));
-        if let Some(at) = rule("permit_all") {
-            if let Some(p) = first_lit(&split_args(&call_args(&lines, n, at)), 0) {
-                push(None, p, "public".into());
-            }
-        } else if let Some(at) = rule("authenticated") {
-            if let Some(p) = first_lit(&split_args(&call_args(&lines, n, at)), 0) {
-                push(None, p, "login".into());
-            }
-        } else if let Some(at) = rule("deny_all") {
-            if let Some(p) = first_lit(&split_args(&call_args(&lines, n, at)), 0) {
-                push(None, p, "denied".into());
-            }
-        } else if let Some(at) = rule("has_role").or_else(|| rule("has_authority")) {
-            let kind = if line.contains(".has_role(") { "role" } else { "authority" };
-            let a = split_args(&call_args(&lines, n, at));
-            if let (Some(p), Some(r)) = (first_lit(&a, 0), first_lit(&a, 1)) {
-                push(None, p, format!("{kind} {r}"));
-            }
-        } else if let Some(at) = rule("has_any_role").or_else(|| rule("has_any_authority")) {
-            let kind = if line.contains(".has_any_role(") { "roles" } else { "authorities" };
-            let a = split_args(&call_args(&lines, n, at));
-            if let (Some(p), Some(r)) = (first_lit(&a, 0), a.get(1)) {
-                push(None, p, format!("{kind} {}", roles(r, text)));
-            }
-        } else if let Some(at) = rule("request") {
-            let a = split_args(&call_args(&lines, n, at));
-            if let (Some(m), Some(p), Some(acc)) = (first_lit(&a, 0), first_lit(&a, 1), a.get(2)) {
-                push(Some(m.to_ascii_uppercase()), p, access_word(acc, text));
-            }
-        } else if let Some(at) = rule("any_request") {
-            let a = split_args(&call_args(&lines, n, at));
-            if let Some(acc) = a.first() {
-                out.fallback = Some(access_word(acc, text));
+        let bound = body[..i].trim_end();
+        if (bound.ends_with("let") || bound.ends_with("let mut"))
+            && let Some(rhs) = after.strip_prefix('=')
+            && decl(rhs)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The policy functions an app's body layers (`.layer(security_policy())`,
+/// `.layer(security)` with `let security = HttpSecurity::new()…` or `= policy()`).
+fn layered(body: &str, own: &str) -> Vec<String> {
+    let mut out = vec![];
+    for (i, _) in body.match_indices(".layer(") {
+        let rest = &body[i + ".layer(".len()..];
+        let x = rest[..rest.find(')').unwrap_or(rest.len())].trim();
+        let id_end = x.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).unwrap_or(x.len());
+        let id = &x[..id_end];
+        if x[id_end..].starts_with('(') {
+            out.push(id.rsplit("::").next().unwrap_or(id).to_string());
+            continue;
+        }
+        // A binding: what it was made from.
+        for pat in [format!("let {id} ="), format!("let mut {id} =")] {
+            if let Some(j) = body.find(&pat) {
+                let rhs = &body[j + pat.len()..];
+                let rhs = &rhs[..rhs.find(';').unwrap_or(rhs.len())];
+                if rhs.contains("HttpSecurity::new") {
+                    out.push(own.to_string());
+                } else {
+                    let r = rhs.trim_start();
+                    let e = r.find('(').unwrap_or(0);
+                    if e > 0 {
+                        let f = r[..e].trim();
+                        out.push(f.rsplit("::").next().unwrap_or(f).to_string());
+                    }
+                }
             }
         }
     }
+    out
+}
+
+/// The routes and security rules of one crate's sources (`krate`: its name).
+pub fn scan_crate(krate: &str, files: &[(PathBuf, String)], out: &mut Endpoints) {
+    struct Src<'a> {
+        file: &'a Path,
+        text: &'a str,
+        lines: Vec<&'a str>,
+        test: Vec<bool>,
+        spans: Vec<FnSpan>,
+    }
+    let srcs: Vec<Src> = files
+        .iter()
+        .map(|(f, t)| {
+            let lines: Vec<&str> = t.lines().collect();
+            Src { file: f, text: t, test: test_lines(&lines), spans: fn_spans(&lines), lines }
+        })
+        .collect();
+    let returns_builder: Vec<String> = srcs
+        .iter()
+        .flat_map(|s| s.spans.iter().filter(|f| s.lines[f.start..=(f.start + 2).min(f.end)].join(" ").contains("-> AppBuilder")).map(|f| f.name.clone()))
+        .collect();
+    let key = |f: &str| format!("{krate}::{f}");
+    let first_routes = out.routes.len();
+    // Each route's app, to find its policy afterwards: (route index, the app's body).
+    let mut apps: Vec<(usize, Option<String>)> = vec![];
+    for s in &srcs {
+        let body_of = |n: usize| enclosing(&s.spans, n).map(|f| (f.name.clone(), s.lines[f.start..=f.end].join("\n"), f.start));
+        for (n, line) in s.lines.iter().enumerate() {
+            if s.test[n] || line.trim_start().starts_with("//") {
+                continue;
+            }
+            let app = body_of(n);
+            let is_app = |dot: usize| is_builder(&chain_head(&s.lines, app.as_ref().map(|a| a.2).unwrap_or(0), n, dot), app.as_ref().map(|a| a.1.as_str()).unwrap_or(s.text), &returns_builder);
+            for m in METHODS.iter().copied().chain(["metrics"]) {
+                let pat = format!(".{m}(");
+                let mut from = 0;
+                while let Some(i) = line[from..].find(&pat) {
+                    let dot = from + i;
+                    let at = dot + pat.len() - 1;
+                    from = at + 1;
+                    let args = split_args(&call_args(&s.lines, n, at));
+                    let Some(first) = args.first() else { continue };
+                    if (m != "metrics" && args.len() < 2) || !is_app(dot) {
+                        continue;
+                    }
+                    let lit = literals(first).first().map(|(_, s)| s.to_string()).filter(|_| first.starts_with('"'));
+                    let (path, computed) = match lit {
+                        Some(p) if p.starts_with('/') => (p, false),
+                        Some(_) => continue,
+                        None if m == "metrics" => continue,
+                        // A path held in a variable.
+                        None if !first.contains('"') => (first.clone(), true),
+                        None => continue,
+                    };
+                    let (method, handler) = if m == "metrics" { ("GET".to_string(), "metrics (Prometheus, .metrics())".to_string()) } else { (m.to_ascii_uppercase(), handler_of(&args[1])) };
+                    apps.push((out.routes.len(), app.as_ref().map(|a| a.1.clone())));
+                    out.routes.push(Route { method, path, computed, handler, app: app.as_ref().map(|a| a.0.clone()).unwrap_or_default(), guard: Guard::Open, file: s.file.to_path_buf(), line: n });
+                }
+            }
+            // HttpSecurity rules, in the policy of the function building them.
+            let policy = key(&app.as_ref().map(|a| a.0.clone()).unwrap_or_default());
+            let rule = |name: &str| line.find(&format!(".{name}(")).map(|i| i + name.len() + 1);
+            let lines = &s.lines;
+            let text = s.text;
+            let first_lit = |args: &[String], i: usize| args.get(i).and_then(|a| literals(a).first().map(|(_, s)| s.to_string()));
+            let mut found: Option<(Option<String>, String, String)> = None;
+            if line.contains("HttpSecurity::new") && !out.policies.contains(&policy) {
+                out.policies.push(policy.clone());
+            }
+            if let Some(at) = rule("permit_all") {
+                found = first_lit(&split_args(&call_args(lines, n, at)), 0).map(|p| (None, p, "public".into()));
+            } else if let Some(at) = rule("authenticated") {
+                found = first_lit(&split_args(&call_args(lines, n, at)), 0).map(|p| (None, p, "login".into()));
+            } else if let Some(at) = rule("deny_all") {
+                found = first_lit(&split_args(&call_args(lines, n, at)), 0).map(|p| (None, p, "denied".into()));
+            } else if let Some(at) = rule("has_role").or_else(|| rule("has_authority")) {
+                let kind = if line.contains(".has_role(") { "role" } else { "authority" };
+                let a = split_args(&call_args(lines, n, at));
+                if let (Some(p), Some(r)) = (first_lit(&a, 0), first_lit(&a, 1)) {
+                    found = Some((None, p, format!("{kind} {r}")));
+                }
+            } else if let Some(at) = rule("has_any_role").or_else(|| rule("has_any_authority")) {
+                let kind = if line.contains(".has_any_role(") { "roles" } else { "authorities" };
+                let a = split_args(&call_args(lines, n, at));
+                if let (Some(p), Some(r)) = (first_lit(&a, 0), a.get(1)) {
+                    found = Some((None, p, format!("{kind} {}", roles(r, text))));
+                }
+            } else if let Some(at) = rule("request") {
+                let a = split_args(&call_args(lines, n, at));
+                if let (Some(m), Some(p), Some(acc)) = (first_lit(&a, 0), first_lit(&a, 1), a.get(2)) {
+                    found = Some((Some(m.to_ascii_uppercase()), p, access_word(acc, text)));
+                }
+            } else if let Some(at) = rule("any_request") {
+                let a = split_args(&call_args(lines, n, at));
+                if let Some(acc) = a.first() {
+                    out.fallbacks.insert(policy.clone(), access_word(acc, text));
+                    if !out.policies.contains(&policy) {
+                        out.policies.push(policy.clone());
+                    }
+                }
+            }
+            if let Some((method, pattern, access)) = found {
+                if !out.policies.contains(&policy) {
+                    out.policies.push(policy.clone());
+                }
+                out.rules.push(Rule { method, pattern, access, policy: policy.clone(), file: s.file.to_path_buf(), line: n });
+            }
+        }
+    }
+    // Each route's guard: the policy its app layers; an app building itself without one is open; a helper gets the crate's only policy.
+    let mine: Vec<String> = out.policies.iter().filter(|p| p.starts_with(&format!("{krate}::"))).cloned().collect();
+    for (i, body) in apps {
+        let r = &out.routes[i];
+        debug_assert!(i >= first_routes);
+        let own = r.app.clone();
+        let layered: Vec<String> = body.as_deref().map(|b| layered(b, &own)).unwrap_or_default().into_iter().map(|f| key(&f)).filter(|p| mine.contains(p)).collect();
+        let guard = if let Some(p) = layered.first() {
+            Guard::Policy(p.clone())
+        } else if body.as_deref().is_some_and(|b| b.contains("KernwayApp::builder")) {
+            Guard::Open
+        } else {
+            match mine.as_slice() {
+                [] => Guard::Open,
+                [one] => Guard::Policy(one.clone()),
+                _ => Guard::Unknown,
+            }
+        };
+        out.routes[i].guard = guard;
+    }
+}
+
+/// One file, as its own crate (tests, and a file outside a workspace).
+pub fn scan_file(file: &Path, text: &str, out: &mut Endpoints) {
+    scan_crate("app", &[(file.to_path_buf(), text.to_string())], out);
 }
 
 /// `Access::PermitAll` → `public`, `Access::HasRole("A".into())` → `role A`…
@@ -342,6 +640,18 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The source folders of the workspace's own crates (`cargo metadata`'s JSON), with their names.
+pub fn member_crates(metadata: &serde_json::Value) -> Vec<(String, PathBuf)> {
+    let members: Vec<&str> = metadata["workspace_members"].as_array().into_iter().flatten().filter_map(|m| m.as_str()).collect();
+    metadata["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["id"].as_str().is_some_and(|id| members.contains(&id)))
+        .filter_map(|p| Some((p["name"].as_str().unwrap_or("app").to_string(), PathBuf::from(p["manifest_path"].as_str()?).parent()?.join("src"))))
+        .collect()
+}
+
 /// The source folders of the workspace's own crates (`cargo metadata`'s JSON).
 pub fn member_sources(metadata: &serde_json::Value) -> Vec<PathBuf> {
     let members: Vec<&str> = metadata["workspace_members"].as_array().into_iter().flatten().filter_map(|m| m.as_str()).collect();
@@ -358,17 +668,14 @@ pub fn member_sources(metadata: &serde_json::Value) -> Vec<PathBuf> {
 pub fn scan(root: &Path) -> Endpoints {
     let cargo = crate::dap::providers::find_tool("cargo").unwrap_or_else(|| PathBuf::from("cargo"));
     let out = studio_sys::process::command(cargo).args(["metadata", "--format-version", "1", "--offline", "--no-deps"]).current_dir(root).stderr(std::process::Stdio::null()).output();
-    let dirs = out.ok().and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok()).map(|m| member_sources(&m)).unwrap_or_else(|| vec![root.join("src")]);
+    let crates = out.ok().and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok()).map(|m| member_crates(&m)).unwrap_or_else(|| vec![("app".into(), root.join("src"))]);
     let mut e = Endpoints::default();
-    for d in dirs {
+    for (name, d) in crates {
         let mut files = vec![];
         sources(&d, &mut files);
         files.sort();
-        for f in files {
-            if let Ok(t) = std::fs::read_to_string(&f) {
-                scan_file(&f, &t, &mut e);
-            }
-        }
+        let texts: Vec<(PathBuf, String)> = files.into_iter().filter_map(|f| Some((f.clone(), std::fs::read_to_string(&f).ok()?))).collect();
+        scan_crate(&name, &texts, &mut e);
     }
     e
 }
@@ -393,6 +700,12 @@ fn security_policy() -> SecurityLayer {
         .build()
 }
 
+/// The five routes of a resource, on the builder it is given.
+fn resource(app: AppBuilder, base: &str) -> AppBuilder {
+    let one = format!("{base}/{{id}}");
+    app.get(&one, move |req: Request, _s: &RequestScope| async move { get(req).await })
+}
+
 fn main() {
     let config = Config::load();
     let port = config.get("server.port");
@@ -407,9 +720,12 @@ fn main() {
         })
         .get("/api/admin/users/{id}", admin::user)
         .put("/api/staff/{id}", staff::update)
-        .post("/api/orders", orders::create);
-    app.get(&one, move |req: Request, _s: &RequestScope| async move { get(req).await });
+        .post("/api/orders", orders::create)
+        .metrics("/metrics");
+    let app = resource(app, "/api/items");
     let h = headers.get("content-type");
+    let cached = cache.get(&key, 3);
+    app.layer(JwtAuth::cookie("jwt", s)).layer(security_policy()).build()
 }
 
 #[cfg(test)]
@@ -424,46 +740,114 @@ mod tests {
         e
     }
 
-    #[test]
-    fn routes_are_read_with_their_method_handler_and_line() {
-        let e = scanned();
-        let r: Vec<(String, String, String)> = e.routes.iter().map(|r| (r.method.clone(), r.path.clone(), r.handler.clone())).collect();
-        assert_eq!(
-            r,
-            [
-                ("GET", "/health", "closure"),
-                ("POST", "/api/login", "closure"),
-                ("GET", "/api/admin/users/{id}", "admin::user"),
-                ("PUT", "/api/staff/{id}", "staff::update"),
-                ("POST", "/api/orders", "orders::create"),
-                ("GET", "&one", "closure"),
-            ]
-            .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
-        );
-        assert_eq!(e.routes[0].line, 20);
-        assert_eq!(e.routes[2].line, 28, "after a handler block longer than the lines looked at");
-        assert!(e.routes[5].computed && !e.routes[0].computed);
+    fn route<'a>(e: &'a Endpoints, method: &str, path: &str) -> &'a Route {
+        e.routes.iter().find(|r| r.method == method && r.path == path).unwrap_or_else(|| panic!("{method} {path}"))
     }
 
     #[test]
-    fn each_route_gets_the_access_of_the_first_rule_matching_it() {
+    fn routes_are_read_with_their_method_handler_app_and_line() {
         let e = scanned();
-        assert_eq!(e.access("GET", "/health"), ("public".to_string(), Some("/health".to_string())));
-        assert_eq!(e.access("GET", "/media/a/b.png").0, "public");
-        assert_eq!(e.access("GET", "/api/admin/users/{id}").0, "roles MANAGER, OWNER", "a constant's roles");
-        assert_eq!(e.access("PUT", "/api/staff/{id}").0, "roles STAFF");
-        assert_eq!(e.access("GET", "/api/staff/a/b").0, "login", "/* is one segment");
-        assert_eq!(e.access("POST", "/api/orders").0, "role CASHIER", "a method-aware rule");
-        assert_eq!(e.access("GET", "/api/orders"), ("login".to_string(), None), "not for GET: the fallback");
-        assert_eq!(e.access("GET", "/internal/x").0, "denied");
-        assert_eq!(e.access("GET", "/api/console").0, "role PLATFORM_ADMIN", "/a/** takes /a itself");
+        let r: Vec<(String, String, String, String)> = e.routes.iter().map(|r| (r.method.clone(), r.path.clone(), r.handler.clone(), r.app.clone())).collect();
+        assert_eq!(
+            r,
+            [
+                ("GET", "&one", "closure", "resource"),
+                ("GET", "/health", "closure", "main"),
+                ("POST", "/api/login", "closure", "main"),
+                ("GET", "/api/admin/users/{id}", "admin::user", "main"),
+                ("PUT", "/api/staff/{id}", "staff::update", "main"),
+                ("POST", "/api/orders", "orders::create", "main"),
+                ("GET", "/metrics", "metrics (Prometheus, .metrics())", "main"),
+            ]
+            .map(|(a, b, c, d)| (a.to_string(), b.to_string(), c.to_string(), d.to_string()))
+        );
+        assert_eq!(route(&e, "GET", "/health").line, 26);
+        assert_eq!(route(&e, "GET", "/api/admin/users/{id}").line, 34, "after a handler block longer than the lines looked at");
+        assert!(route(&e, "GET", "&one").computed && !route(&e, "GET", "/health").computed);
+    }
+
+    #[test]
+    fn each_route_gets_the_access_of_the_first_rule_of_its_apps_policy() {
+        let e = scanned();
+        assert_eq!(e.policies, ["app::security_policy"]);
+        let acc = |m: &str, p: &str| e.access(route(&e, m, p));
+        assert_eq!(acc("GET", "/health"), ("public".to_string(), Some("/health".to_string())));
+        assert_eq!(acc("GET", "/api/admin/users/{id}").0, "roles MANAGER, OWNER", "a constant's roles");
+        assert_eq!(acc("PUT", "/api/staff/{id}").0, "roles STAFF");
+        assert_eq!(acc("POST", "/api/orders").0, "role CASHIER", "a method-aware rule");
+        assert_eq!(acc("GET", "&one").0, "login", "a helper's route: the crate's only policy, its any_request");
+        let p = "app::security_policy";
+        assert_eq!(e.access_in(p, "GET", "/media/a/b.png").0, "public");
+        assert_eq!(e.access_in(p, "GET", "/api/staff/a/b").0, "login", "/* is one segment");
+        assert_eq!(e.access_in(p, "GET", "/api/orders"), ("login".to_string(), None), "not for GET: the fallback");
+        assert_eq!(e.access_in(p, "GET", "/internal/x").0, "denied");
+        assert_eq!(e.access_in(p, "GET", "/api/console").0, "role PLATFORM_ADMIN", "/a/** takes /a itself");
         // any_request's access is what a path no rule names gets.
         let mut d = Endpoints::default();
-        scan_file(Path::new("/p/src/s.rs"), "    .permit_all(\"/a\")\n    .any_request(Access::DenyAll)\n", &mut d);
-        assert_eq!(d.access("GET", "/b"), ("denied".to_string(), None));
-        assert_eq!(d.access("GET", "/a").0, "public");
-        // Without any_request: kernway-server's default, a login.
-        assert_eq!(Endpoints::default().access("GET", "/x").0, "login");
+        scan_file(Path::new("/p/src/s.rs"), "fn policy() -> SecurityLayer {\n    HttpSecurity::new()\n    .permit_all(\"/a\")\n    .any_request(Access::DenyAll)\n}\n", &mut d);
+        assert_eq!(d.access_in("app::policy", "GET", "/b"), ("denied".to_string(), None));
+        assert_eq!(d.access_in("app::policy", "GET", "/a").0, "public");
+        // A policy without any_request: kernway-server's default, a login.
+        assert_eq!(Endpoints::default().access_in("app::x", "GET", "/x").0, "login");
+    }
+
+    #[test]
+    fn calls_that_are_not_on_an_app_builder_are_not_routes() {
+        let lib = r#"
+pub struct MemoryCache;
+impl MemoryCache {
+    pub fn read(&self, key: &str) -> Option<String> {
+        let v = self.map.get(key, now);
+        self.inner.get("/not/a/route", 1)
+    }
+}
+impl AppBuilder {
+    pub fn metrics(self, path: &str) -> Self {
+        self.layer(RequestMetrics::global())
+            .get(path, |_req: Request, _scope: &RequestScope| async { scrape() })
+    }
+}
+"#;
+        let mut e = Endpoints::default();
+        scan_file(Path::new("/k/src/lib.rs"), lib, &mut e);
+        assert!(e.routes.is_empty(), "{:?}", e.routes);
+    }
+
+    #[test]
+    fn apps_without_httpsecurity_are_public_and_each_app_has_its_own_policy() {
+        let lib = r#"
+pub fn build_app(addr: &str) -> KernwayApp {
+    KernwayApp::builder()
+        .bind(addr)
+        .get("/hello", hello)
+        .build()
+}
+
+pub fn build_app_secured(addr: &str) -> KernwayApp {
+    let security = HttpSecurity::new()
+        .permit_all("/hello")
+        .has_role("/admin/**", "ADMIN")
+        .build();
+    KernwayApp::builder()
+        .get("/hello", hello)
+        .get("/admin/panel", panel)
+        .layer(security)
+        .build()
+}
+"#;
+        let mut e = Endpoints::default();
+        scan_crate("hello-controller", &[(PathBuf::from("/k/src/lib.rs"), lib.to_string())], &mut e);
+        let open = e.routes.iter().find(|r| r.app == "build_app").unwrap();
+        assert_eq!(e.access(open), (OPEN.to_string(), None));
+        let admin = e.routes.iter().find(|r| r.path == "/admin/panel").unwrap();
+        assert_eq!(admin.guard, Guard::Policy("hello-controller::build_app_secured".into()));
+        assert_eq!(e.access(admin).0, "role ADMIN");
+        // A crate of several policies: a helper's route is not given one of them.
+        let helper = "fn extra(app: AppBuilder) -> AppBuilder {\n    app.get(\"/x\", x)\n}\n";
+        let mut e2 = Endpoints::default();
+        scan_crate("c", &[(PathBuf::from("/k/src/lib.rs"), format!("{lib}{}{helper}", lib.replace("build_app_secured", "other_secured").replace("fn build_app(", "fn zz(")))], &mut e2);
+        let x = e2.routes.iter().find(|r| r.path == "/x").unwrap();
+        assert_eq!(x.guard, Guard::Unknown);
     }
 
     #[test]
@@ -479,11 +863,12 @@ mod tests {
         let m = serde_json::json!({
             "workspace_members": ["joypos-id"],
             "packages": [
-                { "id": "joypos-id", "manifest_path": "/p/joy/crates/joypos/Cargo.toml" },
-                { "id": "kernway-server-id", "manifest_path": "/k/kernway-server/Cargo.toml" }
+                { "id": "joypos-id", "name": "joypos", "manifest_path": "/p/joy/crates/joypos/Cargo.toml" },
+                { "id": "kernway-server-id", "name": "kernway-server", "manifest_path": "/k/kernway-server/Cargo.toml" }
             ]
         });
         assert_eq!(member_sources(&m), [PathBuf::from("/p/joy/crates/joypos/src")]);
+        assert_eq!(member_crates(&m), [("joypos".to_string(), PathBuf::from("/p/joy/crates/joypos/src"))]);
     }
 }
 
