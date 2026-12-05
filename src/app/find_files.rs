@@ -50,6 +50,9 @@ pub(super) struct FindFiles {
     /// "Replace N occurrences in M files?" waiting for an answer.
     confirm: Option<(usize, usize)>,
     scroll_to_sel: bool,
+    /// The person chose a result (click, ↑/↓): it stays chosen as more
+    /// results arrive. Until then the first one is, as the list is sorted.
+    picked: bool,
 }
 
 impl FindFiles {
@@ -107,6 +110,7 @@ impl App {
         }
         self.find_files.hits.clear();
         self.find_files.sel = 0;
+        self.find_files.picked = false;
         self.find_files.error = None;
         self.find_files.shown = Some((q.clone(), dir.clone()));
         let Some(root) = dir.or_else(|| self.project.as_ref().map(|p| p.root.clone())) else { return };
@@ -144,11 +148,7 @@ impl App {
             self.find_files.error = Some(e);
         }
         if got {
-            let sel = self.find_files.hits.get(self.find_files.sel).map(|h| (h.path.clone(), h.line));
-            self.find_files.hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
-            if let Some(s) = sel {
-                self.find_files.sel = self.find_files.hits.iter().position(|h| (&h.path, h.line) == (&s.0, s.1)).unwrap_or(0);
-            }
+            self.find_files.sel = sort_hits(&mut self.find_files.hits, self.find_files.sel, self.find_files.picked);
         }
         if r.progress.done.load(Ordering::Relaxed) && !got {
             // Drained after the end: nothing more will come.
@@ -323,10 +323,12 @@ impl App {
             if down && f.sel + 1 < f.hits.len() {
                 f.sel += 1;
                 f.scroll_to_sel = true;
+                f.picked = true;
             }
             if up && f.sel > 0 {
                 f.sel -= 1;
                 f.scroll_to_sel = true;
+                f.picked = true;
             }
             go |= enter && !f.hits.is_empty();
             // The toggles from the right, the query filling what they leave (no
@@ -404,10 +406,10 @@ impl App {
                         ui.painter().rect_filled(rect, 3.0, pal.current_line);
                     }
                     let where_ = &rels[i];
-                    // Which file, on the right — its name and line always whole,
-                    // its folder cut from the left — and the line's text in what
-                    // is left: never one over the other.
-                    let place = where_galley(ui, where_, (w * 0.45).max(80.0), pal.muted, ui.visuals().text_color());
+                    // Which file, on the right — its name and line, whole (the
+                    // whole path in the tooltip and over the preview) — and the
+                    // line's text in what is left: never one over the other.
+                    let place = where_galley(ui, where_, (w * 0.3).max(80.0), pal.muted, ui.visuals().text_color());
                     let where_w = place.size().x;
                     let mut job = egui::text::LayoutJob::default();
                     let text = h.text.trim_start();
@@ -431,11 +433,14 @@ impl App {
                     ui.painter().galley(egui::pos2(rect.min.x + 6.0, rect.center().y - galley.size().y / 2.0), galley, ui.visuals().text_color());
                     ui.painter().galley(egui::pos2(rect.max.x - 6.0 - where_w, rect.center().y - place.size().y / 2.0), place, pal.muted);
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, format!("{} {where_}", h.text.trim())));
+                    let resp = resp.on_hover_text(where_);
                     if resp.clicked() {
                         f.sel = i;
+                        f.picked = true;
                     }
                     if resp.double_clicked() {
                         f.sel = i;
+                        f.picked = true;
                         go = true;
                     }
                 }
@@ -494,13 +499,27 @@ impl App {
     }
 }
 
-/// A result's place — `folder/name.ext:line` — laid out to fit `max` px:
-/// the name and line in `strong`, the folder in `muted` before it, its start
-/// replaced by `…` when it does not fit (the name is what tells files apart;
-/// it stays whole even where it alone is wider than `max`).
+/// Sort results by file then line; return the selected one's new index:
+/// the result the person `picked` where it went, else the first.
+fn sort_hits(hits: &mut [Hit], sel: usize, picked: bool) -> usize {
+    let was = hits.get(sel).map(|h| (h.path.clone(), h.line));
+    hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    match was {
+        Some(s) if picked => hits.iter().position(|h| (&h.path, h.line) == (&s.0, s.1)).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// A result's place, short, laid out to fit `max` px: the file's name and
+/// line in `strong` — always whole, it is what tells results apart — after
+/// its folder's own name in `muted` when that fits too (as IntelliJ: the
+/// whole path is in the tooltip and over the preview, not on every row).
 fn where_galley(ui: &egui::Ui, place: &str, max: f32, muted: egui::Color32, strong: egui::Color32) -> std::sync::Arc<egui::Galley> {
-    let cut = place.rfind(['/', '\\']).map_or(0, |i| i + 1);
+    let seps = ['/', '\\'];
+    let cut = place.rfind(seps).map_or(0, |i| i + 1);
     let (dir, name) = place.split_at(cut);
+    let parent = dir.trim_end_matches(seps);
+    let parent = &parent[parent.rfind(seps).map_or(0, |i| i + 1)..];
     let font = egui::FontId::proportional(12.0);
     let lay = |dir: &str| {
         let mut job = egui::text::LayoutJob::default();
@@ -508,20 +527,12 @@ fn where_galley(ui: &egui::Ui, place: &str, max: f32, muted: egui::Color32, stro
         job.append(name, 0.0, egui::TextFormat { font_id: font.clone(), color: strong, ..Default::default() });
         ui.painter().layout_job(job)
     };
-    let full = lay(dir);
-    if full.size().x <= max || dir.is_empty() {
-        return full;
+    if parent.is_empty() {
+        return lay("");
     }
-    // Drop the folder's first characters until it fits (halving the step).
-    let chars: Vec<char> = dir.chars().collect();
-    let (mut lo, mut hi) = (0, chars.len());
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        let g = lay(&format!("…{}", chars[mid..].iter().collect::<String>()));
-        if g.size().x <= max { hi = mid } else { lo = mid + 1 }
-    }
-    // Even the name alone does not fit: it stays whole, the `…` says there is a folder.
-    lay(&format!("…{}", chars[lo.min(chars.len())..].iter().collect::<String>()))
+    let more = if parent.len() + 1 < dir.len() { "…/" } else { "" };
+    let with = lay(&format!("{more}{parent}/"));
+    if with.size().x <= max { with } else { lay("") }
 }
 
 #[cfg(test)]
@@ -529,29 +540,49 @@ mod where_tests {
     use super::where_galley;
     use eframe::egui;
 
-    /// Purpose: each result says which file it is in. The file's name and
-    /// line are always whole; a long folder is cut from its start, so the
-    /// place fits its share of the row and is never drawn over the line's text.
+    /// Purpose: each result says which file it is in, briefly: the file's
+    /// name and line, whole, after its folder's name when that fits — never
+    /// the whole path, which took half the row and cut the line's text.
     #[test]
     fn a_result_names_its_file_whole() {
         let ctx = egui::Context::default();
         let mut out = Vec::new();
         let mut done = ctx.run_ui(Default::default(), |ui| {
             let place = r"HAS-6330\code-change\cis-hu-network-cis\files\hub_cis-lib\src\main\java\com\hsntech\hub\managed\bean\care\WorkflowAdmin.java:437";
-            for max in [200.0, 120.0] {
+            for max in [400.0, 60.0] {
                 let g = where_galley(ui, place, max, egui::Color32::GRAY, egui::Color32::WHITE);
-                out.push((g.text().to_string(), g.size().x, max));
+                out.push(g.text().to_string());
             }
-            let short = where_galley(ui, "src/a.rs:3", 400.0, egui::Color32::GRAY, egui::Color32::WHITE);
-            out.push((short.text().to_string(), short.size().x, 400.0));
+            out.push(where_galley(ui, "src/a.rs:3", 400.0, egui::Color32::GRAY, egui::Color32::WHITE).text().to_string());
+            out.push(where_galley(ui, "a.rs:3", 400.0, egui::Color32::GRAY, egui::Color32::WHITE).text().to_string());
         });
         done.textures_delta.clear();
-        for (text, _, _) in &out[..2] {
-            assert!(text.ends_with("WorkflowAdmin.java:437"), "{text}");
-            assert!(text.starts_with('…'), "{text}");
-        }
-        assert!(out[0].1 <= out[0].2, "{}: {} > {}", out[0].0, out[0].1, out[0].2);
-        assert!(out[0].0.len() > out[1].0.len(), "a narrower row keeps less of the folder");
-        assert_eq!(out[2].0, "src/a.rs:3", "a short place is shown whole");
+        assert_eq!(out[0], "…/care/WorkflowAdmin.java:437", "the folder's name, not the whole path");
+        assert_eq!(out[1], "WorkflowAdmin.java:437", "no room: the name and line alone, whole");
+        assert_eq!(out[2], "src/a.rs:3");
+        assert_eq!(out[3], "a.rs:3");
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::sort_hits;
+    use crate::search::Hit;
+
+    fn hit(p: &str, line: usize) -> Hit {
+        Hit { path: p.into(), line, text: String::new(), ranges: vec![], col: 0 }
+    }
+
+    /// Purpose: the preview shows the result at the top of the list until the
+    /// person chooses another — results found out of order (a README before a
+    /// Java file) no longer leave it on one far down the list.
+    #[test]
+    fn the_first_result_is_shown_until_one_is_picked() {
+        let mut hits = vec![hit("u/README.md", 1)];
+        hits.extend([hit("a/W.java", 3), hit("a/W.java", 1)]);
+        assert_eq!(sort_hits(&mut hits, 0, false), 0, "not picked: the first");
+        assert_eq!(hits[0].path.to_str(), Some("a/W.java"));
+        let mut hits = vec![hit("u/README.md", 1), hit("a/W.java", 3)];
+        assert_eq!(sort_hits(&mut hits, 0, true), 1, "picked: it stays chosen where it went");
     }
 }
