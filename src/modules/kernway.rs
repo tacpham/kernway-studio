@@ -289,7 +289,7 @@ impl Kernway {
                         open = Some((r.file.clone(), r.line));
                     }
                     let ac = match access.as_str() {
-                        "public" | kernway_routes::OPEN => pal.ok,
+                        "public" | kernway_routes::OPEN | kernway_routes::OPEN_SELF => pal.ok,
                         kernway_routes::UNKNOWN => pal.muted,
                         "denied" => pal.danger,
                         "login" => pal.muted,
@@ -298,6 +298,7 @@ impl Kernway {
                     ui.label(RichText::new(&access).color(ac)).on_hover_text(match (&by, &r.guard) {
                         (Some(p), kernway_routes::Guard::Policy(pol)) => format!("HttpSecurity rule `{p}` of {pol} (the first one matching)"),
                         (_, kernway_routes::Guard::Policy(pol)) => format!("no rule of {pol} names it: its any_request"),
+                        (_, kernway_routes::Guard::Open) if r.self_check => format!("{} layers no HttpSecurity; the handler reads a SecurityContext or a session, so it may check auth itself", if r.app.is_empty() { "its app" } else { r.app.as_str() }),
                         (_, kernway_routes::Guard::Open) => format!("{} layers no HttpSecurity", if r.app.is_empty() { "its app" } else { r.app.as_str() }),
                         (_, kernway_routes::Guard::Unknown) => format!("{} adds it to a builder it is given; this crate has several HttpSecurity policies", r.app),
                     });

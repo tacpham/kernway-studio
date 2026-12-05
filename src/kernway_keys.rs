@@ -236,12 +236,17 @@ fn literals(line: &str) -> Vec<(usize, &str)> {
 /// The keys one source file reads.
 /// The default a doc names: "`auto` (default)", "default false", "Default 10s.",
 /// "(… default 60s)", "Default 10 000", "Default 8 GiB".
-pub fn default_in_doc(doc: &str) -> Option<String> {
-    // "`x` (default)" / "`x` (the default)".
+pub fn default_in_doc(doc: &str, key: &str) -> Option<String> {
+    // "`x` (default)" / "`x` (the default)" — for this key: when the doc names
+    // keys (`server.access-log` = …, `server.access-log.format` = `combined`
+    // (default)), the default is the one of the key named last before it.
     for pat in ["` (default)", "` (the default)"] {
-        if let Some(i) = doc.find(pat) {
-            let start = doc[..i].rfind('`')? + 1;
-            return Some(doc[start..i].to_string());
+        for (i, _) in doc.match_indices(pat) {
+            let Some(start) = doc[..i].rfind('`').map(|s| s + 1) else { continue };
+            let named = doc[..start - 1].split('`').skip(1).step_by(2).filter(|w| is_key(w)).last();
+            if named.is_none_or(|k| k == key) {
+                return Some(doc[start..i].to_string());
+            }
         }
     }
     let lower = doc.to_ascii_lowercase();
@@ -448,7 +453,7 @@ pub fn scan_file(file: &Path, text: &str, krate: &str, out: &mut Keys) {
             k.doc = d;
         }
         if k.default.is_none() {
-            k.default = default_in_doc(&k.doc);
+            k.default = default_in_doc(&k.doc, &k.key);
         }
     }
 }
@@ -595,13 +600,17 @@ mod tests {
 
     #[test]
     fn a_default_named_in_the_doc_is_taken() {
-        assert_eq!(default_in_doc("The I/O driver: `auto` (default), `epoll`, `uring`.").as_deref(), Some("auto"));
-        assert_eq!(default_in_doc("Pin each shard (`true` / `false`, default false).").as_deref(), Some("false"));
-        assert_eq!(default_in_doc("How long it waits (`90s`; default 60s).").as_deref(), Some("60s"));
-        assert_eq!(default_in_doc("Most open connections. Default 10 000.").as_deref(), Some("10000"));
-        assert_eq!(default_in_doc("Most bytes on disk. Default 8 GiB.").as_deref(), Some("8 GiB"));
-        assert_eq!(default_in_doc("The defaults, with any key applied over them."), None, "\"defaults\" is not \"default\"");
-        assert_eq!(default_in_doc("When the default is not enough, set it."), None);
+        assert_eq!(default_in_doc("The I/O driver: `auto` (default), `epoll`, `uring`.", "server.io_backend").as_deref(), Some("auto"));
+        // A doc of two keys: the default is the one of the key named before it.
+        let two = "`server.access-log` = `stdout` | `stderr` | a file path, and `server.access-log.format` = `combined` (default).";
+        assert_eq!(default_in_doc(two, "server.access-log.format").as_deref(), Some("combined"));
+        assert_eq!(default_in_doc(two, "server.access-log"), None);
+        assert_eq!(default_in_doc("Pin each shard (`true` / `false`, default false).", "a.b").as_deref(), Some("false"));
+        assert_eq!(default_in_doc("How long it waits (`90s`; default 60s).", "a.b").as_deref(), Some("60s"));
+        assert_eq!(default_in_doc("Most open connections. Default 10 000.", "a.b").as_deref(), Some("10000"));
+        assert_eq!(default_in_doc("Most bytes on disk. Default 8 GiB.", "a.b").as_deref(), Some("8 GiB"));
+        assert_eq!(default_in_doc("The defaults, with any key applied over them.", "a.b"), None, "\"defaults\" is not \"default\"");
+        assert_eq!(default_in_doc("When the default is not enough, set it.", "a.b"), None);
     }
 
     #[test]

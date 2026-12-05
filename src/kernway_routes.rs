@@ -37,6 +37,8 @@ pub struct Route {
     pub requires: Option<String>,
     /// Which HttpSecurity guards it.
     pub guard: Guard,
+    /// The handler reads a SecurityContext or a session itself: an open route may still check who asks.
+    pub self_check: bool,
     pub file: PathBuf,
     /// 0-based.
     pub line: usize,
@@ -80,6 +82,8 @@ pub struct Endpoints {
 
 /// The access of a route with no HttpSecurity in front of it.
 pub const OPEN: &str = "public (no HttpSecurity)";
+/// An open route whose handler reads a SecurityContext or a session.
+pub const OPEN_SELF: &str = "public (no HttpSecurity; the handler may check auth itself)";
 /// …of a helper's route when the crate has several policies.
 pub const UNKNOWN: &str = "depends on the app (several HttpSecurity policies)";
 
@@ -90,6 +94,7 @@ impl Endpoints {
     pub fn access(&self, r: &Route) -> (String, Option<String>) {
         let (acc, by) = match &r.guard {
             Guard::Open if r.requires.is_some() => (String::new(), None),
+            Guard::Open if r.self_check => (OPEN_SELF.into(), None),
             Guard::Open => (OPEN.into(), None),
             Guard::Unknown => (UNKNOWN.into(), None),
             Guard::Policy(p) => self.access_in(p, &r.method, &r.path),
@@ -185,8 +190,13 @@ fn roles(arg: &str, text: &str) -> String {
 
 /// The call's text from `(` after `at` to its `)`, on this line and the next few.
 fn call_args(lines: &[&str], n: usize, at: usize) -> String {
+    call_text(lines, n, at, 4)
+}
+
+/// [`call_args`] over up to `more` further lines (a handler closure's whole body).
+fn call_text(lines: &[&str], n: usize, at: usize, more: usize) -> String {
     let mut s = lines[n][at..].to_string();
-    for l in lines.iter().skip(n + 1).take(4) {
+    for l in lines.iter().skip(n + 1).take(more) {
         s.push(' ');
         s.push_str(l.trim());
     }
@@ -232,6 +242,11 @@ fn split_args(args: &str) -> Vec<String> {
         out.push(cur.trim().to_string());
     }
     out
+}
+
+/// Whether handler code reads who asks: a SecurityContext, a session, a cookie.
+fn checks_auth(code: &str) -> bool {
+    ["SecurityContext", "session::", "Session", "cookie"].iter().any(|w| code.contains(w))
 }
 
 /// What a handler argument is, shortly.
@@ -530,8 +545,9 @@ pub fn scan_crate(krate: &str, files: &[(PathBuf, String)], out: &mut Endpoints)
                         None => continue,
                     };
                     let (method, handler) = if m == "metrics" { ("GET".to_string(), "metrics (Prometheus, .metrics())".to_string()) } else { (m.to_ascii_uppercase(), handler_of(&args[1])) };
+                    let self_check = handler == "closure" && checks_auth(&call_text(&s.lines, n, at, 80));
                     apps.push((out.routes.len(), app.as_ref().map(|a| a.1.clone())));
-                    out.routes.push(Route { method, path, computed, handler, app: app.as_ref().map(|a| a.0.clone()).unwrap_or_default(), requires: None, guard: Guard::Open, file: s.file.to_path_buf(), line: n });
+                    out.routes.push(Route { method, path, computed, handler, app: app.as_ref().map(|a| a.0.clone()).unwrap_or_default(), requires: None, guard: Guard::Open, self_check, file: s.file.to_path_buf(), line: n });
                 }
             }
             // HttpSecurity rules, in the policy of the function building them.
@@ -640,7 +656,7 @@ pub fn scan_crate(krate: &str, files: &[(PathBuf, String)], out: &mut Endpoints)
                             }
                         }
                     }
-                    let one = |app: String| Route { method: method.clone(), path: path.clone(), computed: false, handler: format!("{ty}::{name}"), app, requires: requires.clone(), guard: Guard::Open, file: s.file.to_path_buf(), line: at };
+                    let one = |app: String| Route { method: method.clone(), path: path.clone(), computed: false, handler: format!("{ty}::{name}"), app, requires: requires.clone(), guard: Guard::Open, self_check: false, file: s.file.to_path_buf(), line: at };
                     if mounts.is_empty() {
                         apps.push((out.routes.len(), None));
                         out.routes.push(one(String::new()));
@@ -652,6 +668,14 @@ pub fn scan_crate(krate: &str, files: &[(PathBuf, String)], out: &mut Endpoints)
                 }
             }
         }
+    }
+    // A named handler reading a SecurityContext or a session in its body.
+    for r in &mut out.routes[first_routes..] {
+        if r.self_check || r.handler == "closure" {
+            continue;
+        }
+        let name = r.handler.rsplit("::").next().unwrap_or_default();
+        r.self_check = srcs.iter().any(|s| s.spans.iter().any(|f| f.name == name && checks_auth(&s.lines[f.start..=f.end].join("\n"))));
     }
     // Each route's guard: the policy its app layers; an app building itself without one is open; a helper gets the crate's only policy.
     let mine: Vec<String> = out.policies.iter().filter(|p| p.starts_with(&format!("{krate}::"))).cloned().collect();
@@ -926,6 +950,34 @@ pub fn build_app_secured(addr: &str) -> KernwayApp {
         scan_crate("c", &[(PathBuf::from("/k/src/lib.rs"), format!("{lib}{}{helper}", lib.replace("build_app_secured", "other_secured").replace("fn build_app(", "fn zz(")))], &mut e2);
         let x = e2.routes.iter().find(|r| r.path == "/x").unwrap();
         assert_eq!(x.guard, Guard::Unknown);
+    }
+
+    #[test]
+    fn an_open_route_whose_handler_reads_who_asks_says_so() {
+        let lib = r#"
+pub fn build_app(addr: &str) -> KernwayApp {
+    KernwayApp::builder()
+        .get("/protected", move |_req: Request, scope: &RequestScope| {
+            let ctx = scope.get::<SecurityContext>().expect("auth");
+            async move { show(&ctx) }
+        })
+        .get("/me", me)
+        .get("/hello", hello)
+        .build()
+}
+
+async fn me(req: Request) -> Response {
+    match session::read(&req) { Some(u) => ok(u), None => redirect("/login") }
+}
+
+async fn hello(_req: Request) -> Response { ok("hi") }
+"#;
+        let mut e = Endpoints::default();
+        scan_crate("login-htmx", &[(PathBuf::from("/k/src/lib.rs"), lib.to_string())], &mut e);
+        let acc = |p: &str| e.access(e.routes.iter().find(|r| r.path == p).unwrap()).0;
+        assert_eq!(acc("/protected"), OPEN_SELF, "a closure reading a SecurityContext");
+        assert_eq!(acc("/me"), OPEN_SELF, "a named handler reading a session");
+        assert_eq!(acc("/hello"), OPEN);
     }
 
     #[test]
