@@ -184,8 +184,9 @@ pub fn app_config_keys(text: &str, keys: &crate::kernway_keys::Keys) -> Vec<(Str
             if let Some(v) = &k.default {
                 d.push(format!("default {v}"));
             }
-            if let Some(e) = k.env() {
-                d.push(e);
+            match k.env() {
+                Some(e) => d.push(e),
+                None => d.push("no KW_ variable (a key with `-`)".into()),
             }
             d.push(k.krate.clone());
             if !k.doc.is_empty() {
@@ -529,6 +530,11 @@ mod tests {
         assert_eq!(offered, vec![("server.drain_timeout".to_string(), "KW_SERVER__DRAIN_TIMEOUT · kernway-server · `server.drain_timeout`: how long the old process may finish its requests.".to_string())]);
         let all = app_config_keys("", &k);
         assert_eq!(all[1], ("server.port".to_string(), "default 8080 · KW_SERVER__PORT · kernway-server".to_string()));
+        // A key with `-`: no variable can set it, and that is said.
+        let mut k = app_keys();
+        k.keys.push(crate::kernway_keys::ConfigKey { key: "server.access-log".into(), default: None, doc: String::new(), file: "/k/app.rs".into(), line: 0, krate: "kernway-server".into() });
+        let dash = app_config_keys("", &k).into_iter().find(|(key, _)| key == "server.access-log").unwrap();
+        assert_eq!(dash.1, "no KW_ variable (a key with `-`) · kernway-server");
     }
 
     #[test]

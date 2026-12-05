@@ -33,6 +33,8 @@ pub struct Route {
     pub handler: String,
     /// The function adding it (`main`, `build_app_secured`, a helper).
     pub app: String,
+    /// What the handler itself requires (`#[require_role("ADMIN")]` on a controller method): `role ADMIN`.
+    pub requires: Option<String>,
     /// Which HttpSecurity guards it.
     pub guard: Guard,
     pub file: PathBuf,
@@ -84,11 +86,18 @@ pub const UNKNOWN: &str = "depends on the app (several HttpSecurity policies)";
 impl Endpoints {
     /// The access a route gets: the first rule of its app's policy matching
     /// it, else that policy's `any_request`. `(access, the rule's pattern)`.
+    /// A controller method's `#[require_role]` is checked after it: `public, then role ADMIN`.
     pub fn access(&self, r: &Route) -> (String, Option<String>) {
-        match &r.guard {
+        let (acc, by) = match &r.guard {
+            Guard::Open if r.requires.is_some() => (String::new(), None),
             Guard::Open => (OPEN.into(), None),
             Guard::Unknown => (UNKNOWN.into(), None),
             Guard::Policy(p) => self.access_in(p, &r.method, &r.path),
+        };
+        match &r.requires {
+            Some(req) if acc.is_empty() => (format!("{req} (#[require_role])"), by),
+            Some(req) => (format!("{acc}, then {req} (#[require_role])"), by),
+            None => (acc, by),
         }
     }
 
@@ -522,7 +531,7 @@ pub fn scan_crate(krate: &str, files: &[(PathBuf, String)], out: &mut Endpoints)
                     };
                     let (method, handler) = if m == "metrics" { ("GET".to_string(), "metrics (Prometheus, .metrics())".to_string()) } else { (m.to_ascii_uppercase(), handler_of(&args[1])) };
                     apps.push((out.routes.len(), app.as_ref().map(|a| a.1.clone())));
-                    out.routes.push(Route { method, path, computed, handler, app: app.as_ref().map(|a| a.0.clone()).unwrap_or_default(), guard: Guard::Open, file: s.file.to_path_buf(), line: n });
+                    out.routes.push(Route { method, path, computed, handler, app: app.as_ref().map(|a| a.0.clone()).unwrap_or_default(), requires: None, guard: Guard::Open, file: s.file.to_path_buf(), line: n });
                 }
             }
             // HttpSecurity rules, in the policy of the function building them.
@@ -572,6 +581,75 @@ pub fn scan_crate(krate: &str, files: &[(PathBuf, String)], out: &mut Endpoints)
                     out.policies.push(policy.clone());
                 }
                 out.rules.push(Rule { method, pattern, access, policy: policy.clone(), file: s.file.to_path_buf(), line: n });
+            }
+        }
+    }
+    // `#[controller("/users")] impl UserController { #[route(GET, "/{id}")] … }`:
+    // a route per method, under each app mounting it (`.controller(Arc::new(UserController))`).
+    for s in &srcs {
+        for (n, line) in s.lines.iter().enumerate() {
+            let t = line.trim_start();
+            if s.test[n] || !t.starts_with("#[controller(") {
+                continue;
+            }
+            let prefix = literals(t).first().map(|(_, p)| p.to_string()).unwrap_or_default();
+            let Some(k) = (n + 1..s.lines.len().min(n + 4)).find(|&k| s.lines[k].trim_start().starts_with("impl")) else { continue };
+            let after = s.lines[k].trim_start().trim_start_matches("impl").trim_start();
+            let after = if after.starts_with('<') { after[after.find('>').map(|i| i + 1).unwrap_or(0)..].trim_start() } else { after };
+            let ty: String = after.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            if ty.is_empty() {
+                continue;
+            }
+            // The impl block's lines.
+            let mut depth = 0i32;
+            let mut end = k;
+            for (j, l) in s.lines.iter().enumerate().skip(k) {
+                depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+                end = j;
+                if depth <= 0 && l.contains('}') {
+                    break;
+                }
+            }
+            let mut pending: Option<(String, String, usize, Option<String>)> = None;
+            for j in k + 1..=end {
+                let l = s.lines[j].trim_start();
+                if let Some(rest) = l.strip_prefix("#[route(") {
+                    let args = split_args(rest.trim_end().trim_end_matches(")]"));
+                    if let (Some(m), Some(p)) = (args.first(), args.get(1).and_then(|a| literals(a).first().map(|(_, s)| s.to_string()))) {
+                        pending = Some((m.trim().to_ascii_uppercase(), format!("{prefix}{p}"), j, None));
+                    }
+                } else if let Some(rest) = l.strip_prefix("#[require_role(") {
+                    if let (Some(p), Some(r)) = (pending.as_mut(), literals(rest).first()) {
+                        p.3 = Some(format!("role {}", r.1));
+                    }
+                } else if let Some(name) = fn_name(l)
+                    && let Some((method, path, at, requires)) = pending.take()
+                {
+                    // The apps mounting it, else none known.
+                    let mut mounts: Vec<(String, String)> = vec![];
+                    for o in &srcs {
+                        for f in &o.spans {
+                            let body = o.lines[f.start..=f.end].join("\n");
+                            let mounted = body.match_indices(".controller(").any(|(i, _)| {
+                                let call = &body[i..];
+                                let call = &call[..call.find(')').map(|e| (e + 2).min(call.len())).unwrap_or(call.len())];
+                                call.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == ty)
+                            });
+                            if mounted && !mounts.iter().any(|m| m.0 == f.name) {
+                                mounts.push((f.name.clone(), body));
+                            }
+                        }
+                    }
+                    let one = |app: String| Route { method: method.clone(), path: path.clone(), computed: false, handler: format!("{ty}::{name}"), app, requires: requires.clone(), guard: Guard::Open, file: s.file.to_path_buf(), line: at };
+                    if mounts.is_empty() {
+                        apps.push((out.routes.len(), None));
+                        out.routes.push(one(String::new()));
+                    }
+                    for (app, body) in mounts {
+                        apps.push((out.routes.len(), Some(body)));
+                        out.routes.push(one(app));
+                    }
+                }
             }
         }
     }
@@ -851,6 +929,57 @@ pub fn build_app_secured(addr: &str) -> KernwayApp {
     }
 
     #[test]
+    fn controller_methods_are_routes_of_each_app_mounting_them() {
+        let lib = r#"
+pub struct UserController;
+
+#[controller("/users")]
+impl UserController {
+    /// Public.
+    #[route(GET, "/{id}")]
+    async fn get_user(&self, req: Request) -> Response {
+        ok()
+    }
+
+    /// Admin-only.
+    #[route(DELETE, "/{id}")]
+    #[require_role("ADMIN")]
+    async fn delete_user(&self, req: Request) -> Response {
+        ok()
+    }
+}
+
+pub fn build_app(addr: &str) -> KernwayApp {
+    KernwayApp::builder().bind(addr).controller(Arc::new(UserController)).build()
+}
+
+pub fn build_app_secured(addr: &str) -> KernwayApp {
+    let security = HttpSecurity::new()
+        .permit_all("/users/**")
+        .build();
+    KernwayApp::builder()
+        .controller(Arc::new(UserController))
+        .layer(security)
+        .build()
+}
+"#;
+        let mut e = Endpoints::default();
+        scan_crate("hello-controller", &[(PathBuf::from("/k/src/lib.rs"), lib.to_string())], &mut e);
+        let rows: Vec<(String, String, String, String, String)> = e.routes.iter().map(|r| (r.method.clone(), r.path.clone(), r.handler.clone(), r.app.clone(), e.access(r).0)).collect();
+        assert_eq!(
+            rows,
+            [
+                ("GET", "/users/{id}", "UserController::get_user", "build_app", OPEN),
+                ("GET", "/users/{id}", "UserController::get_user", "build_app_secured", "public"),
+                ("DELETE", "/users/{id}", "UserController::delete_user", "build_app", "role ADMIN (#[require_role])"),
+                ("DELETE", "/users/{id}", "UserController::delete_user", "build_app_secured", "public, then role ADMIN (#[require_role])"),
+            ]
+            .map(|(a, b, c, d, f)| (a.to_string(), b.to_string(), c.to_string(), d.to_string(), f.to_string()))
+        );
+        assert_eq!(e.routes[0].line, 6, "the #[route] line");
+    }
+
+    #[test]
     fn ant_patterns_match_as_kernway_server_does() {
         assert!(path_matches("/**", "/a/b"));
         assert!(path_matches("/a/**", "/a") && path_matches("/a/**", "/a/b/c") && !path_matches("/a/**", "/ab"));
@@ -871,4 +1000,5 @@ pub fn build_app_secured(addr: &str) -> KernwayApp {
         assert_eq!(member_crates(&m), [("joypos".to_string(), PathBuf::from("/p/joy/crates/joypos/src"))]);
     }
 }
+
 

@@ -568,7 +568,7 @@ impl Module for Kernway {
                     Some(root) => {
                         let k = kernway_keys::keys_of(&root);
                         let f = a["filter"].as_str().unwrap_or("");
-                        let keys: Vec<J> = k.keys.iter().filter(|x| x.key.contains(f)).map(|x| json!({ "key": x.key, "default": x.default, "env": x.env(), "doc": x.doc, "crate": x.krate, "file": x.file, "line": x.line + 1 })).collect();
+                        let keys: Vec<J> = k.keys.iter().filter(|x| x.key.contains(f)).map(|x| json!({ "key": x.key, "default": x.default, "env": x.env(), "env_note": if x.env().is_none() { Some("a key with `-` cannot be set from a KW_ environment variable (KW_A__B_C is a.b_c): set it in application.properties") } else { None }, "doc": x.doc, "crate": x.krate, "file": x.file, "line": x.line + 1 })).collect();
                         Ok(json!({ "workspace": root, "keys": keys, "prefixes": k.prefixes }))
                     }
                 }))

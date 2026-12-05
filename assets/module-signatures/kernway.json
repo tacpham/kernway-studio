@@ -6,8 +6,8 @@
     "name": "tacpham",
     "email": "tac.pham.programmer@gmail.com"
   },
-  "digest": "sha256:21b27f50fdeda2a6b9e6d793a013fce40289798b59420b739e02c0f62a5cb874",
+  "digest": "sha256:dd2d5663a8e04ddd0b9591ee196e15bca6a71c68a0eb2b7b3b3ece8cc10eec3b",
   "key": "58fbb925d6af114bf12e1c76d6b88f7eefef92d3c2ac64acca6f1ddac3a98a88",
-  "signed_at": 1796501226,
-  "signature": "c5b38d707c0de2717cd41b5aad5935fd81ad726582349de0808499973c97639862ebfc697f9c63b4635564d463d6b66af64037124ea92e5daf81afaa9549fd04"
+  "signed_at": 1796501396,
+  "signature": "1267d950eb4d336a85c43bf9f9024bb3ac8c9f2b28da6ae34ff28e9380b9eb4b0b666430466316d4a252690e743c03af003c24ad30c9cad52cd90f4162b9c70d"
 }
