@@ -40,6 +40,9 @@ pub(super) enum TreeAct {
     LocalHistory(PathBuf),
     /// A module's item.
     Module(&'static str, crate::module::Command),
+    /// Read the tree again from disk (what was created or deleted outside
+    /// kernway).
+    Reload,
 }
 
 /// What a tab's menu chose.
@@ -117,6 +120,9 @@ impl App {
         if text_item(ui, &format!("Find in Files…  {}", if cfg!(target_os = "macos") { "⇧⌘F" } else { "Ctrl+Shift+F" }), true) {
             pick(TreeAct::FindIn(dir.clone()), ui);
         }
+        if text_item(ui, "Reload from Disk", true) {
+            pick(TreeAct::Reload, ui);
+        }
         ui.separator();
         if self.local_history_item(ui) {
             pick(TreeAct::LocalHistory(path.to_path_buf()), ui);
@@ -131,6 +137,11 @@ impl App {
     pub(super) fn tree_apply(&mut self, ctx: &egui::Context, a: TreeAct) {
         match a {
             TreeAct::Op(op) => self.file_op = Some(op),
+            TreeAct::Reload => {
+                if let Some(p) = &mut self.project {
+                    p.refresh();
+                }
+            }
             TreeAct::Module(m, c) => self.run_module_command(m, &c),
             TreeAct::Open(p) => {
                 self.open_file(&p);

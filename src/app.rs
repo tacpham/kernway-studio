@@ -1118,7 +1118,9 @@ impl App {
 
     /// A tool window's title bar: its title, then (right to left) Hide,
     /// Collapse, Expand and its own actions. Returns what was clicked.
-    fn tool_header(ui: &mut egui::Ui, title: &str, maximized: bool, extra: impl FnOnce(&mut egui::Ui)) -> HeaderClick {
+    /// `maximized` None: no Collapse / Expand (a narrow panel such as the
+    /// Project tree, which has no use for filling the window).
+    fn tool_header(ui: &mut egui::Ui, title: &str, maximized: Option<bool>, extra: impl FnOnce(&mut egui::Ui)) -> HeaderClick {
         let mut click = HeaderClick::None;
         ui.horizontal(|ui| {
             ui.set_height(28.0);
@@ -1129,11 +1131,13 @@ impl App {
                 if chrome::icon_button(ui, Icon::Hide, "Hide", true).clicked() {
                     click = HeaderClick::Hide;
                 }
-                if chrome::icon_button(ui, Icon::Restore, if maximized { "Collapse: back to its place, at its default size" } else { "Collapse: back to its default size" }, true).clicked() {
-                    click = HeaderClick::Collapse;
-                }
-                if chrome::icon_button(ui, Icon::Maximize, "Expand: fill the whole window (Collapse puts it back)", !maximized).clicked() {
-                    click = HeaderClick::Expand;
+                if let Some(maximized) = maximized {
+                    if chrome::icon_button(ui, Icon::Restore, if maximized { "Collapse: back to its place, at its default size" } else { "Collapse: back to its default size" }, true).clicked() {
+                        click = HeaderClick::Collapse;
+                    }
+                    if chrome::icon_button(ui, Icon::Maximize, "Expand: fill the whole window (Collapse puts it back)", !maximized).clicked() {
+                        click = HeaderClick::Expand;
+                    }
                 }
                 extra(ui);
             });
@@ -1220,7 +1224,7 @@ impl App {
         let mut new_op: Option<context_menus::FileOp> = None;
         let mac = cfg!(target_os = "macos");
         let maximized = self.layout.maximized == Some(state::Area::Project);
-        let hide = Self::tool_header(ui, "Project", maximized, |ui| {
+        let hide = Self::tool_header(ui, "Project", maximized.then_some(true), |ui| {
             // Right-to-left: rendered in reverse visual order.
             let more = chrome::icon_button(ui, Icon::More, "Options", true);
             egui::Popup::menu(&more).show(|ui| {
@@ -1229,6 +1233,9 @@ impl App {
                     refresh = true;
                 }
             });
+            if chrome::icon_button(ui, Icon::Refresh, "Reload from Disk: what was created or deleted outside kernway", true).clicked() {
+                refresh = true;
+            }
             if chrome::icon_button(ui, Icon::CollapseAll, "Collapse All", true).clicked() {
                 collapse_all = true;
             }
@@ -1759,7 +1766,7 @@ impl App {
         };
         let module = (self.layout.bottom == BottomTab::Module).then(|| self.layout.module_bottom.clone()).flatten();
         let maximized = self.layout.maximized == Some(state::Area::Bottom);
-        let click = Self::tool_header(ui, title, maximized, |ui| {
+        let click = Self::tool_header(ui, title, Some(maximized), |ui| {
             if let Some(id) = &module {
                 self.modules_tool_window_actions(id, ui);
             }
