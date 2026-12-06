@@ -68,6 +68,7 @@ mod image_view;
 mod goto;
 mod templates_ui;
 mod code_index_ui;
+mod tools_ui;
 mod host;
 mod intel;
 use intel::{code_insight, code_nav, completion, refactor_keys, reformat, structure};
@@ -102,6 +103,8 @@ pub struct App {
     templates: templates_ui::TemplatesUi,
     /// The Code Index dialog and the status bar's suggestion of a folder to link.
     code_index: code_index_ui::CodeIndexUi,
+    /// Tools ▸ Downloaded Tools…
+    tools: tools_ui::ToolsUi,
     rename: Option<refactor_keys::RenameUi>,
     structure: structure::Structure,
     /// Files opened lately, most recent first (⌘E).
@@ -181,6 +184,7 @@ impl App {
             goto: Default::default(),
             templates: Default::default(),
             code_index: Default::default(),
+            tools: Default::default(),
             rename: None,
             structure: Default::default(),
             recent: vec![],
@@ -1154,6 +1158,7 @@ impl App {
         self.goto_window(ctx);
         self.templates_window(ctx);
         self.code_index_dialog(ctx);
+        self.tools_dialog(ctx);
         self.rename_window(ctx);
         self.structure_window(ctx);
         self.goto_track_recent();

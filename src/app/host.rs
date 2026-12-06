@@ -309,13 +309,20 @@ impl App {
         }
     }
 
-    /// The menus after Tools: Tools if a module lists something there, then
+    /// Tools (Downloaded Tools…, then what the modules list there), then
     /// the modules' own menus, in the order they first appear.
     pub(super) fn menu_bar_module_menus(&mut self, ui: &mut egui::Ui) {
         let cmds = self.module_commands();
-        if cmds.iter().any(|(_, c)| c.menu == Some(Menu::Tools)) {
-            crate::chrome::submenu_row(ui, crate::chrome::Lead::Text, "Tools", |ui| self.menu_bar_module_items(ui, Menu::Tools));
-        }
+        crate::chrome::submenu_row(ui, crate::chrome::Lead::Text, "Tools", |ui| {
+            if ui.button("Downloaded Tools…").on_hover_text("The language servers and debuggers kernway downloaded: their size, delete what you no longer use").clicked() {
+                ui.close();
+                self.open_tools_dialog();
+            }
+            if cmds.iter().any(|(_, c)| c.menu == Some(Menu::Tools)) {
+                ui.separator();
+                self.menu_bar_module_items(ui, Menu::Tools);
+            }
+        });
         let mut own: Vec<&'static str> = vec![];
         for (_, c) in &cmds {
             if let Some(Menu::Own(n)) = c.menu

@@ -179,10 +179,59 @@ pub(super) struct Goto {
     items: Vec<Item>,
     items_for: Option<(Tab, String, usize, usize, usize)>,
     scroll_to_sel: bool,
-    /// Shift taps for ⇧⇧ (the time of the last one).
-    last_shift: Option<f64>,
-    shift_down: bool,
-    shift_clean: bool,
+    /// Shift taps for ⇧⇧.
+    shift_taps: ShiftTaps,
+}
+
+/// ⇧⇧ as IntelliJ reads it: Shift pressed again soon after it was let go
+/// (the gap between the taps counts, not how long each is held), nothing
+/// else pressed meanwhile. Fed every input event in order, so two quick
+/// taps in one frame count too.
+#[derive(Default)]
+pub(super) struct ShiftTaps {
+    down: bool,
+    /// Only Shift since it went down.
+    clean: bool,
+    /// This press came soon after a clean tap.
+    second: bool,
+    /// When the last clean tap was let go.
+    released: Option<f64>,
+}
+
+/// The longest gap between the two taps (seconds).
+const SHIFT_GAP: f64 = 0.5;
+
+impl ShiftTaps {
+    /// One input event at `now`; true when it ends a ⇧⇧.
+    pub(super) fn feed(&mut self, e: &egui::Event, now: f64) -> bool {
+        match e {
+            egui::Event::ModifiersChanged(m) => {
+                let others = m.command || m.mac_cmd || m.alt || m.ctrl;
+                if m.shift && !self.down {
+                    self.down = true;
+                    self.clean = !others;
+                    self.second = self.clean && self.released.is_some_and(|t| now - t <= SHIFT_GAP);
+                } else if m.shift && others {
+                    self.clean = false;
+                } else if !m.shift && self.down {
+                    self.down = false;
+                    if self.clean && self.second {
+                        *self = Self::default();
+                        return true;
+                    }
+                    self.released = self.clean.then_some(now);
+                }
+                false
+            }
+            egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::PointerButton { .. } => {
+                self.clean = false;
+                self.second = false;
+                self.released = None;
+                false
+            }
+            _ => false,
+        }
+    }
 }
 
 /// How many of each kind All shows before "more".
@@ -305,25 +354,15 @@ impl App {
         g.files_root = Some(root);
     }
 
-    /// ⇧⇧: two Shift taps (nothing else pressed) within about a double-click (550 ms).
+    /// ⇧⇧: Search Everywhere (see [`ShiftTaps`]).
     pub(super) fn goto_double_shift(&mut self, ctx: &egui::Context) {
-        let (shift, others, now) = ctx.input(|i| (i.modifiers.shift, i.modifiers.command || i.modifiers.alt || i.modifiers.ctrl || i.events.iter().any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::PointerButton { .. })), i.time));
-        let g = &mut self.goto;
-        if shift && !g.shift_down {
-            g.shift_down = true;
-            g.shift_clean = !others;
-        } else if shift && others {
-            g.shift_clean = false;
-        } else if !shift && g.shift_down {
-            g.shift_down = false;
-            if g.shift_clean {
-                if g.last_shift.is_some_and(|t| now - t < 0.55) {
-                    g.last_shift = None;
-                    self.goto_open(Tab::All);
-                    return;
-                }
-                g.last_shift = Some(now);
-            }
+        let (events, now) = ctx.input(|i| (i.events.clone(), i.time));
+        let mut open = false;
+        for e in &events {
+            open |= self.goto.shift_taps.feed(e, now);
+        }
+        if open {
+            self.goto_open(Tab::All);
         }
     }
 
@@ -876,5 +915,38 @@ impl App {
     /// The popup's tab (for the tests).
     pub fn goto_tab_for_test(&self) -> String {
         format!("{:?}", self.goto.tab)
+    }
+}
+
+#[cfg(test)]
+mod shift_tests {
+    use super::*;
+
+    fn m(shift: bool, cmd: bool) -> egui::Event {
+        egui::Event::ModifiersChanged(egui::Modifiers { shift, command: cmd, mac_cmd: cmd, ..Default::default() })
+    }
+
+    /// Feed (event, time) in order; at which of them ⇧⇧ fired.
+    fn run(seq: &[(egui::Event, f64)]) -> Vec<usize> {
+        let mut t = ShiftTaps::default();
+        seq.iter().enumerate().filter_map(|(i, (e, now))| t.feed(e, *now).then_some(i)).collect()
+    }
+
+    /// Purpose: ⇧⇧ opens Search Everywhere as in IntelliJ — the gap
+    /// between the taps counts, not how long each is held; anything else
+    /// pressed in between, or a slow second tap, does not.
+    /// Input: taps held 0.4 s with a 0.2 s gap (release to release 0.6 s:
+    /// what the old check refused); both taps in one frame; Shift, A,
+    /// Shift; ⌘⇧ then Shift; a second tap 0.8 s after the first.
+    /// Expected: fired at the second release in the first two; not in the
+    /// others.
+    #[test]
+    fn double_shift_is_read_as_intellij_does() {
+        assert_eq!(run(&[(m(true, false), 0.0), (m(false, false), 0.4), (m(true, false), 0.6), (m(false, false), 1.0)]), [3]);
+        assert_eq!(run(&[(m(true, false), 5.0), (m(false, false), 5.0), (m(true, false), 5.0), (m(false, false), 5.0)]), [3]);
+        let a = egui::Event::Text("A".into());
+        assert!(run(&[(m(true, false), 0.0), (m(false, false), 0.1), (a, 0.15), (m(true, false), 0.2), (m(false, false), 0.3)]).is_empty());
+        assert!(run(&[(m(true, true), 0.0), (m(false, false), 0.1), (m(true, false), 0.2), (m(false, false), 0.3)]).is_empty());
+        assert!(run(&[(m(true, false), 0.0), (m(false, false), 0.1), (m(true, false), 0.9), (m(false, false), 1.0)]).is_empty());
     }
 }

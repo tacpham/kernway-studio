@@ -70,7 +70,7 @@ pub(super) fn reveal(p: &Path) {
     let _ = studio_sys::process::command("xdg-open").arg(p.parent().unwrap_or(p)).spawn();
 }
 
-fn reveal_label() -> &'static str {
+pub(super) fn reveal_label() -> &'static str {
     if cfg!(target_os = "macos") {
         "Reveal in Finder"
     } else if cfg!(windows) {
