@@ -32,6 +32,46 @@
 use serde_json::{Map, Value as J, json};
 use std::path::{Path, PathBuf};
 
+/// `p` canonicalized, but without Windows' `\\?\` verbatim prefix on a plain
+/// drive path (`\\?\C:\x` → `C:\x`) — so a project root is shown in the title
+/// bar and project menu, stored in the recent list, and compared with
+/// `starts_with`, the way the person typed it rather than as an extended-length
+/// path. A verbatim path that truly needs the prefix (a UNC share, an
+/// over-long path) is left as is, and off Windows this only canonicalizes.
+/// Falls back to `p` unchanged when it cannot be canonicalized yet (the path
+/// does not exist) — the same tolerance the old `canonicalize().unwrap_or(p)`
+/// had. Use it, not a bare `canonicalize`, wherever a project root or a path
+/// compared against one is resolved, so the roots stay in one form.
+pub fn real(p: &Path) -> PathBuf {
+    let canon = p.canonicalize();
+    strip_verbatim(canon.as_deref().unwrap_or(p))
+}
+
+#[cfg(windows)]
+fn strip_verbatim(p: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let mut comps = p.components();
+    if let Some(Component::Prefix(pre)) = comps.next() {
+        if let Prefix::VerbatimDisk(drive) = pre.kind() {
+            // Rebuild "C:\rest" from "\\?\C:\rest" component by component, so a
+            // non-UTF-8 name in the path survives intact.
+            let mut out = PathBuf::from(format!("{}:\\", drive as char));
+            for c in comps {
+                if !matches!(c, Component::RootDir) {
+                    out.push(c.as_os_str());
+                }
+            }
+            return out;
+        }
+    }
+    p.to_path_buf()
+}
+
+#[cfg(not(windows))]
+fn strip_verbatim(p: &Path) -> PathBuf {
+    p.to_path_buf()
+}
+
 pub const DIR: &str = ".kernway";
 pub const LAUNCH: &str = "launch.json";
 pub const PROJECT: &str = "project.json";

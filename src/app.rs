@@ -241,7 +241,7 @@ impl App {
         }
         for (f, l) in bps_cli {
             if app.open_file(&f).is_some() {
-                let f = f.canonicalize().unwrap_or(f);
+                let f = crate::workspace::real(&f);
                 app.mods.pending_cli.push(("debug.toggle_breakpoint", serde_json::json!({ "path": f, "line": l })));
             }
         }
@@ -273,7 +273,7 @@ impl App {
         if app.project.is_none() && app.tabs.is_empty() {
             let last = PathBuf::from(app.settings.last_project.trim());
             // (Not when another window has it: a second window starts empty.)
-            if !app.settings.last_project.trim().is_empty() && last.is_dir() && !scratch::is_scratch(&last) && crate::automation::server::window_with(&last.canonicalize().unwrap_or(last.clone())).is_none() {
+            if !app.settings.last_project.trim().is_empty() && last.is_dir() && !scratch::is_scratch(&last) && crate::automation::server::window_with(&crate::workspace::real(&last)).is_none() {
                 app.open_folder(last);
             }
         }
@@ -291,7 +291,7 @@ impl App {
     // ---------------- files ----------------
 
     fn open_folder(&mut self, p: PathBuf) {
-        let p = p.canonicalize().unwrap_or(p);
+        let p = crate::workspace::real(&p);
         // Uncommitted database changes (and whatever else a module must ask
         // about) are asked about before the project closes.
         if self.project.as_ref().is_some_and(|pr| pr.root != p) && !self.modules_may_leave(&crate::module::Leave::Open(p.clone())) {
@@ -441,7 +441,7 @@ impl App {
     }
 
     fn open_file(&mut self, p: &Path) -> Option<usize> {
-        let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let p = crate::workspace::real(p);
         if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(&p)) {
             self.active = i;
             // Changed on disk meanwhile (an agent, git, another editor): the tab follows.
@@ -1099,7 +1099,7 @@ impl App {
     /// (IntelliJ "Select Opened File").
     fn locate_in_tree(&mut self, file: Option<PathBuf>) {
         let (Some(file), Some(proj)) = (file, &self.project) else { return };
-        let file = file.canonicalize().unwrap_or(file);
+        let file = crate::workspace::real(&file);
         if !file.starts_with(&proj.root) {
             self.status = "File is outside the project".into();
             return;

@@ -169,7 +169,7 @@ const START_WAIT: Duration = Duration::from_secs(60);
 fn call_window(tool: &str, args: &J) -> Result<J, String> {
     let mut args = args.clone();
     let cwd = std::env::current_dir().ok();
-    let project = target(&mut args, cwd.as_deref()).map(|p| p.canonicalize().unwrap_or(p));
+    let project = target(&mut args, cwd.as_deref()).map(|p| crate::workspace::real(&p));
     let auto = server::auto_from_env();
     let deadline = Instant::now() + START_WAIT;
     let mut opened = false;
