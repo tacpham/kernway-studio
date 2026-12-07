@@ -52,8 +52,12 @@ pub fn main() -> eframe::Result {
     crate::applog::init();
     // Files opened with kernway from Finder: their handler must be there before
     // AppKit finishes launching (a file can be what launches kernway).
+    // The Dock icon's New Window too.
     #[cfg(target_os = "macos")]
-    crate::macos_open::register();
+    {
+        crate::macos_open::register();
+        crate::macos_dock::register();
+    }
     // Debug adapters (and the programs they ran) left by a kernway that was
     // force-quit or crashed: kill them in the background.
     std::thread::spawn(crate::dap::transport::orphans::reap);

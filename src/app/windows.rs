@@ -115,19 +115,27 @@ impl App {
     }
 }
 
-/// A new kernway process on `p` (the same edition as this one).
 fn start_window_on(p: &Path) -> std::io::Result<()> {
+    start_window(Some(p))
+}
+
+/// A new kernway process (the same edition as this one) on `p`, or empty
+/// (the welcome screen) — File ▸ New Window, the Dock icon's New Window.
+pub fn start_window(p: Option<&Path>) -> std::io::Result<()> {
     use std::process::Stdio;
     let exe = std::env::current_exe()?;
     let mut cmd = match crate::automation::mcp::app_bundle(&exe) {
         Some(app) if cfg!(target_os = "macos") => {
             let mut c = studio_sys::process::command("/usr/bin/open");
-            c.arg("-n").arg(app).arg("--args").arg(p);
+            c.arg("-n").arg(app);
+            if let Some(p) = p {
+                c.arg("--args").arg(p);
+            }
             c
         }
         _ => {
             let mut c = studio_sys::process::command(&exe);
-            c.arg(p);
+            c.args(p);
             c
         }
     };

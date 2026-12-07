@@ -61,6 +61,7 @@ mod scratch;
 mod windows;
 mod state;
 pub use scratch::scratch_root_for_test;
+pub use windows::start_window;
 mod editor_menu;
 mod find_bar;
 mod find_files;
@@ -780,6 +781,14 @@ impl App {
                 && let Some(p) = rfd::FileDialog::new().pick_folder()
             {
                 self.open_project(p);
+            }
+            // Another window, empty (the Dock icon's menu has it too on macOS).
+            if ui.button("New Window").on_hover_text("Open another kernway window").clicked() {
+                ui.close();
+                match start_window(None) {
+                    Ok(()) => self.status = "Opening a new window…".into(),
+                    Err(e) => self.status = format!("Could not open a new window: {e}"),
+                }
             }
             // Projects opened before, newest first (IntelliJ's File ▸ Open Recent).
             if !self.settings.recent_projects.is_empty() {

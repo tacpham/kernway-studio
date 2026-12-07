@@ -94,6 +94,8 @@ pub mod macos_quit;
 #[cfg(target_os = "macos")]
 pub mod macos_open;
 #[cfg(target_os = "macos")]
+pub mod macos_dock;
+#[cfg(target_os = "macos")]
 pub mod macos_dialog;
 #[cfg(windows)]
 pub mod windows_dialog;
