@@ -790,6 +790,22 @@ impl App {
                     Err(e) => self.status = format!("Could not open a new window: {e}"),
                 }
             }
+            // Relaunch: reopen this same project in a fresh process and close this
+            // window. On macOS it `open -n`s the installed bundle, so a newly
+            // installed update is picked up — the one-click "Restart to update".
+            // The tabs and the agent session come back as the project reopens.
+            if let Some(root) = self.project.as_ref().map(|p| p.root.clone())
+                && ui.button("Relaunch").on_hover_text("Reopen this project in a fresh window — picks up an installed update; this window closes").clicked()
+            {
+                ui.close();
+                match start_window(Some(root.as_path())) {
+                    Ok(()) => {
+                        self.status = "Relaunching…".into();
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => self.status = format!("Could not relaunch: {e}"),
+                }
+            }
             // Projects opened before, newest first (IntelliJ's File ▸ Open Recent).
             if !self.settings.recent_projects.is_empty() {
                 let mut open: Option<PathBuf> = None;
