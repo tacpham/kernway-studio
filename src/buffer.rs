@@ -57,6 +57,16 @@ pub const MAX_DISPLAY_LINE: usize = 8_000;
 /// One checkpoint every N lines in the sparse line index.
 const CHECKPOINT: u64 = 64;
 
+/// A document version no other document, and no other state of this one,
+/// has had. Versions used to count from 0 per document, so a file reloaded
+/// from disk (a new document, version 0) matched what caches keyed by version
+/// had kept for the old text: the Markdown preview showed the file before it
+/// was changed and refreshed.
+fn next_version() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 // ---- Storage kinds ----
 
 /// Backing store of a [`Document`].
@@ -245,7 +255,7 @@ impl Document {
             saved: Some(r.clone()),
             storage: Storage::Rope(r),
             dirty: false,
-            version: 0,
+            version: next_version(),
             undo: vec![],
             redo: vec![],
             last_edit_kind: 0,
@@ -394,7 +404,7 @@ impl Document {
 
     fn touch(&mut self) {
         self.dirty = true;
-        self.version += 1;
+        self.version = next_version();
     }
 
     /// Restore the previous snapshot; returns the cursor to restore.

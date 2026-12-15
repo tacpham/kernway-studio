@@ -473,15 +473,33 @@ fn block(ui: &mut egui::Ui, b: &Block, depth: usize) {
                     egui::Grid::new(("md-table", b.line)).striped(true).spacing([GAP, 6.0]).show(ui, |ui| {
                         let cell = |ui: &mut egui::Ui, k: usize, c: &Inline, strong: bool| {
                             let w = widths.get(k).copied().unwrap_or(0.0);
+                            // `:-:` centres a column, `-:` puts it on the right: a cell
+                            // narrower than its column moves over by the room left.
+                            let (own, _) = inline_width(ui, c, 14.0);
+                            let pad = match aligns.get(k) {
+                                Some(pulldown_cmark::Alignment::Center) => (w - own).max(0.0) / 2.0,
+                                Some(pulldown_cmark::Alignment::Right) => (w - own).max(0.0),
+                                _ => 0.0,
+                            };
                             // Grows with its wrapped lines, so the grid's row is as tall as its tallest cell.
                             ui.vertical(|ui| {
                                 ui.set_width(w);
                                 ui.set_max_width(w);
-                                inline_in(ui, c, 14.0, strong, true);
+                                if pad > 0.5 {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 0.0;
+                                        ui.add_space(pad);
+                                        ui.vertical(|ui| {
+                                            ui.set_max_width(w - pad);
+                                            inline_in(ui, c, 14.0, strong, true);
+                                        });
+                                    });
+                                } else {
+                                    inline_in(ui, c, 14.0, strong, true);
+                                }
                             });
                         };
                         for (k, c) in head.iter().enumerate() {
-                            let _ = aligns.get(k);
                             cell(ui, k, c, true);
                         }
                         ui.end_row();

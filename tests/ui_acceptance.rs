@@ -5836,6 +5836,30 @@ fn markdown_tables_keep_their_words_whole() {
     }
 }
 
+/// A Markdown file changed on disk and reloaded: the preview shows the new
+/// text. A reloaded file is a new document, and versions used to restart at
+/// 0, so the preview's cache (kept per version) still showed the old text.
+#[test]
+fn markdown_preview_follows_a_file_reloaded_from_disk() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("md-reload");
+    let dir = ui.home.join("docs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("notes.md");
+    std::fs::write(&f, "# Before\n").unwrap();
+    ui.harness.state_mut().open_folder_for_test(dir.clone());
+    ui.harness.state_mut().open_file_for_test(&f);
+    mcp(&mut ui, "markdown_set_view", serde_json::json!({ "view": "Preview", "path": f.display().to_string() })).unwrap();
+    ui.frames(4);
+    let blocks = |ui: &mut Ui| mcp(ui, "markdown_state", serde_json::json!({})).unwrap()["active"]["blocks"].clone();
+    assert_eq!(blocks(&mut ui), serde_json::json!(["# Before"]));
+    std::fs::write(&f, "# After\n").unwrap();
+    // Opening it again finds it changed on disk and reloads it.
+    ui.harness.state_mut().open_file_for_test(&f);
+    ui.frames(4);
+    assert_eq!(blocks(&mut ui), serde_json::json!(["# After"]), "the preview shows the reloaded text");
+}
+
 /// Opening another project closes the files of the one left (saved first),
 /// and they come back when it is opened again.
 #[test]
