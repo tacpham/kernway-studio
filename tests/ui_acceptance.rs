@@ -6039,6 +6039,10 @@ fn file_open_recent_lists_and_reopens_previous_projects() {
     assert!(!ui.has("gone  (missing — click to remove)"), "and off the menu");
     ui.harness.get_by_label("alpha").click();
     ui.frames(4);
+    // File ▸ Open Projects In is "Ask Each Time" by default: this window.
+    assert!(ui.has("This Window"), "asks where to open it");
+    ui.harness.get_by_label("This Window").click();
+    ui.frames(4);
     let settings = std::fs::read_to_string(kernway::settings::config_dir().unwrap().join("settings.txt")).unwrap();
     let recent: Vec<&str> = settings.lines().filter_map(|l| l.strip_prefix("recent_project=")).collect();
     // (macOS writes the real path: /private/var/… for /var/….)
@@ -6631,6 +6635,9 @@ const MENU_CASES: &[MenuCase] = &[
     case("File", "Open File…", Project, Skip("OS file picker (a person answers it): Ultimate flow"), "open a file from disk"),
     case("File", "Open Folder…", Project, Skip("OS folder picker: Ultimate flow"), "open another project"),
     case("File", "Open Recent", Project, Shows("Clear Recently Opened"), "the recent projects submenu"),
+    case("File", "New Window", Project, Skip("starts another copy of the app: a process, not this window"), "open another kernway window"),
+    case("File", "Open Projects In", Project, Shows("Ask Each Time"), "where an opened project goes: this window, a new one, or ask"),
+    case("File", "Relaunch", Project, Skip("closes this window and starts a fresh one: a process"), "pick up an installed update"),
     case("File", "Set master password…", Project, Skip("person-only dialog: vault tests"), "protect the project's secrets"),
     case("File", "Save", Project, Disabled, "nothing to save without an open file"),
     case("File", "Save", File, Enabled, "saves the open file"),
