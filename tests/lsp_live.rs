@@ -402,7 +402,8 @@ fn kwl_lsp() {
 
 /// `kwl lsp` type checking (kernway-lang bb4cdeb): a type error in the open
 /// file, a type error in a file never opened (the whole folder is checked),
-/// Go to Declaration of a call, and hover with an expression's type.
+/// Go to Declaration of a call, and hover with an expression's type and a
+/// declared name's inferred one.
 #[test]
 fn kwl_lsp_types() {
     let server = Server::Kwl;
@@ -445,6 +446,10 @@ fn kwl_lsp_types() {
     let a = find(text, "return a + b", "a");
     let v = ask(&mut c, "textDocument/hover", lsp::position_params(&f, text, a.0, a.1), Duration::from_secs(20));
     assert!(v.to_string().contains("i32"), "a is an i32: {v}");
+    // And on a declared name, its inferred type (kernway-lang 5fee3a9).
+    let x = find(text, "var x", "x");
+    let v = ask(&mut c, "textDocument/hover", lsp::position_params(&f, text, x.0, x.1), Duration::from_secs(20));
+    assert!(v.to_string().contains("x: i32"), "x is inferred an i32: {v}");
     c.shutdown();
     let _ = std::fs::remove_dir_all(&d);
 }
