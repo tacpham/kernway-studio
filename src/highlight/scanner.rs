@@ -118,6 +118,30 @@ pub(super) const SWIFT: Syntax = Syntax {
     json: false,
 };
 
+/// kernway-lang: as its TextMate grammar (editors/kernway.tmLanguage.json)
+/// colours it — `@Annotations`, capitalised names are types, `'c'` is a
+/// character, numbers may carry a type suffix (`12u8`).
+pub(super) const KERNWAY: Syntax = Syntax {
+    lang: Lang::Kernway,
+    kws: &[
+        "if", "else", "for", "while", "break", "continue", "return", "switch", "case", "try", "catch", "throw", "seq", "scope", "import", "new",
+        "as", "unsafe", "throws", "extends", "implements", "in", "by", "class", "interface", "extend", "var", "void", "const", "public", "private",
+        "inout", "none", "true", "false", "this",
+    ],
+    types: &["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "usize", "isize", "f32", "f64", "bool", "char"],
+    line: &["//"],
+    block: true,
+    triple: false,
+    triple_sq: false,
+    backtick: false,
+    single_string: false,
+    ann: Ann::At,
+    bang_macro: false,
+    cap_types: true,
+    prefixes: &[],
+    json: false,
+};
+
 pub(super) const C: Syntax = Syntax {
     lang: Lang::C,
     kws: &[

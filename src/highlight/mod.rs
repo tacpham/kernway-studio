@@ -82,6 +82,8 @@ pub enum Lang {
     Properties,
     Yaml,
     Sql,
+    /// kernway-lang (`.kwl`, `.kwli` interfaces).
+    Kernway,
     Log,
     Plain,
 }
@@ -113,6 +115,7 @@ impl Lang {
             "sh" | "bash" | "zsh" | "ksh" | "command" => Lang::Shell,
             "s" | "asm" | "nasm" | "yasm" | "inc" | "a51" | "x86" | "arm" => Lang::Asm,
             "kt" | "kts" => Lang::Kotlin,
+            "kwl" | "kwli" => Lang::Kernway,
             "cs" | "csx" => Lang::CSharp,
             "http" | "rest" => Lang::Http,
             "css" | "pcss" | "postcss" => Lang::Css,
@@ -156,6 +159,7 @@ impl Lang {
             Lang::Properties => "Properties",
             Lang::Yaml => "YAML",
             Lang::Sql => "SQL",
+            Lang::Kernway => "Kernway",
             Lang::Log => "Log",
             Lang::Plain => "Plain text",
         }
@@ -165,7 +169,7 @@ impl Lang {
     pub fn has_block_comments(self) -> bool {
         matches!(
             self,
-            Lang::Java | Lang::Kotlin | Lang::CSharp | Lang::Xml | Lang::Sql | Lang::Rust | Lang::Go | Lang::Swift | Lang::C | Lang::JavaScript | Lang::TypeScript | Lang::Python | Lang::Json | Lang::Markdown | Lang::Asm | Lang::Css | Lang::Scss
+            Lang::Java | Lang::Kotlin | Lang::CSharp | Lang::Xml | Lang::Sql | Lang::Rust | Lang::Go | Lang::Swift | Lang::C | Lang::JavaScript | Lang::TypeScript | Lang::Python | Lang::Json | Lang::Markdown | Lang::Asm | Lang::Css | Lang::Scss | Lang::Kernway
         )
     }
 }
@@ -228,6 +232,7 @@ pub fn highlight_line(lang: Lang, line: &str, state: State, out: &mut Vec<Span>)
         Lang::Rust => code(line, state, &RUST, out),
         Lang::Go => code(line, state, &GO, out),
         Lang::Swift => code(line, state, &SWIFT, out),
+        Lang::Kernway => code(line, state, &KERNWAY, out),
         Lang::C => code(line, state, &C, out),
         Lang::JavaScript => code(line, state, &JS, out),
         Lang::TypeScript => code(line, state, &TS, out),
@@ -273,7 +278,7 @@ mod tests {
     fn multibyte_characters_anywhere_never_crash() {
         let langs = [
             Lang::Java, Lang::Kotlin, Lang::CSharp, Lang::Rust, Lang::Go, Lang::Swift, Lang::C, Lang::JavaScript, Lang::TypeScript, Lang::Python, Lang::Json, Lang::Toml, Lang::Markdown,
-            Lang::Shell, Lang::Dockerfile, Lang::Asm, Lang::Http, Lang::Css, Lang::Scss, Lang::Xml, Lang::Properties, Lang::Yaml, Lang::Sql, Lang::Log, Lang::Plain,
+            Lang::Shell, Lang::Dockerfile, Lang::Asm, Lang::Http, Lang::Css, Lang::Scss, Lang::Xml, Lang::Properties, Lang::Yaml, Lang::Sql, Lang::Kernway, Lang::Log, Lang::Plain,
         ];
         let samples = [
             "# Title — with **bold** and `code` and [link](http://a) é",
@@ -382,6 +387,7 @@ mod tests {
             (Lang::Rust, r#"pub fn total(o: &Order) -> u64 { let s = "x"; 42 } // c"#, "fn", "Order", "\"x\"", "42", "// c"),
             (Lang::Go, r#"func Total(o Order) int { s := "x"; return 42 } // c"#, "func", "int", "\"x\"", "42", "// c"),
             (Lang::Swift, r#"func total(o: Order) -> Int { let s = "x"; return 42 } // c"#, "func", "Order", "\"x\"", "42", "// c"),
+            (Lang::Kernway, r#"public u64 total(Order o) { var s = "x"; return 42 } // c"#, "public", "Order", "\"x\"", "42", "// c"),
             (Lang::C, r#"static int total(Order *o) { char *s = "x"; return 42; } // c"#, "static", "Order", "\"x\"", "42", "// c"),
             (Lang::JavaScript, r#"export function total(o = new Order()) { const s = 'x'; return 42 } // c"#, "function", "Order", "'x'", "42", "// c"),
             (Lang::TypeScript, r#"export function total(o: Order): number { const s = "x"; return 42 } // c"#, "function", "number", "\"x\"", "42", "// c"),
@@ -557,7 +563,7 @@ mod tests {
     #[test]
     fn languages_by_file_name() {
         for (f, l) in [
-            ("main.rs", Lang::Rust), ("main.go", Lang::Go), ("Shop.swift", Lang::Swift), ("a.cpp", Lang::C), ("a.h", Lang::C),
+            ("main.rs", Lang::Rust), ("main.kwl", Lang::Kernway), ("std/io.kwli", Lang::Kernway), ("main.go", Lang::Go), ("Shop.swift", Lang::Swift), ("a.cpp", Lang::C), ("a.h", Lang::C),
             ("app.mjs", Lang::JavaScript), ("App.tsx", Lang::TypeScript), ("shop.py", Lang::Python), ("package.json", Lang::Json),
             ("Cargo.toml", Lang::Toml), ("README.md", Lang::Markdown), ("build.sh", Lang::Shell), ("Dockerfile", Lang::Dockerfile),
             ("api.Dockerfile", Lang::Dockerfile), (".zshrc", Lang::Shell),

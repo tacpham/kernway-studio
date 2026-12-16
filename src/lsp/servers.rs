@@ -11,6 +11,7 @@
 //! | Go | gopls | `go install` (Go) |
 //! | Swift | sourcekit-lsp | comes with Swift (Xcode / Command Line Tools on macOS) |
 //! | C / C++ / Objective-C | clangd | comes with LLVM (Xcode / Command Line Tools on macOS) |
+//! | kernway-lang | `kwl lsp` | built from the kernway-lang repository (`cargo build --release -p kwl_cli`) |
 //!
 //! A server already on PATH (or named by `KERNWAY_LSP_<SERVER>`) is used as is.
 
@@ -39,10 +40,12 @@ pub enum Server {
     KotlinLsp,
     /// groovy-language-server: Groovy, Gradle build scripts, Jenkinsfiles.
     GroovyLs,
+    /// kernway-lang's own compiler: `kwl lsp`.
+    Kwl,
 }
 
 impl Server {
-    pub const ALL: [Server; 11] = [Server::RustAnalyzer, Server::Pyright, Server::TypeScript, Server::Jdtls, Server::CSharpLs, Server::Gopls, Server::SourceKit, Server::Clangd, Server::AsmLsp, Server::KotlinLsp, Server::GroovyLs];
+    pub const ALL: [Server; 12] = [Server::RustAnalyzer, Server::Pyright, Server::TypeScript, Server::Jdtls, Server::CSharpLs, Server::Gopls, Server::SourceKit, Server::Clangd, Server::AsmLsp, Server::KotlinLsp, Server::GroovyLs, Server::Kwl];
 
     /// Comes with a toolchain (Swift, LLVM): found, not installed by kernway.
     pub fn bundled_with_toolchain(self) -> bool {
@@ -62,6 +65,7 @@ impl Server {
             Server::AsmLsp => "asm-lsp",
             Server::KotlinLsp => "kotlin-lsp",
             Server::GroovyLs => "groovy-language-server",
+            Server::Kwl => "kwl",
         }
     }
 
@@ -78,6 +82,7 @@ impl Server {
             Server::AsmLsp => "Assembly",
             Server::KotlinLsp => "Kotlin",
             Server::GroovyLs => "Groovy / Gradle",
+            Server::Kwl => "Kernway",
         }
     }
 
@@ -95,6 +100,7 @@ impl Server {
             "s" | "asm" | "nasm" | "yasm" => Server::AsmLsp,
             "kt" | "kts" => Server::KotlinLsp,
             "groovy" | "gradle" | "gvy" | "gy" | "gsh" => Server::GroovyLs,
+            "kwl" | "kwli" => Server::Kwl,
             _ => return None,
         })
     }
@@ -113,6 +119,8 @@ impl Server {
             Server::GroovyLs => &["settings.gradle", "build.gradle", "pom.xml", ".git"],
             Server::KotlinLsp => &["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
             Server::AsmLsp => &[".asm-lsp.toml", "compile_flags.txt", "compile_commands.json", "Makefile", ".git"],
+            // No project file yet: the opened folder is the root.
+            Server::Kwl => &[],
         }
     }
 
@@ -172,6 +180,7 @@ impl Server {
         {
             let a = match self {
                 Server::Pyright | Server::TypeScript | Server::KotlinLsp => args(&["--stdio"]),
+                Server::Kwl => args(&["lsp"]),
                 Server::Jdtls => vec!["-data".into(), jdtls_data(root).to_string_lossy().into()],
                 _ => vec![],
             };
@@ -187,6 +196,7 @@ impl Server {
             }
             Server::RustAnalyzer | Server::CSharpLs | Server::Gopls | Server::SourceKit | Server::Clangd | Server::AsmLsp => Some((self.find()?, vec![])),
             Server::KotlinLsp => Some((self.find()?, args(&["--stdio"]))),
+            Server::Kwl => Some((self.find()?, args(&["lsp"]))),
             Server::GroovyLs => {
                 let p = self.find()?;
                 if p.extension().is_some_and(|e| e == "jar") {
@@ -302,6 +312,7 @@ impl Server {
             Server::AsmLsp => &["asm-lsp"],
             Server::KotlinLsp => &["kotlin-lsp"],
             Server::GroovyLs => &["groovy-language-server"],
+            Server::Kwl => &["kwl"],
         };
         // An explicit override wins over everything.
         if let Ok(p) = std::env::var(self.env_override())
@@ -315,7 +326,7 @@ impl Server {
             Server::Jdtls => Some(t.join("plugins")),
             Server::CSharpLs => Some(t.join(exe("csharp-ls"))),
             Server::Gopls => Some(t.join(exe("gopls"))),
-            Server::SourceKit | Server::Clangd => None,
+            Server::SourceKit | Server::Clangd | Server::Kwl => None,
             // the release archive holds the bare binary; `cargo install --root` puts it in bin/
             Server::AsmLsp => [t.join(exe("asm-lsp")), t.join("bin").join(exe("asm-lsp"))].into_iter().find(|p| p.exists()),
             // the archive unpacks to kotlin-server-<version>/bin/intellij-server
@@ -365,6 +376,7 @@ impl Server {
             Server::AsmLsp => format!("Downloads asm-lsp {v} (about {:.0} MB), or builds it with cargo where no build is published (needs Rust).", size("asm-lsp")),
             Server::KotlinLsp => format!("Downloads JetBrains' Kotlin language server {v} (about {:.0} MB, with its own Java runtime). Gradle and Maven projects are imported.", size("kotlin-lsp")),
             Server::GroovyLs => "Downloads the source of groovy-language-server and builds it with Gradle (needs a JDK, 17 or newer; Gradle and the libraries are downloaded once, about 200 MB).".into(),
+            Server::Kwl => "kwl comes from the kernway-lang repository: build it with `cargo build --release -p kwl_cli` and put target/release/kwl on PATH (or set KERNWAY_LSP_KWL to it).".into(),
             Server::Clangd => "clangd comes with LLVM: install Xcode or the Command Line Tools (xcode-select --install) on macOS, or clangd from your package manager.".into(),
         }
     }
@@ -379,7 +391,7 @@ impl Server {
     }
 
     fn install_now(self, log: &dyn Fn(String)) -> Result<PathBuf, String> {
-        if self.bundled_with_toolchain() {
+        if self.bundled_with_toolchain() || self == Server::Kwl {
             return Err(self.install_note());
         }
         let dir = self.tools().ok_or("no config directory")?;
@@ -500,7 +512,7 @@ impl Server {
                 std::fs::copy(src.join("build/libs/groovy-language-server-all.jar"), dir.join("groovy-language-server-all.jar")).map_err(|e| format!("the build made no jar: {e}"))?;
             }
             // Handled above (never downloaded).
-            Server::SourceKit | Server::Clangd => unreachable!(),
+            Server::SourceKit | Server::Clangd | Server::Kwl => unreachable!(),
             Server::Gopls => {
                 let bin = dir.join(exe("gopls"));
                 match crate::tools::fetch("gopls", &target, &cache, log) {
@@ -702,6 +714,8 @@ mod tests {
         assert_eq!(Server::for_path(Path::new("build.gradle.kts")), Some(Server::KotlinLsp));
         assert_eq!(Server::for_path(Path::new("build.gradle")), Some(Server::GroovyLs));
         assert_eq!(Server::for_path(Path::new("x/Tool.groovy")), Some(Server::GroovyLs));
+        assert_eq!(Server::for_path(Path::new("src/main.kwl")), Some(Server::Kwl));
+        assert_eq!(Server::for_path(Path::new("std/io.kwli")), Some(Server::Kwl));
         let d = std::env::temp_dir().join(format!("kw-lsp-root-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("crates/a/src")).unwrap();

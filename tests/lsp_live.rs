@@ -358,3 +358,44 @@ fn insight_on_every_server() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// kernway-lang's `kwl lsp`, when it is installed (on PATH or named by
+/// KERNWAY_LSP_KWL; it is fast, so no KERNWAY_LSP_LIVE): lambdas nested more
+/// than 2 levels deep are a warning (DESIGN 7.5) at each too-deep lambda, a
+/// broken statement an error, and the outline lists the functions.
+#[test]
+fn kwl_lsp() {
+    let server = Server::Kwl;
+    if !server.installed() {
+        return eprintln!("SKIP kwl: {}", server.install_note());
+    }
+    let d = std::env::temp_dir().join(format!("kw-kwl-lsp-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let d = d.canonicalize().unwrap();
+    let f = d.join("warnings.kwl");
+    let text = "// DESIGN 7.5\nvoid ok() {\n    var f = x -> y -> x + y\n    run(() -> items.map(i -> i * 2))\n}\n\nvoid tooDeep() {\n    var g = a -> b -> c -> a + b + c\n    spawn(() -> {\n        items.forEach(i -> {\n            check(i, ok -> {\n                retry(() -> log(ok))\n            })\n        })\n    })\n}\n\nvoid broken() {\n    var a = 1 var b = 2\n}\n";
+    std::fs::write(&f, text).unwrap();
+    assert_eq!(server.root(&f, Some(&d)), d, "no project file: the opened folder");
+    let (cmd, args) = server.command(&d).expect("command");
+    assert_eq!(args, ["lsp"]);
+    let mut c = Client::start(server.name(), &cmd, &args, &d, &[], server.init_options()).unwrap_or_else(|e| panic!("{e}"));
+    c.sync(&f, text, 1).unwrap();
+    let t0 = Instant::now();
+    let diags = loop {
+        let n = c.notes.recv_timeout(Duration::from_secs(20)).expect("no diagnostics");
+        if n["method"] == "textDocument/publishDiagnostics" && n["params"]["diagnostics"].as_array().is_some_and(|a| !a.is_empty()) {
+            break n["params"]["diagnostics"].as_array().unwrap().clone();
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20));
+    };
+    let at = |sev: u64| -> Vec<(u64, u64)> { diags.iter().filter(|x| x["severity"] == sev).map(|x| (x["range"]["start"]["line"].as_u64().unwrap() + 1, x["range"]["start"]["character"].as_u64().unwrap() + 1)).collect() };
+    assert_eq!(at(2), [(8, 23), (11, 22)], "the two too-deep lambdas are warnings: {diags:?}");
+    assert!(at(1).iter().any(|(l, _)| *l == 19), "the broken statement is an error: {diags:?}");
+    let v = ask(&mut c, "textDocument/documentSymbol", serde_json::json!({ "textDocument": { "uri": lsp::uri(&f) } }), Duration::from_secs(20));
+    let names = v.to_string();
+    for fun in ["ok", "tooDeep", "broken"] {
+        assert!(names.contains(&format!("\"{fun}\"")), "{fun} in the outline: {v}");
+    }
+    c.shutdown();
+    let _ = std::fs::remove_dir_all(&d);
+}
