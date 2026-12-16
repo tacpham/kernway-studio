@@ -399,3 +399,52 @@ fn kwl_lsp() {
     c.shutdown();
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// `kwl lsp` type checking (kernway-lang bb4cdeb): a type error in the open
+/// file, a type error in a file never opened (the whole folder is checked),
+/// Go to Declaration of a call, and hover with an expression's type.
+#[test]
+fn kwl_lsp_types() {
+    let server = Server::Kwl;
+    if !server.installed() {
+        return eprintln!("SKIP kwl: {}", server.install_note());
+    }
+    let d = std::env::temp_dir().join(format!("kw-kwl-types-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let d = d.canonicalize().unwrap();
+    let f = d.join("main.kwl");
+    let text = "i32 add(i32 a, i32 b) {\n    return a + b\n}\n\nvoid main() {\n    var x = add(1, 2)\n    bool y = add(1, 2)\n}\n";
+    std::fs::write(&f, text).unwrap();
+    let closed = d.join("other.kwl");
+    std::fs::write(&closed, "void other() {\n    bool z = 1\n}\n").unwrap();
+    let (cmd, args) = server.command(&d).expect("command");
+    let mut c = Client::start(server.name(), &cmd, &args, &d, &[], server.init_options()).unwrap_or_else(|e| panic!("{e}"));
+    c.sync(&f, text, 1).unwrap();
+    let mut errors: std::collections::HashMap<String, Vec<u64>> = Default::default();
+    let t0 = Instant::now();
+    while !(errors.contains_key(&lsp::uri(&f)) && errors.contains_key(&lsp::uri(&closed))) {
+        let Ok(n) = c.notes.recv_timeout(Duration::from_secs(20)) else { break };
+        if n["method"] == "textDocument/publishDiagnostics" {
+            let lines: Vec<u64> = n["params"]["diagnostics"].as_array().into_iter().flatten().filter(|x| x["severity"] == 1).map(|x| x["range"]["start"]["line"].as_u64().unwrap() + 1).collect();
+            if !lines.is_empty() {
+                errors.insert(n["params"]["uri"].as_str().unwrap_or("").to_string(), lines);
+            }
+        }
+        if t0.elapsed() > Duration::from_secs(20) {
+            break;
+        }
+    }
+    assert_eq!(errors.get(&lsp::uri(&f)), Some(&vec![7]), "bool = i32 in the open file: {errors:?}");
+    assert_eq!(errors.get(&lsp::uri(&closed)), Some(&vec![2]), "and in the file never opened: {errors:?}");
+    let call = find(text, "var x = add(", "add");
+    let v = ask(&mut c, "textDocument/definition", lsp::position_params(&f, text, call.0, call.1), Duration::from_secs(20));
+    let locs = lsp::locations(&v);
+    assert_eq!(locs.first().map(|l| (l.path.clone(), l.line)), Some((f.clone(), 0)), "add is declared on line 1: {v}");
+    // (An expression's type: hover on a use, not on a declaration's name.)
+    let a = find(text, "return a + b", "a");
+    let v = ask(&mut c, "textDocument/hover", lsp::position_params(&f, text, a.0, a.1), Duration::from_secs(20));
+    assert!(v.to_string().contains("i32"), "a is an i32: {v}");
+    c.shutdown();
+    let _ = std::fs::remove_dir_all(&d);
+}
