@@ -288,10 +288,13 @@ impl App {
                     continue;
                 }
                 Some(Slot::Ready(c)) => {
+                    // A server that stopped (crashed, killed) is started
+                    // again and the question waits for it.
                     if !c.alive() {
-                        let e = format!("{} stopped", c.name);
-                        self.nav.slots.insert(q.key.clone(), Slot::Failed(e.clone()));
-                        done.push((q, Err(e)));
+                        let key = q.key.clone();
+                        q.rx = None;
+                        keep.push(q);
+                        self.nav_restart(&key);
                         continue;
                     }
                     // Formatting: only from servers that offer it.

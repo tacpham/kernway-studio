@@ -56,6 +56,12 @@ pub(in crate::app) struct Insight {
     changed: HashMap<PathBuf, (u64, Instant)>,
     /// The version each file was last sent at (per server), and when.
     sent: HashMap<(Key, PathBuf), (u64, Instant)>,
+    /// The window had the focus at the last frame.
+    focused: bool,
+    /// When each server was last restarted: one that stops again within
+    /// [`RESTART_AGAIN`] is left stopped (it fails on start), not restarted
+    /// every frame.
+    restarted: HashMap<Key, Instant>,
     /// Files a server has open (sent once again as a change after opening).
     opened: std::collections::HashSet<(Key, PathBuf)>,
     /// Asked diagnostics (pull servers).
@@ -177,7 +183,29 @@ struct Cached {
     explicit: bool,
 }
 
+/// How soon after a restart a server that stops again is left stopped.
+const RESTART_AGAIN: Duration = Duration::from_secs(30);
+
 impl App {
+    /// Stop the server of `key` (if it runs) and start it again: every open
+    /// file is sent to the new one and its problems asked for again. One that
+    /// stopped again just after its last restart is left failed.
+    pub(in crate::app) fn nav_restart(&mut self, key: &Key) {
+        let dead = match self.nav.slots.get_mut(key) {
+            Some(Slot::Ready(c)) => !c.alive(),
+            _ => false,
+        };
+        if dead && self.insight.restarted.get(key).is_some_and(|t| t.elapsed() < RESTART_AGAIN) {
+            self.nav.slots.insert(key.clone(), Slot::Failed(format!("{} stopped", key.0.name())));
+            return;
+        }
+        self.insight.restarted.insert(key.clone(), Instant::now());
+        self.nav.slots.remove(key);
+        self.insight.sent.retain(|(k, _), _| k != key);
+        self.insight.ready_at.remove(key);
+        self.nav_start(key);
+    }
+
     /// The server key and client of `path` when its server runs (starting it if installed).
     fn insight_client(&mut self, path: &Path) -> Option<Key> {
         let server = Server::for_path(path)?;
@@ -246,6 +274,25 @@ impl App {
     /// Every frame (also when the window is hidden): keep the active file in
     /// sync, collect problems, take hover and completion answers.
     pub(in crate::app) fn insight_poll(&mut self) {
+        // A server that stopped is started again; and when the window comes
+        // back into focus (after a rebuild elsewhere, say), a server whose
+        // program changed on disk is restarted so it runs the new code.
+        let focused = self.ctx.input(|i| i.focused);
+        let back = focused && !self.insight.focused;
+        self.insight.focused = focused;
+        let stale: Vec<Key> = self
+            .nav
+            .slots
+            .iter_mut()
+            .filter_map(|(k, s)| match s {
+                Slot::Ready(c) => (!c.alive() || (back && c.outdated())).then(|| k.clone()),
+                _ => None,
+            })
+            .collect();
+        for k in stale {
+            self.status = format!("Restarting {}…", k.0.name());
+            self.nav_restart(&k);
+        }
         // Problems the servers pushed.
         let mut pushed = vec![];
         let mut refresh = vec![];

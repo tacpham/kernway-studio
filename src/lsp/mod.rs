@@ -62,6 +62,9 @@ pub struct Client {
     pub capabilities: J,
     /// Last lines the server wrote on stderr (shown when it fails).
     pub stderr: Arc<Mutex<Vec<String>>>,
+    /// The server's program (symlinks followed) and when it was last
+    /// built, as it was when started: a rebuild makes it outdated.
+    binary: Option<(PathBuf, std::time::SystemTime)>,
 }
 
 fn frame(msg: &J) -> Vec<u8> {
@@ -279,7 +282,8 @@ impl Client {
                 }
             });
         }
-        let mut cl = Client { name: name.into(), root: root.to_path_buf(), child, stdin, pending, next: 1, open: HashMap::new(), notes, capabilities: J::Null, stderr };
+        let binary = program_path(cmd).and_then(|p| std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|t| (p, t)));
+        let mut cl = Client { name: name.into(), root: root.to_path_buf(), child, stdin, pending, next: 1, open: HashMap::new(), notes, capabilities: J::Null, stderr, binary };
         let root_uri = uri(root);
         let params = json!({
             "processId": std::process::id(),
@@ -340,6 +344,12 @@ impl Client {
         matches!(self.child.try_wait(), Ok(None))
     }
 
+    /// The server's program was rebuilt (or replaced) since it was started:
+    /// the running server still holds the old code.
+    pub fn outdated(&self) -> bool {
+        self.binary.as_ref().is_some_and(|(p, t)| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|now| now != *t))
+    }
+
     /// Send a request; the answer arrives on the returned channel.
     pub fn send(&mut self, method: &str, params: J) -> Result<Receiver<Result<J, String>>, String> {
         let id = self.next;
@@ -398,6 +408,14 @@ impl Client {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// Where `cmd` is on disk: itself when it is a path, else found on `PATH`.
+fn program_path(cmd: &Path) -> Option<PathBuf> {
+    if cmd.components().count() > 1 {
+        return Some(cmd.to_path_buf());
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(cmd)).find(|p| p.is_file())
 }
 
 impl Drop for Client {
@@ -509,6 +527,37 @@ pub fn calls(v: &J, incoming: bool) -> Vec<(CallItem, Vec<Location>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server whose program is rebuilt while it runs is seen as outdated
+    /// (the editor restarts it then), one left alone is not; a stopped one
+    /// is not alive.
+    #[test]
+    fn a_server_rebuilt_on_disk_is_outdated() {
+        let dir = std::env::temp_dir().join(format!("kw-lsp-outdated-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let prog = dir.join("fake-lsp");
+        // Answers `initialize`, then reads until its input closes.
+        std::fs::write(
+            &prog,
+            "#!/bin/sh\nread -r h; read -r b; n=${h#Content-Length: }; n=${n%?}; dd bs=1 count=$n >/dev/null 2>&1\nbody='{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{}}}'\nprintf 'Content-Length: %d\\r\\n\\r\\n%s' ${#body} \"$body\"\ncat >/dev/null\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut c = Client::start("fake", &prog, &[], &dir, &[], J::Null).expect("starts");
+        assert!(c.alive() && !c.outdated(), "just started: current");
+        let later = std::fs::metadata(&prog).unwrap().modified().unwrap() + Duration::from_secs(10);
+        std::fs::File::options().write(true).open(&prog).unwrap().set_modified(later).unwrap();
+        assert!(c.outdated(), "rebuilt on disk: outdated");
+        let _ = c.child.kill();
+        let _ = c.child.wait();
+        assert!(!c.alive(), "stopped: not alive");
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn text_edits_apply_in_utf16_units() {
