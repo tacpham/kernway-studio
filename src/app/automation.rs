@@ -404,8 +404,12 @@ impl App {
                 Wait::History { tool, args } => self.history_idle().then(|| self.history_tool(tool, args)),
                 Wait::Problems { path, asked } => {
                     let fresh = self.insight_reported_since(path);
+                    // rust-analyzer first reports a file clean while it still loads the project, then
+                    // again with what it found: a clean report is the answer once 3 s pass without a newer one.
+                    let quiet = self.insight_reported_at(path).is_some_and(|t| t.elapsed() > std::time::Duration::from_secs(3));
+                    let done = fresh && (self.insight_has_problems(path) || quiet);
                     // A server that reports nothing for a clean file: what there is after a while.
-                    (fresh || asked.elapsed() > std::time::Duration::from_secs(20)).then(|| Ok(self.insight_problems_json(path, fresh)))
+                    (done || asked.elapsed() > std::time::Duration::from_secs(20)).then(|| Ok(self.insight_problems_json(path, fresh)))
                 }
                 Wait::Reformat { path, version, save } => (!self.reformat_busy_for_test()).then(|| {
                     let i = self.tabs.iter().position(|t| t.path.as_deref() == Some(path.as_path())).ok_or("the tab was closed")?;

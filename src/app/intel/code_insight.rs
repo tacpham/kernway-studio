@@ -525,6 +525,16 @@ impl App {
         sent_at.zip(self.insight.reported.get(path)).is_some_and(|(s, r)| *r >= s)
     }
 
+    /// When the server last reported problems of `path`.
+    pub(in crate::app) fn insight_reported_at(&self, path: &Path) -> Option<Instant> {
+        self.insight.reported.get(path).copied()
+    }
+
+    /// The file has problems the editor shows.
+    pub(in crate::app) fn insight_has_problems(&self, path: &Path) -> bool {
+        !self.problems_of(path).is_empty()
+    }
+
     pub(in crate::app) fn insight_reported(&self, path: &Path) -> bool {
         self.insight.reported.contains_key(path)
     }

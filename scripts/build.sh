@@ -11,6 +11,7 @@
 #   KERNWAY_BIN=<its release binary>   skip building, bundle that binary
 #   KERNWAY_APP_NAME="…"               the app's name   (default: Kernway Studio)
 #   KERNWAY_BUNDLE_ID=…                its bundle id    (default: dev.kernway.studio)
+#   KERNWAY_EXTRA_BINS="<a> <b>"       more programs put beside kernway in the app (signed with it)
 set -e
 cd "$(dirname "$0")/.."
 
@@ -83,6 +84,9 @@ if [ "$OS" = Darwin ]; then
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   cp "$BIN" "$APP/Contents/MacOS/kernway"
+  for extra in ${KERNWAY_EXTRA_BINS:-}; do
+    cp "$extra" "$APP/Contents/MacOS/"
+  done
   cp assets/brand/kernway.icns "$APP/Contents/Resources/kernway.icns"
   cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -154,6 +158,11 @@ PLIST
   if [ -z "$SIGN_ID" ] && security find-identity -v -p codesigning 2>/dev/null | grep -q '"kernway studio dev"'; then
     SIGN_ID="kernway studio dev"
   fi
+  # The extra programs first: a bundle's signature covers what it holds already signed.
+  for extra in ${KERNWAY_EXTRA_BINS:-}; do
+    f="$APP/Contents/MacOS/$(basename "$extra")"
+    codesign --force --sign "${SIGN_ID:--}" "$f" >/dev/null 2>&1 || codesign --force --sign - "$f" >/dev/null 2>&1 || true
+  done
   if [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" "$APP" >/dev/null 2>&1; then
     echo "signed with: $SIGN_ID"
   else
