@@ -58,6 +58,7 @@ pub(super) struct FindFiles {
 impl FindFiles {
     fn effective(&self) -> Query {
         let mut q = self.q.clone();
+        q.names = true;
         if !self.use_mask {
             q.mask.clear();
         }
@@ -309,7 +310,7 @@ impl App {
         let mut pick_dir = false;
         let root = self.project.as_ref().map(|p| p.root.clone());
         let preview = self.find_files_preview();
-        let rels: Vec<String> = self.find_files.hits.iter().map(|h| format!("{}:{}", self.rel(&h.path), h.line + 1)).collect();
+        let rels: Vec<String> = self.find_files.hits.iter().map(|h| if h.name { self.rel(&h.path) } else { format!("{}:{}", self.rel(&h.path), h.line + 1) }).collect();
         let f = &mut self.find_files;
         let out = dialog::show(ctx, "find-in-files", title, Size::Tall, buttons, &enabled[..buttons.len()], |_| {}, |ui| {
             let pal = palette();
@@ -382,7 +383,11 @@ impl App {
             } else if f.hits.len() >= MAX_LINES {
                 RichText::new(format!("{MAX_LINES}+ lines in {files}+ files — refine the search")).color(pal.attention)
             } else {
-                RichText::new(format!("{} line{} in {files} file{}", f.hits.len(), if f.hits.len() == 1 { "" } else { "s" }, if files == 1 { "" } else { "s" })).color(pal.muted)
+                // Files found by their name are counted apart from lines.
+                let named = f.hits.iter().filter(|h| h.name).count();
+                let lines = f.hits.len() - named;
+                let by_name = if named == 0 { String::new() } else { format!(" ({named} by name)") };
+                RichText::new(format!("{lines} line{} in {files} file{}{by_name}", if lines == 1 { "" } else { "s" }, if files == 1 { "" } else { "s" })).color(pal.muted)
             };
             ui.label(status);
             ui.separator();
@@ -465,7 +470,7 @@ impl App {
             Outcome::Clicked(1) => {
                 let mut files: Vec<&PathBuf> = self.find_files.hits.iter().map(|h| &h.path).collect();
                 files.dedup();
-                let n = self.find_files.hits.iter().map(|h| h.ranges.len()).sum();
+                let n = self.find_files.hits.iter().filter(|h| !h.name).map(|h| h.ranges.len()).sum();
                 self.find_files.confirm = Some((n, files.len()));
             }
             Outcome::Closed => {
@@ -570,7 +575,7 @@ mod order_tests {
     use crate::search::Hit;
 
     fn hit(p: &str, line: usize) -> Hit {
-        Hit { path: p.into(), line, text: String::new(), ranges: vec![], col: 0 }
+        Hit { path: p.into(), line, text: String::new(), ranges: vec![], col: 0, name: false }
     }
 
     /// Purpose: the preview shows the result at the top of the list until the

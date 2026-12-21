@@ -24,6 +24,9 @@ pub struct Query {
     pub regex: bool,
     /// File masks, comma separated: `*.java, *.kt` (`!*.min.js` excludes).
     pub mask: String,
+    /// Also files whose name matches (Find in Files): a result of its own,
+    /// before the file's lines.
+    pub names: bool,
 }
 
 /// One line with matches.
@@ -38,6 +41,8 @@ pub struct Hit {
     pub ranges: Vec<(usize, usize)>,
     /// Character column of the first match in the real line (for the caret).
     pub col: usize,
+    /// The file's name matches (`text` is the name, `line` 0): no line of it.
+    pub name: bool,
 }
 
 const LINE_MAX: usize = 240;
@@ -88,7 +93,7 @@ pub fn find_in_text(path: &Path, text: &str, re: &Regex) -> Vec<Hit> {
         let b = a + text[m.start()..end].chars().count();
         match hits.last_mut() {
             Some(h) if h.line == line => h.ranges.push((a, b)),
-            _ => hits.push(Hit { path: path.to_path_buf(), line, text: whole.to_string(), ranges: vec![(a, b)], col: a }),
+            _ => hits.push(Hit { path: path.to_path_buf(), line, text: whole.to_string(), ranges: vec![(a, b)], col: a, name: false }),
         }
     }
     // Long lines (minified files): show the part around the first match.
@@ -101,6 +106,17 @@ pub fn find_in_text(path: &Path, text: &str, re: &Regex) -> Vec<Hit> {
         }
     }
     hits
+}
+
+/// The file name of `path` as a result, when `re` matches it.
+pub fn find_in_name(path: &Path, re: &Regex) -> Option<Hit> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    let ranges: Vec<(usize, usize)> = re
+        .find_iter(&name)
+        .filter(|m| m.start() < m.end())
+        .map(|m| (name[..m.start()].chars().count(), name[..m.end()].chars().count()))
+        .collect();
+    (!ranges.is_empty()).then(|| Hit { path: path.to_path_buf(), line: 0, text: name, ranges, col: 0, name: true })
 }
 
 /// Every match of `re` in `text` as (line, column, length) in characters,
@@ -155,6 +171,7 @@ pub fn search(roots: &[PathBuf], q: &Query, open: HashMap<PathBuf, String>, max_
     b.filter_entry(|e| !(e.file_type().is_some_and(|t| t.is_dir()) && crate::project::IGNORED_DIRS.contains(&e.file_name().to_string_lossy().as_ref())));
     let found = Arc::new(AtomicUsize::new(0));
     let open = Arc::new(open);
+    let names = q.names;
     b.build_parallel().run(|| {
         let (re, out, cancel, found, open, progress) = (re.clone(), out.clone(), cancel.clone(), found.clone(), open.clone(), progress.clone());
         Box::new(move |entry| {
@@ -168,18 +185,17 @@ pub fn search(roots: &[PathBuf], q: &Query, open: HashMap<PathBuf, String>, max_
             }
             let path = e.path();
             progress.files.fetch_add(1, Ordering::Relaxed);
+            // The name first: a binary or non-UTF-8 file is still found by it.
+            let named = if names { find_in_name(path, &re) } else { None };
             let text = match open.get(path) {
-                Some(t) => t.clone(),
+                Some(t) => Some(t.clone()),
                 None => match std::fs::read(path) {
-                    // Binary (a NUL in the first 8 KB) or not UTF-8: skipped.
-                    Ok(b) if !b[..b.len().min(8192)].contains(&0) => match String::from_utf8(b) {
-                        Ok(s) => s,
-                        Err(_) => return WalkState::Continue,
-                    },
-                    _ => return WalkState::Continue,
+                    // Binary (a NUL in the first 8 KB) or not UTF-8: no lines.
+                    Ok(b) if !b[..b.len().min(8192)].contains(&0) => String::from_utf8(b).ok(),
+                    _ => None,
                 },
             };
-            let hits = find_in_text(path, &text, &re);
+            let hits: Vec<Hit> = named.into_iter().chain(text.map(|t| find_in_text(path, &t, &re)).unwrap_or_default()).collect();
             if !hits.is_empty() {
                 found.fetch_add(hits.len(), Ordering::Relaxed);
                 if out.send(hits).is_err() {
@@ -268,6 +284,12 @@ mod tests {
         assert_eq!(run(q("needle"), HashMap::new()), ["src/a.rs", "src/b.java"]);
         assert_eq!(run(Query { mask: "*.java".into(), ..q("needle") }, HashMap::new()), ["src/b.java"]);
         assert_eq!(run(Query { mask: "!*.java".into(), ..q("needle") }, HashMap::new()), ["src/a.rs"]);
+        // A file found by its name (Find in Files), even with no line matching.
+        std::fs::write(d.join("src/walkthrough-dona.md"), "# notes\n").unwrap();
+        assert_eq!(run(q("walkthrough-dona"), HashMap::new()), Vec::<String>::new(), "names are not searched unless asked");
+        assert_eq!(run(Query { names: true, ..q("walkthrough-dona") }, HashMap::new()), ["src/walkthrough-dona.md"]);
+        let h = find_in_name(Path::new("x/Walkthrough-Dona.md"), &q("dona").compile().unwrap()).unwrap();
+        assert!(h.name && h.text == "Walkthrough-Dona.md" && h.ranges == [(12, 16)]);
         // An open, edited file: its text in the editor.
         let open = HashMap::from([(d.join("src/a.rs"), "fn other() {}\n".to_string())]);
         assert_eq!(run(q("needle"), open), ["src/b.java"]);

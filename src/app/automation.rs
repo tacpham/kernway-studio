@@ -715,6 +715,7 @@ impl App {
                     case: a["case_sensitive"].as_bool().unwrap_or(false),
                     words: a["words"].as_bool().unwrap_or(false),
                     mask: a["mask"].as_str().unwrap_or("").to_string(),
+                    names: false,
                 };
                 let root = match a["path"].as_str() {
                     Some(p) => self.existing(p)?,
