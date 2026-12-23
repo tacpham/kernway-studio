@@ -201,7 +201,9 @@ pub fn to_content(result: Result<J, String>) -> J {
     match result {
         Ok(v) => {
             if let Some(png) = v["png_base64"].as_str() {
-                let note = json!({ "type": "text", "text": format!("{}×{} screenshot of the kernway window", v["width"], v["height"]) });
+                // (A module's picture says what it is: a video frame, a diagram.)
+                let text = v["note"].as_str().map(str::to_string).unwrap_or_else(|| format!("{}×{} screenshot of the kernway window", v["width"], v["height"]));
+                let note = json!({ "type": "text", "text": text });
                 return json!({ "content": [note, { "type": "image", "data": png, "mimeType": "image/png" }], "isError": false });
             }
             let text = serde_json::to_string_pretty(&v).unwrap_or_default();
@@ -261,6 +263,10 @@ mod tests {
         assert!(ok["content"][0]["text"].as_str().unwrap().contains("paused"));
         let img = to_content(Ok(json!({ "png_base64": "AAAA", "width": 10, "height": 5 })));
         assert_eq!(img["content"][1]["type"], "image");
+        assert!(img["content"][0]["text"].as_str().unwrap().contains("screenshot of the kernway window"));
+        // A module's picture says what it is.
+        let frame = to_content(Ok(json!({ "png_base64": "AAAA", "width": 10, "height": 5, "note": "frame at 1.50s" })));
+        assert_eq!((frame["content"][0]["text"].as_str(), frame["content"][1]["type"].as_str()), (Some("frame at 1.50s"), Some("image")));
         assert_eq!(to_content(Err("nope".into()))["isError"], true);
         let list = tools_list();
         let run = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "run_task").unwrap();
