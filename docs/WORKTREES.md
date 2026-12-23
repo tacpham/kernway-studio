@@ -1,0 +1,49 @@
+# Worktrees: kernway knows them
+
+AI agents work in git worktrees (Claude Code's `isolation: worktree`,
+`git worktree add` for a branch per task). Kernway treats every folder as a
+project of its own today: it does not know that a folder is a worktree,
+of which repository, on which branch, nor that a repository has others.
+
+Seen 2026-12-24: the person opened `wt6c` — a worktree of kernway-lang on
+branch `phase7`, in an agent's scratchpad (`git -C kernway-lang worktree
+list` lists it beside `wt7` on `s1g1`). Kernway showed it as an unrelated
+project; `src/` mentions "worktree" only in a `git restore` flag.
+
+## What is made, each with its test, done when it passes
+
+- [ ] W1 A worktree is known as one. Opening a linked worktree (its `.git`
+      is a file `gitdir: …/worktrees/<name>`) shows the repository's name,
+      the worktree's branch and a mark "worktree of <main path>" in the
+      title and the project switcher; the git views work in it as in the
+      main checkout. Test: a repo with a linked worktree made in a temp
+      dir — opened as a project, it reports main path, branch and that it
+      is linked; a plain clone reports none.
+- [ ] W2 The repository's worktrees in one list: in the Git tool window,
+      every worktree of the repository (path, branch, head, changed files,
+      ahead/behind the main branch, locked/prunable), with Open in a
+      window, Compare with the main branch (a diff view), Remove (asks
+      first; refuses with unsaved changes) and Prune. Test: three
+      worktrees listed with their branches and counts; remove refuses a
+      dirty one.
+- [ ] W3 A worktree inherits its repository's kernway settings: run
+      configurations, the code index's linked folders, and the agent
+      actions' permission come from the main checkout's `.kernway/` unless
+      the worktree has its own. Test: a run configuration made in main
+      shows in a fresh worktree; one made in the worktree stays there.
+- [ ] W4 Worktrees inside a project are not the project twice: folders
+      that are linked worktrees (e.g. `.claude/worktrees/*`,
+      `.worktrees/*`) are shown as worktrees, not walked by the code index,
+      search or the file watcher of the main project. Test: a project with
+      a nested worktree — code_search finds a name once, not twice.
+- [ ] W5 Agents and their worktrees: in the agents' view (Events, K5 of
+      kernway-studio-ultimate's docs/KERNWAY-FIT.md) each agent shows the
+      worktree and branch it works in, when it has one. Test: a sub-agent
+      run with a worktree shows its path and branch.
+
+## Order
+
+W1 and W2 now (git views and the title: nothing else is editing them).
+W3 after the agent-actions permission work is committed, W4 after the
+`.kwl` index work, W5 after the Events work — each of those touches the
+same files.
