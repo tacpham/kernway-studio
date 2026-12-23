@@ -147,6 +147,11 @@ impl App {
         #[cfg(target_os = "macos")]
         crate::macos_open::install(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
+        // The GPU the window draws with, for modules that render their own
+        // pictures on it (a game drawn by vello): `ctx.data` under this id.
+        if let Some(rs) = &cc.wgpu_render_state {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::module::WGPU_ID), rs.clone()));
+        }
         let settings = Settings::load();
         theme::install_fonts(&ctx);
         crate::icons::install(&ctx);

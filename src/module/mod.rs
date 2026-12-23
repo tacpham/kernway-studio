@@ -66,6 +66,16 @@ use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Where the window's GPU is kept (`ctx.data`, an
+/// `eframe::egui_wgpu::RenderState`), for a module that draws its own
+/// pictures on it; absent when the window draws without wgpu.
+pub const WGPU_ID: &str = "kernway.wgpu";
+
+/// The window's GPU, when it has one.
+pub fn wgpu(ctx: &egui::Context) -> Option<eframe::egui_wgpu::RenderState> {
+    ctx.data(|d| d.get_temp(egui::Id::unique(WGPU_ID)))
+}
+
 /// A tab, for as long as it is open (unlike its position, which changes
 /// when tabs before it close).
 pub type TabId = u64;
