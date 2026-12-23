@@ -40,10 +40,19 @@ project; `src/` mentions "worktree" only in a `git restore` flag.
       kernway-studio-ultimate's docs/KERNWAY-FIT.md) each agent shows the
       worktree and branch it works in, when it has one. Test: a sub-agent
       run with a worktree shows its path and branch.
+- [ ] W6 Tools called on a worktree: an MCP tool given `project` = a
+      linked worktree (or a `worktree` argument) works on it from the main
+      repository's window — no new empty window, the permission, index
+      (only the files that differ re-read), run/debug configurations and
+      language servers of the repository. Reported by the kernway-lang
+      session 2026-12-24: such a call opened a new empty window,
+      agent_actions_allowed=false, the index rebuilt from scratch, no run
+      configurations. Test: a call with project = a fresh worktree answers
+      from the main window with the repository's run configurations.
 
 ## Order
 
 W1 and W2 now (git views and the title: nothing else is editing them).
-W3 after the agent-actions permission work is committed, W4 after the
+W3 and W6 after the agent-actions permission work is committed, W4 after the
 `.kwl` index work, W5 after the Events work — each of those touches the
 same files.
