@@ -83,6 +83,44 @@ pub mod process {
         let _ = child.kill();
         let _ = child.wait();
     }
+
+    /// [`kill_tree`] for several tasks at once: SIGTERM to every one, one
+    /// grace period for them all, then SIGKILL — not 300 ms each in turn.
+    pub fn kill_trees<'a>(children: impl IntoIterator<Item = &'a mut Child>) {
+        let mut all: Vec<&'a mut Child> = children.into_iter().collect();
+        if all.is_empty() {
+            return;
+        }
+        #[cfg(unix)]
+        {
+            unsafe extern "C" {
+                fn kill(pid: i32, sig: i32) -> i32;
+            }
+            for c in &all {
+                unsafe {
+                    kill(-(c.id() as i32), 15);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            for c in &all {
+                unsafe {
+                    kill(-(c.id() as i32), 9);
+                }
+            }
+        }
+        #[cfg(windows)]
+        for c in &all {
+            let _ = command("taskkill")
+                .args(["/T", "/F", "/PID", &c.id().to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        for c in &mut all {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
 }
 
 /// Where things are: kernway's configuration folder, programs on the PATH.

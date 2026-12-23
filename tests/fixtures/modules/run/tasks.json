@@ -120,6 +120,178 @@
    ]
   },
   {
+   "name": "Tasks side by side",
+   "purpose": "A second task never stops the first: each has its own id, output, state and exit code; run_wait returns when a task ends; id-less calls mean the latest task",
+   "steps": [
+    {
+     "tool": "run_task",
+     "why": "A long task, not waited for (the reported case: a gate running)",
+     "args": {
+      "command": "echo A-start; sleep 12; echo A-end; exit 3"
+     },
+     "save": {
+      "a": "/id"
+     },
+     "expect": [
+      "\"id\":"
+     ]
+    },
+    {
+     "tool": "run_task",
+     "why": "A second task, waited for: it runs beside the first and ends with its own exit code",
+     "args": {
+      "command": "echo B",
+      "wait": true
+     },
+     "timeout": 30,
+     "expect": [
+      "\"exit_code\":0",
+      "B"
+     ],
+     "absent": [
+      "A-end",
+      "A-start"
+     ],
+     "save": {
+      "b": "/id"
+     }
+    },
+    {
+     "tool": "run_state",
+     "why": "The first one still runs (it was not killed)",
+     "args": {
+      "id": "${a}"
+     },
+     "expect": [
+      "\"state\":\"running\"",
+      "A-start"
+     ]
+    },
+    {
+     "tool": "run_state",
+     "why": "run_state lists every task; the id-less `running` is the latest running one",
+     "expect": [
+      "\"running\":\"echo A-start; sleep 12; echo A-end; exit 3\"",
+      "\"state\":\"exited\"",
+      "\"state\":\"running\""
+     ]
+    },
+    {
+     "tool": "run_wait",
+     "why": "Wait for the first task to end: its own exit code 3, duration and output",
+     "args": {
+      "id": "${a}",
+      "timeout_ms": 40000
+     },
+     "timeout": 50,
+     "expect": [
+      "\"ended\":true",
+      "\"exit_code\":3",
+      "A-end",
+      "\"duration_ms\":"
+     ]
+    },
+    {
+     "tool": "run_output",
+     "why": "Each task's output is its own",
+     "args": {
+      "id": "${b}"
+     },
+     "expect": [
+      "B"
+     ],
+     "absent": [
+      "A-start",
+      "A-end"
+     ]
+    },
+    {
+     "tool": "run_output",
+     "why": "The console (id-less) holds both",
+     "args": {
+      "lines": 50
+     },
+     "expect": [
+      "A-end",
+      "$ echo B"
+     ]
+    },
+    {
+     "tool": "run_task",
+     "why": "Two short tasks at once",
+     "args": {
+      "command": "sleep 1; echo C; exit 5"
+     },
+     "save": {
+      "c": "/id"
+     }
+    },
+    {
+     "tool": "run_task",
+     "why": "…and a slower one",
+     "args": {
+      "command": "sleep 6; echo D"
+     },
+     "save": {
+      "d": "/id"
+     }
+    },
+    {
+     "tool": "run_wait",
+     "why": "any=true: the first of the running tasks to end",
+     "args": {
+      "any": true,
+      "timeout_ms": 20000
+     },
+     "timeout": 30,
+     "expect": [
+      "\"exit_code\":5",
+      "\"id\":${c}"
+     ]
+    },
+    {
+     "tool": "run_wait",
+     "why": "A short timeout on a running task: not an error, ended=false with its output so far",
+     "args": {
+      "id": "${d}",
+      "timeout_ms": 300
+     },
+     "timeout": 10,
+     "expect": [
+      "\"ended\":false",
+      "\"timed_out\":true"
+     ]
+    },
+    {
+     "tool": "run_stop",
+     "why": "Stop only that task, by its id",
+     "args": {
+      "id": "${d}"
+     },
+     "expect": [
+      "\"stopped\":true"
+     ]
+    },
+    {
+     "tool": "run_wait",
+     "why": "Id-less run_wait: the latest task (already stopped) answers at once",
+     "expect": [
+      "\"stopped\":true",
+      "\"state\":\"stopped\""
+     ]
+    },
+    {
+     "tool": "run_state",
+     "why": "Nothing runs any more",
+     "retry": 10,
+     "expect": [
+      "\"running\":null",
+      "\"running_ids\":[]"
+     ]
+    }
+   ]
+  },
+  {
    "name": "Build",
    "purpose": "Build a Go module: success; a compile error with its file and line; a failing test",
    "steps": [

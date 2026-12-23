@@ -47,6 +47,9 @@ pub(super) struct Automation {
     pub waiting: Vec<Waiting>,
     /// Run-level calls waiting for the user's decision (shown one at a time).
     pub approvals: std::collections::VecDeque<Call>,
+    /// Allowed by a module for the person (Automation mode), not run yet:
+    /// it answers inside its own poll, where its own tools cannot be called.
+    pub allowed: Vec<Call>,
     /// Allowed with no project open: until kernway closes.
     pub allow_run: bool,
     /// Screenshots asked for and not taken yet: (when, taken?, window, lifted).
@@ -93,9 +96,11 @@ impl App {
     /// [`eframe::App::logic`], so agents get answers even while the window is
     /// covered or minimized (no frames are painted then).
     pub(super) fn automation_logic(&mut self, ctx: &eframe::egui::Context) {
+        self.run_allowed();
         if self.auto.rx.is_none() {
             return;
         }
+        let mut asks = false;
         while let Some(call) = self.auto.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let Some(tool) = crate::automation::find(&call.tool) else {
                 let _ = call.reply.send(Err(crate::automation::unknown(&call.tool)));
@@ -103,9 +108,17 @@ impl App {
             };
             if tool.risk == Risk::Run && !call.auto && !self.agent_actions_allowed() {
                 self.auto.approvals.push_back(call);
+                asks = true;
                 continue;
             }
             self.dispatch(call);
+        }
+        // A module may answer for the person (Ultimate's Automation mode):
+        // now, before a frame is painted. Later, the question's window flashes
+        // up empty — its title only — and is gone, at every command.
+        if asks {
+            self.modules_poll();
+            self.run_allowed();
         }
         self.screen_watch(ctx);
         self.resolve_waiting();
@@ -310,6 +323,24 @@ impl App {
     /// workspace.json), or — no project open — until kernway closes.
     fn agent_actions_allowed(&self) -> bool {
         self.auto.allow_run || self.project.as_ref().is_some_and(|p| crate::workspace::agent_actions_allowed(&p.root))
+    }
+
+    /// The waiting action allowed this once, for Automation mode (see
+    /// [`crate::module::UiHost::allow_agent_action_once`]): run, nothing
+    /// kept — the permission in workspace.json is the person's own click.
+    pub(super) fn allow_waiting_action_once(&mut self) -> Option<String> {
+        let call = self.auto.approvals.pop_front()?;
+        let tool = call.tool.clone();
+        self.auto.allowed.push(call);
+        Some(tool)
+    }
+
+    /// Run what a module allowed, outside its poll.
+    fn run_allowed(&mut self) {
+        for call in std::mem::take(&mut self.auto.allowed) {
+            self.log(format!("[agent] allowed once (Automation mode): {}", call.tool));
+            self.dispatch(call);
+        }
     }
 
     /// "An agent wants to run …" — Deny / Allow. Asked the first time in a
@@ -810,6 +841,15 @@ impl App {
                     None => json!({ "ready": false, "doing": "not indexed yet (code_search builds it)" }),
                 };
                 let suggestions: Vec<J> = self.index_suggestions().into_iter().map(|s| json!({ "path": s.path, "why": s.why })).collect();
+                let mut state = state;
+                if let Some(n) = crate::codeindex::note(&root) {
+                    state["note"] = json!(n);
+                }
+                // kernway-lang's compiler, as the index and the editor find it.
+                state["kwl"] = match crate::lsp::servers::Server::Kwl.found_for(&root) {
+                    Some((p, by)) => json!({ "path": p, "from": by }),
+                    None => json!({ "path": null, "how": crate::lsp::servers::Server::Kwl.install_note() }),
+                };
                 Done(json!({ "project": root, "index": state, "linked": crate::codeindex::linked(&root), "suggestions": suggestions }))
             }
             "code_index_set" => {

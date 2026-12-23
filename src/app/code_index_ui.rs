@@ -166,6 +166,9 @@ impl App {
             |ui| {
                 dialog::form(ui, "code-index", |form| {
                     form.row("Index", |ui, _| ui.label(summary.as_str()));
+                    if let Some(n) = codeindex::note(&root) {
+                        form.note(&n);
+                    }
                     form.note("Symbols, uses and search over the code, docs and comments — what agents read through code_search, code_explore and code_symbols. Kept in .kernway/index/.");
                     form.row("Project", |ui, _| {
                         let full = root.display().to_string();

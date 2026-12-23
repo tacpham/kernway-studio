@@ -14,6 +14,11 @@
 //! | kernway-lang | `kwl lsp` | built from the kernway-lang repository (`cargo build --release -p kwl_cli`) |
 //!
 //! A server already on PATH (or named by `KERNWAY_LSP_<SERVER>`) is used as is.
+//! kernway-lang's `kwl` can also be named per project, in the person's own
+//! config folder (`<config dir>/kernway-studio/kwl-paths.json`, keyed by the
+//! project's canonical path) — never in the project: a cloned repository
+//! must not choose a program that kernway runs on opening it. Used by the
+//! editor and the code index alike, ahead of PATH ([`Server::configured`]).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,6 +26,63 @@ use std::process::Command;
 type Found = std::collections::HashMap<(Server, String), (std::time::Instant, Option<PathBuf>)>;
 /// [`Server::find`]'s answers.
 static CACHE: std::sync::Mutex<Option<Found>> = std::sync::Mutex::new(None);
+/// The open project (its `.kernway/workspace.json` may name the servers).
+static PROJECT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// The project now open: [`Server::find`] reads its server paths.
+pub fn set_project(root: Option<&Path>) {
+    *PROJECT.lock().unwrap_or_else(|e| e.into_inner()) = root.map(Path::to_path_buf);
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn project() -> Option<PathBuf> {
+    PROJECT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// `KERNWAY_LSP_<SERVER>` when set and not empty.
+fn env_path(var: &str) -> Option<String> {
+    std::env::var(var).ok().filter(|p| !p.is_empty())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own per-project paths file (the real one is the person's).
+    static PATHS_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The person's per-project server paths: `{ "<canonical root>": { "kwl": "/abs/kwl" } }`.
+fn paths_file() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(p) = PATHS_FILE.with(|f| f.borrow().clone()) {
+        return Some(p);
+    }
+    Some(crate::settings::config_dir()?.join("kwl-paths.json"))
+}
+
+fn root_key(root: &Path) -> String {
+    root.canonicalize().unwrap_or_else(|_| root.to_path_buf()).to_string_lossy().into_owned()
+}
+
+/// Name (or forget, `None`) the `kwl` of the project at `root`, in the
+/// person's config folder.
+pub fn set_project_kwl(root: &Path, kwl: Option<&Path>) -> std::io::Result<()> {
+    let f = paths_file().ok_or_else(|| std::io::Error::other("no config directory"))?;
+    let mut all: serde_json::Map<String, serde_json::Value> = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    match kwl {
+        Some(p) => {
+            all.insert(root_key(root), serde_json::json!({ "kwl": p }));
+        }
+        None => {
+            all.remove(&root_key(root));
+        }
+    }
+    if let Some(d) = f.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(&f, serde_json::to_string_pretty(&serde_json::Value::Object(all)).unwrap_or_default())?;
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Server {
@@ -175,9 +237,7 @@ impl Server {
     /// How to start it: program and arguments.
     pub fn command(self, root: &Path) -> Option<(PathBuf, Vec<String>)> {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        if let Ok(p) = std::env::var(self.env_override())
-            && !p.is_empty()
-        {
+        if let Some(p) = env_path(&self.env_override()).or_else(|| self.configured(root).map(|p| p.to_string_lossy().into_owned())) {
             let a = match self {
                 Server::Pyright | Server::TypeScript | Server::KotlinLsp => args(&["--stdio"]),
                 Server::Kwl => args(&["lsp"]),
@@ -286,17 +346,54 @@ impl Server {
     /// An installed, working server (override, kernway's copy, or PATH).
     /// Where the server is (cached for 10 s: the UI asks every frame, and
     /// rustup's `rust-analyzer` proxy takes most of a second to answer).
+    /// The open project's own path for it counts ([`set_project`]).
     pub fn find(self) -> Option<PathBuf> {
+        self.find_at(project().as_deref())
+    }
+
+    /// [`Self::find`] for the project at `root` (the code index of a
+    /// project that is not the open one).
+    pub fn find_in(self, root: &Path) -> Option<PathBuf> {
+        self.find_at(Some(root))
+    }
+
+    fn find_at(self, root: Option<&Path>) -> Option<PathBuf> {
         // Keyed by what changes the answer (tests switch HOME and overrides).
-        let key = (self, format!("{:?}|{:?}", std::env::var_os("HOME"), std::env::var_os(self.env_override())));
+        let key = (self, format!("{:?}|{:?}|{root:?}", std::env::var_os("HOME"), std::env::var_os(self.env_override())));
         if let Some((at, p)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(&key))
             && at.elapsed() < std::time::Duration::from_secs(10)
         {
             return p.clone();
         }
-        let p = self.find_now();
+        let p = root.and_then(|r| self.configured(r)).filter(|_| env_path(&self.env_override()).is_none()).or_else(|| self.find_now());
         CACHE.lock().unwrap().get_or_insert_with(Default::default).insert(key, (std::time::Instant::now(), p.clone()));
         p
+    }
+
+    /// The `kwl` the person named for the project at `root` (in their own
+    /// config folder, [`set_project_kwl`]), if it is an absolute path to a
+    /// file. Only kwl; nothing the project's own files say is taken.
+    pub fn configured(self, root: &Path) -> Option<PathBuf> {
+        if self != Server::Kwl {
+            return None;
+        }
+        let all: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(paths_file()?).ok()?).ok()?;
+        let p = PathBuf::from(all.get(root_key(root))?.get("kwl")?.as_str()?.trim());
+        (p.is_absolute() && p.is_file()).then_some(p)
+    }
+
+    /// Where the server is found for the project at `root`, and by what:
+    /// `KERNWAY_LSP_…`, `project`, or `found` (kernway's copy / PATH).
+    pub fn found_for(self, root: &Path) -> Option<(PathBuf, String)> {
+        let p = self.find_in(root)?;
+        let by = if env_path(&self.env_override()).is_some() {
+            self.env_override()
+        } else if self.configured(root).as_ref() == Some(&p) {
+            "this project's kwl, set in kernway's config folder (kwl-paths.json)".into()
+        } else {
+            "PATH or kernway's tools".into()
+        };
+        Some((p, by))
     }
 
     fn find_now(self) -> Option<PathBuf> {
@@ -376,7 +473,7 @@ impl Server {
             Server::AsmLsp => format!("Downloads asm-lsp {v} (about {:.0} MB), or builds it with cargo where no build is published (needs Rust).", size("asm-lsp")),
             Server::KotlinLsp => format!("Downloads JetBrains' Kotlin language server {v} (about {:.0} MB, with its own Java runtime). Gradle and Maven projects are imported.", size("kotlin-lsp")),
             Server::GroovyLs => "Downloads the source of groovy-language-server and builds it with Gradle (needs a JDK, 17 or newer; Gradle and the libraries are downloaded once, about 200 MB).".into(),
-            Server::Kwl => "kwl comes from the kernway-lang repository: build it with `cargo build --release -p kwl_cli` and put target/release/kwl on PATH (or set KERNWAY_LSP_KWL to it).".into(),
+            Server::Kwl => "kwl comes from the kernway-lang repository: build it with `cargo build --release -p kwl_cli` and put target/release/kwl on PATH, set KERNWAY_LSP_KWL to it, or name it for this project in kernway's config folder (kwl-paths.json: { \"<project path>\": { \"kwl\": \"/path/to/kwl\" } }).".into(),
             Server::Clangd => "clangd comes with LLVM: install Xcode or the Command Line Tools (xcode-select --install) on macOS, or clangd from your package manager.".into(),
         }
     }
@@ -678,6 +775,47 @@ fn java_major(v: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Purpose: the person names a project's `kwl` (rarely on PATH), and
+    /// the editor and the code index both use it — but a project cannot
+    /// choose a program for kernway to run (a cloned repository's own
+    /// `.kernway/workspace.json`). Input: a project whose workspace.json names
+    /// an executable under `lsp.kwl`; then the same executable named for the
+    /// project in a (test) config-folder file; a relative path there.
+    /// Expected: the workspace.json one is never chosen; the config one is,
+    /// by find_in, command (`kwl lsp`) and the index, said to come from the
+    /// config folder; a relative one is not taken.
+    #[test]
+    fn a_project_kwl_comes_from_the_persons_config_not_the_project() {
+        if env_path("KERNWAY_LSP_KWL").is_some() {
+            eprintln!("skipped: KERNWAY_LSP_KWL is set and wins over the per-project path");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("kw-kwl-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("tools")).unwrap();
+        let bin = root.join("tools/kwl");
+        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        PATHS_FILE.with(|f| *f.borrow_mut() = Some(root.join("config/kwl-paths.json")));
+        // The project's own file names it: not taken.
+        crate::workspace::ProjectDir::new(&root).set_key(crate::workspace::WORKSPACE, "lsp", serde_json::json!({ "kwl": "tools/kwl" })).unwrap();
+        crate::workspace::ProjectDir::new(&root).set_key(crate::workspace::WORKSPACE, "lsp", serde_json::json!({ "kwl": bin })).unwrap();
+        assert_eq!(Server::Kwl.configured(&root), None);
+        assert_ne!(Server::Kwl.find_in(&root), Some(bin.clone()));
+        assert_ne!(Server::Kwl.command(&root).map(|c| c.0), Some(bin.clone()));
+        // The person names it for the project: taken, by the editor and the index.
+        set_project_kwl(&root, Some(&bin)).unwrap();
+        assert_eq!(Server::Kwl.configured(&root), Some(bin.clone()));
+        assert_eq!(Server::Kwl.find_in(&root), Some(bin.clone()));
+        assert_eq!(Server::Kwl.command(&root), Some((bin.clone(), vec!["lsp".to_string()])));
+        assert!(Server::Kwl.found_for(&root).unwrap().1.contains("config folder"));
+        assert_eq!(Server::RustAnalyzer.configured(&root), None, "only kwl");
+        // A relative path is not taken (it would be the project's).
+        set_project_kwl(&root, Some(Path::new("tools/kwl"))).unwrap();
+        assert_eq!(Server::Kwl.configured(&root), None);
+        PATHS_FILE.with(|f| *f.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn assembly_dialect_from_the_sources() {

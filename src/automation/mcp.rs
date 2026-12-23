@@ -32,6 +32,12 @@ fn error(out: &mut impl Write, id: &J, code: i64, message: &str) {
     let _ = out.flush();
 }
 
+/// Told with every run-level tool. Not "requires approval" each time: once
+/// the person clicked Allow in a project, later actions there run without
+/// asking — an agent that tells the person "you will have to approve each
+/// command" when nothing is asked misleads them, and stops using the tool.
+pub const RUN_NOTE: &str = " Starts something: the first time in a project the kernway window asks the person (\"Allow agent action?\"); once they allowed it there, later actions run without asking (an agent in auto mode is never asked). app_state's agent_actions_allowed says whether this window will ask — do not tell the person they must approve each call.";
+
 pub fn tools_list() -> J {
     let tools: Vec<J> = registry()
         .into_iter()
@@ -45,7 +51,7 @@ pub fn tools_list() -> J {
                 }
             }
             if t.risk == Risk::Run {
-                d.push_str(" Requires the user's approval in the kernway window.");
+                d.push_str(RUN_NOTE);
             }
             json!({
                 "name": t.name,
@@ -270,8 +276,14 @@ mod tests {
         assert_eq!(to_content(Err("nope".into()))["isError"], true);
         let list = tools_list();
         let run = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "run_task").unwrap();
-        assert!(run["description"].as_str().unwrap().contains("approval"));
         assert_eq!(run["annotations"]["destructiveHint"], true);
+        // Purpose: what agents read about asking matches what kernway does —
+        // asked once per project, then not; agents read it in app_state. The old text ("Requires the user's
+        // approval") made an agent tell the person "you must approve each
+        // command" while nothing was asked (run_task answered in 2 ms).
+        let d = run["description"].as_str().unwrap();
+        assert!(d.contains("Allow agent action?") && d.contains("agent_actions_allowed") && d.contains("do not tell the person they must approve each call"), "{d}");
+        assert!(!d.contains("Requires the user's approval"), "{d}");
         // Every tool can be sent to a named project's window.
         for t in list["tools"].as_array().unwrap() {
             assert_eq!(t["inputSchema"]["properties"]["project"]["type"], "string", "{}", t["name"]);

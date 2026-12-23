@@ -20,6 +20,7 @@
 //! * Agents use `debug_*` tools (tools.rs, descriptions.rs).
 
 mod breakpoints;
+mod agent_work;
 mod configs;
 /// The debugger controller (configs, breakpoints, paused state) this module drives.
 pub mod controller;
@@ -289,6 +290,12 @@ impl Module for Debug {
             ToolWindow { id: ID, side: Side::Bottom, icon: Icon::Debug, tip: "Debug".into(), order: 10 },
             ToolWindow { id: "debug-events", side: Side::Bottom, icon: Icon::Events, tip: "Events (SQL, HTTP… captured by probes)".into(), order: 20 },
         ]
+    }
+
+    fn tool_window_actions(&mut self, id: &str, ui: &mut egui::Ui, _host: &mut dyn Host) {
+        if id != ID {
+            self.agent_work_actions(ui);
+        }
     }
 
     fn tool_window_ui(&mut self, id: &str, ui: &mut egui::Ui, host: &mut dyn Host) {

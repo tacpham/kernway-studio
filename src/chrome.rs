@@ -586,6 +586,22 @@ pub fn icon(ui: &mut Ui, icon: Icon, color: Color32, size: f32, name: &str) -> R
     resp
 }
 
+/// A row of a picker (a dropdown's list): a state icon, the text, then its
+/// figures (muted). Used by Events and Run, so both read alike.
+pub fn status_row(ui: &mut Ui, selected: bool, indent: f32, icon: Icon, color: Color32, text: &str, after: &str) -> Response {
+    let mut job = egui::text::LayoutJob::default();
+    let format = |color, size| egui::TextFormat { color, font_id: egui::FontId::proportional(size), ..Default::default() };
+    // Room for the icon, painted over the row once it is laid out.
+    job.append(text, indent + 16.0, format(ui.visuals().text_color(), 13.0));
+    if !after.is_empty() {
+        job.append(&format!("   {after}"), 0.0, format(palette().muted, 12.0));
+    }
+    let r = ui.add(egui::Button::selectable(selected, job).truncate());
+    let at = egui::pos2(r.rect.left() + ui.spacing().button_padding.x + indent + 6.0, r.rect.center().y);
+    paint(ui.painter(), Rect::from_center_size(at, vec2(11.0, 11.0)), icon, color);
+    r
+}
+
 /// An icon followed by a (wrapping) label, sized to the text's line height:
 /// "[tick] connected (12 ms)", "[bulb] Add an index on …". Returns the label's
 /// response (its text is the accessible name; add hover text to it).

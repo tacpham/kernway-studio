@@ -338,6 +338,7 @@ impl App {
         }
         self.project = Some(Project::open(p.clone(), self.notifier()));
         crate::automation::server::set_root(Some(&p));
+        crate::lsp::servers::set_project(Some(&p));
         // The code index (symbols, uses, search) is brought up to date at once,
         // so agents' first code_search / code_explore does not wait for it.
         if !scratch::is_scratch(&p) {
@@ -1028,12 +1029,18 @@ impl App {
 
             // Project widget (coloured initials + name) — only once a project is
             // open; before that the welcome screen is the one place to open things.
+            let worktree = self.project.as_ref().and_then(|p| p.worktree.clone());
             let name = self
                 .project
                 .as_ref()
                 .and_then(|p| p.root.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            // A linked worktree: the repository's name and the branch (W1).
+            let name = match &worktree {
+                Some(w) => format!("{} [{}]", w.repository(), w.branch().unwrap_or_else(|| "detached".into())),
+                None => name,
+            };
             let initials: String = name
                 .split(|c: char| !c.is_alphanumeric())
                 .filter(|s| !s.is_empty())
@@ -1066,7 +1073,18 @@ impl App {
                     ui.separator();
                     ui.label(RichText::new(p.root.display().to_string()).small().weak());
                 }
+                if let Some(w) = &worktree {
+                    ui.label(RichText::new(format!("Worktree \"{}\" of {}", w.name, w.main.display())).small().color(palette().accent));
+                    if crate::menu_items::text_item(ui, "Open Main Checkout in New Window", true)
+                        && let Err(e) = start_window(Some(w.main.as_path()))
+                    {
+                        self.status = format!("Could not open a window: {e}");
+                    }
+                }
             }); }
+            if let (Some(pr), Some(w)) = (&pr, &worktree) {
+                pr.clone().on_hover_text(format!("{}\nWorktree \"{}\" of {}", w.top.display(), w.name, w.main.display()));
+            }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -1990,8 +2008,17 @@ impl eframe::App for App {
         }
         self.shortcuts(&ctx);
 
+        // A linked worktree says so (docs/WORKTREES.md W1): its repository,
+        // branch and main checkout, before the file.
+        // Any other project by its name, so windows are told apart.
+        let named = self.project.as_ref().filter(|p| !scratch::is_scratch(&p.root)).and_then(|p| p.root.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let wt = match self.project.as_ref().and_then(|p| p.worktree.as_ref()) {
+            Some(w) => format!(" — {}", w.label()),
+            None => named.as_ref().map(|n| format!(" — {n}")).unwrap_or_default(),
+        };
         let title = match self.tabs.get(self.active).and_then(|t| t.path.as_ref()) {
-            Some(p) => format!("{} — {}", crate::brand::name(), p.display()),
+            Some(p) => format!("{}{wt} — {}", crate::brand::name(), p.display()),
+            None if !wt.is_empty() => format!("{}{wt}", crate::brand::name()),
             None if self.quick.dir.is_some() => format!("{} — quick session (not saved)", crate::brand::name()),
             None => crate::brand::name().into(),
         };
@@ -2001,6 +2028,16 @@ impl eframe::App for App {
         if ctx.data(|d| d.get_temp::<String>(key)).as_ref() != Some(&title) {
             ctx.data_mut(|d| d.insert_temp(key, title.clone()));
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
+        // The Dock icon says the project too (its label cannot).
+        #[cfg(target_os = "macos")]
+        {
+            let key = egui::Id::unique("kernway-dock-project");
+            if ctx.data(|d| d.get_temp::<Option<String>>(key)).flatten() != named {
+                ctx.data_mut(|d| d.insert_temp(key, named.clone()));
+                let c = crate::chrome::name_color(named.as_deref().unwrap_or(""));
+                crate::macos_dock::set_project(named.as_deref(), [c.r(), c.g(), c.b()]);
+            }
         }
 
         let pal = palette();

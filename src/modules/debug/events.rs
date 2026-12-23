@@ -30,6 +30,8 @@ pub(super) struct EventsView {
     /// Selected event by `seq` (index since session start).
     selected: Option<u64>,
     follow: bool,
+    /// With many agents: Claude Code's background work, picked instead of the probes' events.
+    pub(super) work: super::agent_work::AgentWork,
 }
 
 fn kind_color(kind: &str) -> Color32 {
@@ -89,10 +91,22 @@ impl Debug {
         // The right group (count, Probes…, Log file, Clear) is laid out first, from the
         // right edge; the filters get the room left of it and wrap onto a second line
         // when the window is narrow (they ran under the right group: "Follow" was drawn over).
-        let full = ui.available_rect_before_wrap();
+        // One row tall: the groups' layouts centre their rows vertically, and a
+        // wrapping row is centred in the height it is given — given the whole
+        // window, the filters sat in its middle, the list got no room under them,
+        // and the panel grew past the window each frame, squeezing the editor
+        // to a strip. A second line (narrow window) still goes below it.
+        let bar_h = ui.spacing().interact_size.y + 4.0;
+        let avail = ui.available_rect_before_wrap();
+        let full = egui::Rect::from_min_size(avail.min, egui::vec2(avail.width(), bar_h));
+        let agent_work = self.agent_work_shown();
         let right = ui
-            .scope_builder(egui::UiBuilder::new().max_rect(full).layout(egui::Layout::right_to_left(egui::Align::Min)), |ui| {
+            .scope_builder(egui::UiBuilder::new().max_rect(full).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                // Agent work shown: the probes' tools have nothing to do.
+                if agent_work {
+                    return;
+                }
                 if chrome::icon_button(ui, Icon::Trash, "Clear", !self.dbg.events.is_empty()).clicked() {
                     self.dbg.events.clear();
                     self.ev.selected = None;
@@ -112,6 +126,10 @@ impl Debug {
             .scope_builder(egui::UiBuilder::new().max_rect(left_room).layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)), |ui| {
                 ui.add_space(4.0);
                 ui.spacing_mut().item_spacing.x = 4.0;
+                self.agent_work_picker(ui, host);
+                if self.agent_work_shown() {
+                    return;
+                }
                 for (k, l) in [("", "All"), ("sql", "SQL"), ("http-in", "HTTP in"), ("http-out", "HTTP out"), ("kafka", "Kafka"), ("db-read", "Reads"), ("db-write", "Writes"), ("cmd-run", "Commands"), ("cmd-write", "Would change")] {
                     if ui.selectable_label(self.ev.kind == k, l).clicked() {
                         self.ev.kind = k.to_string();
@@ -126,6 +144,10 @@ impl Debug {
         // What comes next starts below the taller of the two groups.
         ui.advance_cursor_after_rect(left.union(right));
         ui.separator();
+        if self.agent_work_shown() {
+            self.agent_work_body(ui, host);
+            return;
+        }
 
         let needle = self.ev.filter.to_lowercase();
         let first_seq = self.dbg.events_total - self.dbg.events.len() as u64;
@@ -150,7 +172,7 @@ impl Debug {
         let mut menu_goto: Option<(std::path::PathBuf, usize)> = None;
         let mut menu_kind: Option<String> = None;
         let row_h = 20.0;
-        let mut area = egui::ScrollArea::vertical().id_salt("events").auto_shrink([false, false]).max_height(ui.available_height() - detail_h);
+        let mut area = egui::ScrollArea::vertical().id_salt("events").auto_shrink([false, false]).max_height((ui.available_height() - detail_h).max(0.0));
         if self.ev.follow {
             area = area.stick_to_bottom(true);
         }

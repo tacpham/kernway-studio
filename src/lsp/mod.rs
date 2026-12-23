@@ -215,6 +215,12 @@ pub fn language_id(p: &Path) -> &'static str {
 impl Client {
     /// Start `cmd args` in `root` and run the `initialize` handshake.
     pub fn start(name: &str, cmd: &Path, args: &[String], root: &Path, env: &[(String, String)], init_options: J) -> Result<Self, String> {
+        // A Java server indexing a big project takes its time.
+        Self::start_within(Duration::from_secs(60), name, cmd, args, root, env, init_options)
+    }
+
+    /// [`Self::start`], giving up when the server has not answered `initialize` in `wait`.
+    pub fn start_within(wait: Duration, name: &str, cmd: &Path, args: &[String], root: &Path, env: &[(String, String)], init_options: J) -> Result<Self, String> {
         let mut c = studio_sys::process::command(cmd);
         c.args(args).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         for (k, v) in env {
@@ -323,7 +329,7 @@ impl Client {
             },
         });
         let rx = cl.send("initialize", params)?;
-        let caps = rx.recv_timeout(Duration::from_secs(60)).map_err(|_| cl.failure("initialize timed out"))??;
+        let caps = rx.recv_timeout(wait).map_err(|_| cl.failure("initialize timed out"))??;
         cl.capabilities = caps["capabilities"].clone();
         cl.notify("initialized", json!({}))?;
         Ok(cl)

@@ -176,6 +176,8 @@ impl Git {
         let epoch = self.h.epoch;
         self.h.history = Some(History { scope: scope.clone(), repo, commits: None, selected: None, diff: None, want });
         host.show_tool_window(super::HISTORY_WINDOW);
+        // A history asked for shows, whichever tab of the Git window was on.
+        self.w.tab = super::worktrees::GitTab::Log;
         let tx = self.h.tx.clone();
         let ctx = host.ctx().clone();
         std::thread::spawn(move || {

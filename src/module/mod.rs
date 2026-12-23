@@ -102,6 +102,14 @@ pub trait UiHost {
     /// an agent's action, a module's [`Module::person_only`]): its title.
     /// Whoever drives the UI for someone else must wait for the person.
     fn person_only_dialog(&self) -> Option<String>;
+    /// Automation mode (the person's choice) answers "Allow agent action?":
+    /// the action waiting first runs, this once — nothing is kept, so the
+    /// next one asks again once Automation mode is off. Only the person's own
+    /// click on Allow keeps the permission for the project. Answers the tool
+    /// that ran (None: nothing was waiting).
+    fn allow_agent_action_once(&mut self) -> Option<String> {
+        None
+    }
     /// The status bar's message.
     fn set_status(&mut self, text: &str);
     /// Show a tool window (a module's, by its id, or a core one: "project", "debug"…).
@@ -192,6 +200,8 @@ pub trait WorkspaceHost {
     fn project_root(&self) -> Option<PathBuf>;
     /// Open a project folder (the current one is left as the user would leave it).
     fn open_folder(&mut self, path: &Path);
+    /// Open a project folder in a window of its own.
+    fn open_in_new_window(&mut self, path: &Path);
     /// No project open: start a quick session (a scratch folder), as the
     /// Database and HTTP windows do when opened without one.
     fn start_quick_session(&mut self);

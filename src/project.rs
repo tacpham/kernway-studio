@@ -29,6 +29,9 @@ pub struct Project {
     pub indexing: Arc<std::sync::atomic::AtomicBool>,
     /// Cached directory listings for the file tree.
     children: HashMap<PathBuf, Vec<Entry>>,
+    /// The folder is a linked git worktree (W1 of docs/WORKTREES.md): the
+    /// title and the project switcher show its repository, branch and main checkout.
+    pub worktree: Option<crate::git::Linked>,
 }
 
 /// One row of the file tree.
@@ -60,7 +63,8 @@ impl Project {
                 notify();
             });
         }
-        Self { root, sources, indexing, children: HashMap::new() }
+        let worktree = crate::git::linked_worktree(&root);
+        Self { root, sources, indexing, children: HashMap::new(), worktree }
     }
 
     /// Entries of `dir`, directories first, then case-insensitive by name.

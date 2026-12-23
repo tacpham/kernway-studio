@@ -374,6 +374,12 @@ impl Debug {
                 let tail: Vec<J> = all[all.len().saturating_sub(limit)..].iter().map(|e| (*e).clone()).collect();
                 done(json!({ "events": tail, "matching": all.len(), "log_file": self.dbg.event_log_path() }))
             }
+            "debug_events_show" => {
+                let root = host.project_root().ok_or("no project is open")?;
+                let shown = self.ev.work.show(&root, arg_str(a, "show")?)?;
+                host.show_tool_window("debug-events");
+                done(json!({ "shown": shown }))
+            }
             "debug_wait_event" => {
                 let from = self.dbg.events_total;
                 let (kind, needle) = (a["kind"].as_str().unwrap_or("").to_string(), a["contains"].as_str().unwrap_or("").to_lowercase());

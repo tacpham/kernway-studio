@@ -5,7 +5,9 @@
 //!   conflicts to resolve, the message and Commit (⌘K) — `commit.rs`;
 //! * **Git** tool window (bottom): the history of a file, a folder or some
 //!   lines, with each commit's change; the **annotate** column in the editor
-//!   (git blame, refreshed as you type) — `history.rs`;
+//!   (git blame, refreshed as you type) — `history.rs`; its **Worktrees**
+//!   tab: every worktree of the repository, Open / Compare / Remove / Prune
+//!   — `worktrees.rs` (docs/WORKTREES.md W2);
 //! * a **Git** menu, and Git items on the Project tree's, the tabs' and the
 //!   editor's right-click menus;
 //! * MCP: `git_state`, `git_status`, `git_commit`, `git_push`, `git_pull`,
@@ -18,6 +20,7 @@
 
 mod commit;
 mod history;
+mod worktrees;
 
 use crate::chrome::Icon;
 use crate::git;
@@ -35,16 +38,23 @@ const HISTORY_WINDOW: &str = "git";
 /// The Commit window (left).
 const COMMIT_WINDOW: &str = "git-commit";
 
+/// A worktree tool's answer, and the worktree whose Remove dialog it opens.
+type WtAnswer = Result<(J, Option<crate::vcs::Worktree>), String>;
+
 #[derive(Default)]
 pub struct Git {
     h: history::HistoryView,
     c: commit::CommitUi,
+    /// The Git window's Worktrees tab (and which tab is on).
+    w: worktrees::WorktreesView,
     /// The Commit window is open (as of the last frame).
     commit_shown: bool,
     /// Folder → inside a Git work tree (asked once: menus are drawn every frame).
     in_repo: RefCell<HashMap<PathBuf, bool>>,
     /// An agent's Git action waits for its outcome.
     waiting: Option<u64>,
+    /// A worktree tool's answer, computed off the UI thread: (token, its channel).
+    wt_waiting: Option<(u64, std::sync::mpsc::Receiver<WtAnswer>)>,
     next: u64,
     /// The open project's folder: Push / Update Project need it under Git.
     project: Option<PathBuf>,
@@ -176,6 +186,77 @@ impl Git {
         Ok(json!({ "path": p, "lines": out }))
     }
 
+    /// The Git window: Log (history) and Worktrees tabs.
+    fn git_window(&mut self, ui: &mut egui::Ui, host: &mut dyn Host) {
+        use worktrees::GitTab;
+        ui.horizontal(|ui| {
+            for (t, label) in [(GitTab::Log, "Log"), (GitTab::Worktrees, "Worktrees")] {
+                if ui.selectable_label(self.w.tab == t, label).clicked() && self.w.tab != t {
+                    self.w.tab = t;
+                    if t == GitTab::Worktrees {
+                        self.worktrees_load(host);
+                    }
+                }
+            }
+        });
+        match self.w.tab {
+            GitTab::Log => self.history_window(ui, host),
+            GitTab::Worktrees => self.worktrees_window(ui, host),
+        }
+    }
+
+    /// A worktree tool's git runs on a worker; its answer comes with `mcp_wait`.
+    fn wt_later(&mut self, host: &dyn Host, f: impl FnOnce(&Path) -> WtAnswer + Send + 'static) -> McpReply {
+        let Some(project) = host.project_root().or_else(|| self.project.clone()) else { return McpReply::Done(Err("no project open".into())) };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = host.ctx().clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(f(&project));
+            ctx.request_repaint();
+        });
+        self.next += 1;
+        self.wt_waiting = Some((self.next, rx));
+        McpReply::Later { token: self.next, timeout: Duration::from_millis(120_000) }
+    }
+
+    fn worktrees_tool(&mut self, a: &J, host: &mut dyn Host) -> McpReply {
+        let compare = match a["compare"].as_str().map(|p| existing(host, p)).transpose() {
+            Ok(c) => c,
+            Err(e) => return McpReply::Done(Err(e)),
+        };
+        if a["show"].as_bool() == Some(true) {
+            self.w.tab = worktrees::GitTab::Worktrees;
+            self.worktrees_load(host);
+            host.show_tool_window(HISTORY_WINDOW);
+        }
+        self.wt_later(host, move |project| {
+            let (repo, _, list) = worktrees::read_list(project);
+            let list = list?;
+            let base = crate::vcs::main_branch(&list).map(str::to_string);
+            let mut out = json!({ "repository": repo, "main_branch": base, "worktrees": list.iter().map(worktrees::worktree_json).collect::<Vec<_>>() });
+            if let Some(path) = compare {
+                let b = base.ok_or("the main checkout is not on a branch: nothing to compare with")?;
+                out["compare"] = json!({ "path": path, "with": b, "diff": &*worktrees::cap_diff(crate::vcs::compare_with(&path, &b)?) });
+            }
+            Ok((out, None))
+        })
+    }
+
+    fn worktree_remove_ask(&mut self, a: &J, host: &mut dyn Host) -> McpReply {
+        let Some(p) = a["path"].as_str().map(str::to_string) else { return McpReply::Done(Err("`path` is needed".into())) };
+        self.wt_later(host, move |project| {
+            let (repo, here, list) = worktrees::read_list(project);
+            let list = list?;
+            let path = PathBuf::from(&p);
+            let canon = |x: &Path| x.canonicalize().unwrap_or_else(|_| x.to_path_buf());
+            let w = list.iter().find(|w| canon(&w.path) == canon(&path)).ok_or_else(|| format!("{p} is not a worktree of {}", repo.unwrap_or_default().display()))?.clone();
+            if let Some(why) = worktrees::remove_refusal(&w, here.as_ref() == Some(&w.path)) {
+                return Err(why);
+            }
+            Ok((json!({ "shown": "Remove Worktree", "path": path, "ignored": w.ignored }), Some(w)))
+        })
+    }
+
     fn show_tool(&self, a: &J, host: &dyn Host) -> Result<J, String> {
         let rev = a["rev"].as_str().ok_or("`rev` is needed")?;
         let path = a["path"].as_str().map(|p| existing(host, p)).transpose()?;
@@ -201,8 +282,10 @@ impl Module for Git {
             self.project = Some(root.clone());
             self.c = commit::CommitUi::default();
             self.h = history::HistoryView::default();
+            self.w = worktrees::WorktreesView::default();
             self.in_repo.borrow_mut().clear();
             self.waiting = None;
+            self.wt_waiting = None;
         }
     }
 
@@ -266,7 +349,7 @@ impl Module for Git {
         let k = commit::keys()[4];
         vec![
             ToolWindow { id: COMMIT_WINDOW, side: Side::Left, icon: Icon::Glyph(Glyph::Git), tip: format!("Commit — changes, branches, push  {}", crate::module::key_text(k.0, k.1)), order: 40 },
-            ToolWindow { id: HISTORY_WINDOW, side: Side::Bottom, icon: Icon::History, tip: "Git — history, annotate".into(), order: 30 },
+            ToolWindow { id: HISTORY_WINDOW, side: Side::Bottom, icon: Icon::History, tip: "Git — history, annotate, worktrees".into(), order: 30 },
         ]
     }
 
@@ -274,7 +357,7 @@ impl Module for Git {
         if id == COMMIT_WINDOW {
             self.commit_window(ui, host);
         } else {
-            self.history_window(ui, host);
+            self.git_window(ui, host);
         }
     }
 
@@ -302,6 +385,11 @@ impl Module for Git {
                 obj(json!({ "path": { "type": "string" }, "from_line": { "type": "integer" }, "to_line": { "type": "integer" }, "show": { "type": "boolean" } }), &["path"])),
             tool("git_show", Risk::Read, "One commit: its message and stats and the change of `path` in it (or of every file without path); with content=true, the whole file as it was in that commit instead.",
                 obj(json!({ "rev": { "type": "string" }, "path": { "type": "string" }, "content": { "type": "boolean" } }), &["rev"])),
+            tool("git_worktrees", Risk::Read, "The repository's worktrees (git worktree list): each one's path, branch, head, changed files, ahead / behind the main checkout's branch, main / bare / locked / prunable. compare=<worktree path>: its diff against the main branch since it left it (commits and what is not committed). show=true opens the Git window's Worktrees tab.",
+                obj(json!({ "compare": { "type": "string" }, "show": { "type": "boolean" } }), &[])),
+            tool("git_worktree_prune", Risk::Edit, "Prune: forget the worktrees whose folders are gone (git worktree prune); git's report.", obj(json!({}), &[])),
+            tool("git_worktree_remove_dialog", Risk::Read, "Ask the person to remove a worktree (its folder; the branch stays): the Remove Worktree dialog. Refused for the main checkout, a locked one, one with changes, the one open in this window.",
+                obj(json!({ "path": { "type": "string" } }), &["path"])).on_screen(),
             tool("git_init", Risk::Edit, "Create Git Repository: put the project folder under Git (git init), when it is not in a repository yet.", obj(json!({}), &[])),
             tool("git_commit_window", Risk::Read, "Open (or close) the Commit tool window; focus_message=true opens it with the message field focused (⌘K).", obj(json!({ "focus_message": { "type": "boolean" } }), &[])).on_screen(),
             tool("git_push_dialog", Risk::Read, "Show the Push dialog (the commits that would be pushed) for the person to confirm.", obj(json!({}), &[])).on_screen(),
@@ -330,6 +418,7 @@ impl Module for Git {
                     "last": self.c.last.as_ref().map(|(n, r)| json!({ "action": n, "ok": r.is_ok(), "output": r.as_ref().unwrap_or_else(|e| e) })),
                     "history": self.history_state().map(|(subjects, diff)| json!({ "commits": subjects, "change": diff })),
                     "annotated": self.h.blame.keys().collect::<Vec<_>>(),
+                    "worktrees": self.worktrees_state(),
                 }))
             }
             "git_status" => self.repo_for_tool(host).and_then(|repo| {
@@ -362,6 +451,12 @@ impl Module for Git {
                 return Some(self.later(host, "Update Project", ms(300_000), crate::vcs::pull));
             }
             "git_branch" => return Some(self.branch_tool(a, host)),
+            "git_worktrees" => return Some(self.worktrees_tool(a, host)),
+            "git_worktree_prune" => return Some(self.wt_later(host, |project| {
+                let top = git::root(project).ok_or("the project is not in a Git repository")?;
+                Ok((json!({ "pruned": crate::vcs::prune_worktrees(&top)? }), None))
+            })),
+            "git_worktree_remove_dialog" => return Some(self.worktree_remove_ask(a, host)),
             "git_init" => self.commit_init(host).map(|repo| json!({ "repository": repo })),
             "git_history" => self.history_tool(a, host),
             "git_blame" => self.blame_tool(a, host),
@@ -393,7 +488,21 @@ impl Module for Git {
         Some(McpReply::Done(r))
     }
 
-    fn mcp_wait(&mut self, token: u64, _host: &mut dyn Host) -> Option<Result<J, String>> {
+    fn mcp_wait(&mut self, token: u64, host: &mut dyn Host) -> Option<Result<J, String>> {
+        if self.wt_waiting.as_ref().is_some_and(|(t, _)| *t == token) {
+            let r = self.wt_waiting.as_ref()?.1.try_recv().ok()?;
+            self.wt_waiting = None;
+            return Some(r.map(|(answer, confirm)| {
+                if let Some(w) = confirm {
+                    // Remove asks the person; the list is read again so the dialog's refusals are current.
+                    self.w.confirm = Some(w);
+                    self.worktrees_load(host);
+                } else if answer.get("pruned").is_some() {
+                    self.worktrees_load(host);
+                }
+                answer
+            }));
+        }
         if self.waiting != Some(token) {
             return None;
         }
@@ -406,10 +515,12 @@ impl Module for Git {
         self.commit_shown = host.tool_window_open(COMMIT_WINDOW);
         self.commit_poll(host);
         self.history_poll(host);
+        self.worktrees_poll(host);
     }
 
     fn dialogs(&mut self, ctx: &egui::Context, host: &mut dyn Host) {
         self.commit_dialogs(ctx, host);
+        self.worktree_dialogs(ctx, host);
     }
 
     fn probe(&mut self, query: &str, args: &J, _host: &mut dyn Host) -> Option<J> {
@@ -422,6 +533,7 @@ impl Module for Git {
                 self.c.whole_repo = args["on"].as_bool().unwrap_or(false);
                 Some(json!({}))
             }
+            "worktrees" => Some(self.worktrees_state()),
             "history" => Some(self.history_state().map(|(s, d)| json!({ "commits": s, "change": d })).unwrap_or(J::Null)),
             _ => None,
         }

@@ -120,7 +120,7 @@ pub(crate) fn core_registry() -> Vec<Tool> {
         t("screenshot", "app", Read,
           "PNG screenshot of the kernway window, to see exactly what the user sees. A dialog is its own OS window: give `window` (part of its title, e.g. \"New Database Connection\") to see it; app_state lists the open ones.",
           obj(json!({ "window": { "type": "string", "description": "a dialog's title (default: the main window)" } }), &[])).on_screen(),
-        t("show_tool_window", "app", Read, "Show a tool window to the user (handy before a screenshot): the core's — project, debug, events, database, usages — or a module's, by the id the `modules` tool lists (run, http, ssh = Remote Hosts, git, terminal, agent…).",
+        t("show_tool_window", "app", Read, "Show a tool window to the user (handy before a screenshot): the core's — project, debug, debug-events (Events), db, usages — or a module's, by the id the `modules` tool lists (run, http, ssh = Remote Hosts, git, terminal, agent…).",
           obj(json!({ "name": { "type": "string", "description": "project, debug, events, database, usages, or a module's tool window id (run, http, ssh, git, agent…)" } }), &["name"])).on_screen(),
         // ---- files & project
         t("open_folder", "files", Edit, "Open a project folder (loads its run configurations and breakpoints) in this window, or with new_window in another kernway window (each window has one project; calls then go to the window whose project holds the caller's folder).",

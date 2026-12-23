@@ -358,6 +358,8 @@ pub fn parse(raw: &str) -> Line<'_> {
         && let svc = rest[..bar].trim()
         && !svc.is_empty()
         && svc.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        // A number alone is a compiler's line number (`58 | let x = 1;`).
+        && !svc.chars().all(|c| c.is_ascii_digit())
     {
         // A replica's number (`order-service-1`, `shop_web_1`) is not part of
         // the name; other digits are (`worker2`, a debug session's name).
@@ -370,7 +372,7 @@ pub fn parse(raw: &str) -> Line<'_> {
     }
     let t = rest.trim_start();
     // kernway's own tags
-    if t.starts_with("[task]") || t.starts_with("[debug]") || t.starts_with("[project]") || t.starts_with("[agent]") || t.starts_with("$ ") {
+    if t.starts_with("[task]") || t.starts_with("[task #") || t.starts_with("[debug]") || t.starts_with("[project]") || t.starts_with("[agent]") || t.starts_with("$ ") {
         l.kind = Kind::Kernway;
         l.message = t;
         return l;
@@ -557,13 +559,42 @@ pub fn parse(raw: &str) -> Line<'_> {
     }
     // Generic: a level word near the start.
     for w in t.split_whitespace().take(4) {
-        if let Some(level) = Level::parse(w.trim_matches(|c: char| !c.is_ascii_alphabetic())) {
+        let w = w.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        // rustc's `error[E0277]:` is an error too.
+        if let Some(level) = Level::parse(w.split('[').next().unwrap_or(w).trim_matches(|c: char| !c.is_ascii_alphabetic())) {
             l.level = Some(level);
             break;
         }
     }
-    l.message = t;
+    // Nothing recognised: the line as it is, its indentation too — a
+    // compiler's `^^^^` stays under what it points at.
+    l.message = if l.level.is_none() { rest } else { t };
     l
+}
+
+/// How a line of a tool's output goes, when it says so without a level:
+/// `Some(true)` it runs or went well (`Compiling …`, `BUILD SUCCESS`, exit
+/// status 0), `Some(false)` it failed. `None`: just text. Which pipe a line
+/// came from says nothing: cargo, git, npm, curl… write progress to stderr.
+pub fn outcome(line: &str) -> Option<bool> {
+    let t = line.trim();
+    if t.starts_with("[task") && t.contains("] exited: ") {
+        return Some(t.ends_with(": 0"));
+    }
+    if ["BUILD FAILED", "BUILD FAILURE", "[INFO] BUILD FAILURE", "test result: FAILED", "FAILED "].iter().any(|p| t.starts_with(p)) || (t.starts_with("test ") && t.ends_with("... FAILED")) {
+        return Some(false);
+    }
+    if ["BUILD SUCCESS", "[INFO] BUILD SUCCESS", "test result: ok"].iter().any(|p| t.starts_with(p)) || (t.starts_with("test ") && t.ends_with("... ok")) {
+        return Some(true);
+    }
+    // cargo's status lines: a verb, right-aligned to 12 columns.
+    let verb = t.split(' ').next().unwrap_or("");
+    let column = line.len() - line.trim_start().len() + verb.len() == 12;
+    const CARGO: [&str; 24] = [
+        "Compiling", "Checking", "Building", "Finished", "Running", "Downloading", "Downloaded", "Updating", "Locking", "Fresh", "Installing", "Installed", "Packaging", "Packaged", "Verifying", "Documenting", "Doc-tests", "Blocking",
+        "Adding", "Removing", "Removed", "Replacing", "Generated", "Uploading",
+    ];
+    (column && CARGO.contains(&verb)).then_some(true)
 }
 
 /// Errors and stack frames of Python, Go, Rust and Swift (whose lines do
@@ -818,4 +849,27 @@ mod speed {
         let e = t.elapsed();
         println!("50000 lines: {:?} total, {:?} per line ({n})", e, e / 50_000);
     }
+
+    /// Purpose: a build's output reads by what it says, not by its pipe —
+    /// running is good, an error is an error, a warning a warning; a
+    /// compiler's quoted source keeps its line number and its carets.
+    /// Input: cargo's and rustc's own lines, as they were all shown red with
+    /// `58` in the service column. Expected: the values below.
+    #[test]
+    fn build_output_reads_by_what_it_says() {
+        use super::{Kind, Level, outcome, parse};
+        assert_eq!(outcome("   Compiling kernway-studio v0.1.0 (/x)"), Some(true));
+        assert_eq!(outcome("    Finished `release` profile [optimized] target(s) in 4m 09s"), Some(true));
+        assert_eq!(outcome("Running late today"), None, "a sentence is not cargo's column");
+        assert_eq!((outcome("[task #2] exited: exit status: 0"), outcome("[task] exited: exit status: 101")), (Some(true), Some(false)));
+        assert_eq!((outcome("test a::b ... ok"), outcome("test a::b ... FAILED"), outcome("test result: FAILED. 1 passed")), (Some(true), Some(false), Some(false)));
+        assert_eq!(parse("error[E0277]: `Binary` doesn't implement `Debug`").level, Some(Level::Error));
+        assert_eq!(parse("warning: constant `SLICE` is never used").level, Some(Level::Warn));
+        let src = parse("58 | pub(crate) const SLICE: usize = 10_000;");
+        assert_eq!((src.service, src.level, src.message), (None, None, "58 | pub(crate) const SLICE: usize = 10_000;"));
+        assert_eq!(parse("   |                  ^^^^^").message, "   |                  ^^^^^");
+        assert_eq!(parse("  --> re/src/decomp/os/mod.rs:58:18").level, None);
+        assert_eq!(parse("[task #2] exited: exit status: 0").kind, Kind::Kernway);
+    }
+
 }

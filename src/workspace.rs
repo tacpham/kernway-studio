@@ -211,11 +211,30 @@ pub const AGENT_ALLOWED: &str = "agentAllowed";
 pub const AGENT_ACTIONS: &str = "agentActionsAllowed";
 
 pub fn agent_actions_allowed(root: &Path) -> bool {
-    ProjectDir::new(root).get_key(WORKSPACE, AGENT_ACTIONS).and_then(|v| v.as_bool()).unwrap_or(false)
+    let of = |root: &Path| ProjectDir::new(root).get_key(WORKSPACE, AGENT_ACTIONS).and_then(|v| v.as_bool());
+    of(root).or_else(|| main_checkout(root).and_then(|m| of(&m))).unwrap_or(false)
+}
+
+/// The project a git worktree belongs to: what the person allowed there holds
+/// in its worktrees, which have no config of their own. Only when that
+/// repository names this worktree itself, in its own `.git/worktrees` — what
+/// a folder writes about itself (its `.git` file, and any place that file
+/// names) proves nothing.
+fn main_checkout(root: &Path) -> Option<std::path::PathBuf> {
+    let w = crate::git::linked_worktree(root)?;
+    let back = std::fs::read_to_string(w.git_dir.join("gitdir")).ok()?;
+    if w.git_dir.parent()?.canonicalize().ok()? != w.main.join(".git").join("worktrees").canonicalize().ok()? {
+        return None;
+    }
+    let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    same(Path::new(back.trim()), &w.top.join(".git")).then_some(w.main)
 }
 
 pub fn set_agent_actions_allowed(root: &Path, on: bool) -> std::io::Result<()> {
-    ProjectDir::new(root).set_key(WORKSPACE, AGENT_ACTIONS, if on { J::Bool(true) } else { J::Null })
+    // "Ask again" in a worktree is said outright: with no answer of its own
+    // the project's "allowed" would hold there.
+    let off = if main_checkout(root).is_some() { J::Bool(false) } else { J::Null };
+    ProjectDir::new(root).set_key(WORKSPACE, AGENT_ACTIONS, if on { J::Bool(true) } else { off })
 }
 
 /// The agent chat's last choice in this project (`.kernway/agent.json`).
@@ -305,4 +324,39 @@ mod tests {
         assert_eq!(p.get_key(PROJECT, "probes"), Some(serde_json::json!([])));
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// Purpose: a project allowed once is not asked again in its worktrees.
+    /// Input: a repository allowed in its workspace.json with a real worktree;
+    /// a folder whose own `.git` file claims to be one. Expected: the worktree
+    /// allowed, its own later "no" kept, the claiming folder not allowed.
+    #[test]
+    fn a_worktree_has_its_projects_permission() {
+        use super::*;
+        let t = std::env::temp_dir().join(format!("kernway-wt-allow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let (main, wt, fake) = (t.join("main"), t.join("wt"), t.join("fake"));
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::create_dir_all(&fake).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&main).args(args).output().unwrap().status.success(), "{args:?}");
+        git(&["init", "-q"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one"]);
+        git(&["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()]);
+        assert!(!agent_actions_allowed(&wt), "nothing allowed yet");
+        set_agent_actions_allowed(&main, true).unwrap();
+        assert!(agent_actions_allowed(&main) && agent_actions_allowed(&wt));
+        std::fs::copy(wt.join(".git"), fake.join(".git")).unwrap();
+        assert!(!agent_actions_allowed(&fake), "a copied .git file is not the worktree");
+        // A folder that writes both sides of the link itself.
+        let own = fake.join("g/worktrees/x");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(fake.join(".git"), "gitdir: g/worktrees/x\n").unwrap();
+        std::fs::write(own.join("gitdir"), format!("{}\n", fake.join(".git").display())).unwrap();
+        std::fs::write(own.join("commondir"), format!("{}\n", main.join(".git").display())).unwrap();
+        assert!(!agent_actions_allowed(&fake), "the repository does not name it");
+        set_agent_actions_allowed(&wt, false).unwrap();
+        assert!(!agent_actions_allowed(&wt), "asked again in the worktree, though its project is allowed");
+        assert!(agent_actions_allowed(&main));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
 }

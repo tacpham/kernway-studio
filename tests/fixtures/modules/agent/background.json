@@ -1,0 +1,50 @@
+{
+ "module": "agent",
+ "title": "Agent background work (Claude Code's workflow runs, agents and shell jobs)",
+ "project": {
+  "files": {
+   "notes.txt": "nothing runs here"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "Nothing in the background",
+   "purpose": "A project Claude Code never ran in has no workflow runs, background agents or shell jobs — said as empty lists, not an error",
+   "steps": [
+    {
+     "tool": "agent_background",
+     "why": "The three lists, empty",
+     "expect": [
+      "\"runs\":[]",
+      "\"background_agents\":[]",
+      "\"jobs\":[]"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Show one in the Events window",
+   "purpose": "The Events window's picker through MCP: an id Claude Code's files do not have is refused with what to do; `probes` puts the window back on the probes' events",
+   "steps": [
+    {
+     "tool": "debug_events_show",
+     "why": "No such run, agent or job here",
+     "args": {
+      "show": "wf_nothing-000"
+     },
+     "error": "agent_background lists them"
+    },
+    {
+     "tool": "debug_events_show",
+     "why": "Back to the probes",
+     "args": {
+      "show": "probes"
+     },
+     "expect": [
+      "Probes (debug session)"
+     ]
+    }
+   ]
+  }
+ ]
+}

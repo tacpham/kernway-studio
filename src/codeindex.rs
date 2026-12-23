@@ -10,12 +10,16 @@
 //! * `explore`: a symbol's source, the places that use it (and the function
 //!   each use is in), and the project's symbols it uses itself.
 //!
-//! Symbols come from kernway's built-in outline parser, uses from the names
-//! in each line: fast and language-agnostic, matched by name (a language
-//! server makes it exact later). Indexing is incremental: only files whose
-//! modification time changed are read again.
+//! Symbols come from kernway's built-in outline parser (kernway-lang's
+//! `.kwl` files: from its own compiler, `kwl lsp` — [`kwl`]), uses from the
+//! names in each line: fast and language-agnostic, matched by name (a
+//! language server makes it exact later). Indexing is incremental: only
+//! files whose modification time changed are read again.
 
 use crate::highlight::Lang;
+
+#[path = "codeindex_kwl.rs"]
+pub mod kwl;
 use kernway_orm_sql::{Param, SqlConn, Value};
 use kernway_orm_sqlite::{SqliteConfig, SqliteConn};
 use serde_json::{Value as J, json};
@@ -61,6 +65,23 @@ pub fn progress(root: &Path) -> Option<Progress> {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(r, _)| r == root).map(|(_, p)| p.clone())
 }
 
+static NOTE: std::sync::Mutex<Option<HashMap<PathBuf, String>>> = std::sync::Mutex::new(None);
+
+/// What the index of `root` could not do as well as it should, after its
+/// last update (now: `.kwl` files read by name only, `kwl` missing).
+pub fn note(root: &Path) -> Option<String> {
+    NOTE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(root).cloned())
+}
+
+fn set_note(root: &Path, n: Option<String>) {
+    let mut g = NOTE.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    match n {
+        Some(n) => m.insert(root.to_path_buf(), n),
+        None => m.remove(root),
+    };
+}
+
 fn block_on<F: std::future::Future>(f: F) -> Result<F::Output, String> {
     crate::db::block_on(f)
 }
@@ -83,6 +104,8 @@ fn has_symbols(l: Lang) -> bool {
 /// index's table, [`crate::langs`]), and the docs and configuration next to it.
 fn searchable(l: Lang, p: &Path) -> bool {
     has_symbols(l)
+        // kernway-lang: its own symbols ([`kwl`]), searched like any code.
+        || l == Lang::Kernway
         || matches!(l, Lang::Markdown | Lang::Yaml | Lang::Toml | Lang::Properties | Lang::Xml | Lang::Http | Lang::Css | Lang::Scss | Lang::Asm | Lang::Json)
         || table_style(p).is_some()
         || p.extension().is_some_and(|e| e == "txt" || e == "rst" || e == "adoc")
@@ -115,6 +138,9 @@ pub struct Index {
     /// files are stored as `../other-repo/src/x.rs`, a path from the project
     /// that opens as it is.
     also: Vec<String>,
+    /// The `kwl` program for kernway-lang files: None = look it up
+    /// ([`kwl::Kwl::found_in`]); a test sets its own (`Some(None)`: absent).
+    kwl_bin: Option<Option<PathBuf>>,
 }
 
 /// The linked folders of `root` that exist.
@@ -266,6 +292,11 @@ pub struct Stats {
     pub read: usize,
     pub removed: usize,
     pub symbols: usize,
+    /// kernway-lang files whose declarations `kwl lsp` gave / the fallback read.
+    pub kwl_exact: usize,
+    pub kwl_generic: usize,
+    /// Why `kwl` was not used for some of them.
+    pub kwl_why_not: Option<String>,
 }
 
 impl Index {
@@ -320,7 +351,17 @@ impl Index {
         for s in schema {
             block_on(conn.execute(s, &[]))?.map_err(db_err)?;
         }
-        Ok(Self { conn, root: root.to_path_buf(), also: linked(root) })
+        Ok(Self { conn, root: root.to_path_buf(), also: linked(root), kwl_bin: None })
+    }
+
+    /// Use this `kwl` (None: none, the generic fallback) instead of looking it up.
+    #[cfg(test)]
+    fn set_kwl(&mut self, bin: Option<PathBuf>) {
+        self.kwl_bin = Some(bin);
+    }
+
+    fn kwl_bin(&self) -> Option<PathBuf> {
+        self.kwl_bin.clone().unwrap_or_else(|| kwl::Kwl::found_in(&self.root))
     }
 
     fn rows(&mut self, sql: &str, params: &[Param]) -> Result<kernway_orm_sql::Rows, String> {
@@ -360,10 +401,24 @@ impl Index {
     fn update_inner(&mut self, limit: usize) -> Result<Option<Stats>, String> {
         let mut stats = Stats::default();
         // What is indexed now: path → mtime.
-        let known: HashMap<String, i64> = {
+        let mut known: HashMap<String, i64> = {
             let r = self.rows("SELECT path, mtime FROM files", &[])?;
             (0..r.rows.len()).filter_map(|i| Some((text(r.get(i, "path")?)?, int(r.get(i, "mtime")?)?))).collect()
         };
+        // `.kwl` files read by name only while `kwl` was missing: read again
+        // now that it is there — not those this `kwl` already failed on
+        // (each code_search would start it again, and wait).
+        if let Some(bin) = self.kwl_bin() {
+            let fails = kwl::fails(&self.root, &bin).unwrap_or_default();
+            if fails.whole.is_none() {
+                let r = self.rows("SELECT path FROM files WHERE lang = ?", &[Param::Str(kwl::GENERIC.into())])?;
+                for i in 0..r.rows.len() {
+                    if let Some(p) = r.get(i, "path").and_then(text).filter(|p| !fails.files.contains(p)) {
+                        known.insert(p, -1);
+                    }
+                }
+            }
+        }
         // What is on disk (the project's .gitignore respected; .kernway/ and target-like folders skipped).
         let mut on_disk: Vec<(String, i64, Lang)> = vec![];
         // The project, then its linked folders (each with its own .gitignore).
@@ -397,6 +452,7 @@ impl Index {
         let gone: Vec<String> = known.keys().filter(|k| !present.contains(k.as_str())).cloned().collect();
         let changed: Vec<&(String, i64, Lang)> = on_disk.iter().filter(|(p, m, _)| known.get(p) != Some(m)).collect();
         if gone.is_empty() && changed.is_empty() {
+            self.note_kwl(None)?;
             return Ok(Some(stats));
         }
         block_on(self.conn.begin())?.map_err(db_err)?;
@@ -411,7 +467,24 @@ impl Index {
         // Fold the write-ahead log into the file and empty it: a whole
         // project's first index left a log as big as the index itself.
         let _ = block_on(self.conn.query_rows("PRAGMA wal_checkpoint(TRUNCATE)", &[]));
+        self.note_kwl(stats.kwl_why_not.clone())?;
         Ok(Some(stats))
+    }
+
+    /// The index state's note: how many `.kwl` files have names only, and why.
+    fn note_kwl(&mut self, why: Option<String>) -> Result<(), String> {
+        let n = self.rows("SELECT count(*) AS n FROM files WHERE lang = ?", &[Param::Str(kwl::GENERIC.into())])?.get(0, "n").and_then(int).unwrap_or(0);
+        let bin = self.kwl_bin();
+        let failed = bin.as_deref().and_then(|b| kwl::fails(&self.root, b));
+        let names = format!("{n} kernway-lang file(s) indexed by name only (kernway's declaration table, not the compiler's outline)");
+        let note = match (&bin, failed) {
+            // Found, but it failed: not tried again until it or the file changes.
+            (Some(_), Some(f)) => format!("{names}: {} Tried again when kwl is rebuilt, the file changes, or on Index now.", why.unwrap_or(f.why)),
+            (Some(_), None) => format!("{names}: {}", why.unwrap_or_else(|| "kwl is found now; they are read on the next update.".into())),
+            (None, _) => format!("{names}: {} They are read again once kwl is found.", why.unwrap_or_else(|| crate::lsp::servers::Server::Kwl.install_note())),
+        };
+        set_note(&self.root, (n > 0).then_some(note));
+        Ok(())
     }
 
     fn apply(&mut self, gone: &[String], changed: &[&(String, i64, Lang)], stats: &mut Stats) -> Result<(), String> {
@@ -431,13 +504,25 @@ impl Index {
         let mut next_chunk = self.rows("SELECT coalesce(max(id), 0) AS n FROM chunk_lines", &[])?.get(0, "n").and_then(int).unwrap_or(0) + 1;
         // Pass 1: read the changed files, their declarations and chunks.
         let mut texts: Vec<(i64, String)> = vec![];
+        // kernway-lang's compiler, started at the first changed `.kwl` file.
+        let mut kwl: Option<kwl::Kwl> = None;
         for (i, (rel, mtime, lang)) in changed.iter().enumerate() {
             if i % 25 == 0 {
                 set(&self.root, Progress::Indexing { done: i, total: changed.len() });
             }
             let Ok(text) = std::fs::read_to_string(self.root.join(rel)) else { continue };
             stats.read += 1;
-            self.exec("INSERT INTO files (path, mtime, lang) VALUES (?, ?, ?)", &[Param::Str(rel.clone()), Param::Int(*mtime), Param::Str(format!("{lang:?}"))])?;
+            // kernway-lang: the compiler's outline, else names the generic way.
+            let kwl_syms = (*lang == Lang::Kernway).then(|| {
+                let bin = self.kwl_bin();
+                kwl.get_or_insert_with(|| kwl::Kwl::new(&self.root, bin)).symbols(rel, &text)
+            });
+            let lang_name = match &kwl_syms {
+                Some((_, true)) => kwl::EXACT.to_string(),
+                Some((_, false)) => kwl::GENERIC.to_string(),
+                None => format!("{lang:?}"),
+            };
+            self.exec("INSERT INTO files (path, mtime, lang) VALUES (?, ?, ?)", &[Param::Str(rel.clone()), Param::Int(*mtime), Param::Str(lang_name)])?;
             let file = self.rows("SELECT id FROM files WHERE path = ?", &[Param::Str(rel.clone())])?.get(0, "id").and_then(int).ok_or("the file just added has no id")?;
             let mut passages = vec![];
             if matches!(lang, Lang::Markdown) || [".txt", ".rst", ".adoc"].iter().any(|e| rel.ends_with(e)) {
@@ -473,6 +558,18 @@ impl Index {
                     block_on(self.conn.execute_many("INSERT INTO symbols (path, name, kind, line, end_line, depth) VALUES (?, ?, ?, ?, ?, ?)", &rows))?.map_err(db_err)?;
                 }
             }
+            if let Some((syms, exact)) = kwl_syms {
+                if exact { stats.kwl_exact += 1 } else { stats.kwl_generic += 1 }
+                stats.symbols += syms.len();
+                let rows: Vec<Vec<Param>> = syms
+                    .iter()
+                    .map(|s| vec![Param::Str(rel.clone()), Param::Str(s.name.clone()), Param::Str(s.kind.to_string()), Param::Int(s.start_line as i64 + 1), Param::Int(s.end_line as i64 + 1), Param::Int(s.depth as i64)])
+                    .collect();
+                if !rows.is_empty() {
+                    block_on(self.conn.execute_many("INSERT INTO symbols (path, name, kind, line, end_line, depth) VALUES (?, ?, ?, ?, ?, ?)", &rows))?.map_err(db_err)?;
+                }
+                passages = crate::passages::comments_in(&text, crate::passages::Syntax::Table(&kwl::STYLE), &syms);
+            }
             if !passages.is_empty() {
                 let rows: Vec<Vec<Param>> = passages
                     .into_iter()
@@ -497,9 +594,13 @@ impl Index {
                 block_on(self.conn.execute_many("INSERT INTO chunks (rowid, body) VALUES (?, ?)", &words))?.map_err(db_err)?;
                 block_on(self.conn.execute_many("INSERT INTO chunk_lines (id, file, start, end_line) VALUES (?, ?, ?, ?)", &places))?.map_err(db_err)?;
             }
-            if has_symbols(*lang) || table.is_some() {
+            if has_symbols(*lang) || table.is_some() || *lang == Lang::Kernway {
                 texts.push((file, text));
             }
+        }
+        if let Some(k) = kwl.take() {
+            stats.kwl_why_not = (stats.kwl_generic > 0).then(|| k.why_not.clone()).flatten();
+            // Dropped here: the server stops, what failed is remembered.
         }
         // Pass 2: the uses — names in each line that are the project's symbols.
         let defined: HashSet<String> = {
@@ -670,6 +771,10 @@ impl Index {
     /// unless `any_size` (the person asked for it).
     pub fn refresh_in_background(root: PathBuf, any_size: bool) {
         let limit = if any_size { usize::MAX } else { AUTO_MAX_FILES };
+        // The person asked (Index now): a `kwl` that failed is tried again.
+        if any_size {
+            kwl::forget(&root);
+        }
         set(&root, Progress::Scanning);
         let _ = std::thread::Builder::new().name("code-index".into()).spawn(move || {
             match Self::open(&root).and_then(|mut ix| ix.update_within(limit)) {
@@ -990,6 +1095,155 @@ mod tests {
         let _ = std::fs::remove_dir_all(&other);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// A small kernway-lang project: a class with a constructor, a method,
+    /// an `extend` block and an enum in one file; a function calling the
+    /// method, a comment and a string in another.
+    fn kwl_project(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("kw-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("geo")).unwrap();
+        std::fs::create_dir_all(root.join("app")).unwrap();
+        std::fs::write(
+            root.join("geo/point.kwl"),
+            "// Points on a plane.\npublic class Point {\n    i32 x\n    i32 y\n\n    public Point(i32 x, i32 y) {\n        this.x = x\n        this.y = y\n    }\n\n    public i32 manhattan() {\n        return x + y\n    }\n}\n\nextend Point {\n    public i32 twice() {\n        return manhattan() * 2\n    }\n}\n\npublic enum Shape {\n    Square,\n    Circle\n}\n\nconst LIMIT = 100\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("app/main.kwl"),
+            "import geo.Point\n\n/** Distance of a point from the origin, in city blocks. */\ni32 distance(Point p) {\n    return p.manhattan()\n}\n\nvoid main() {\n    var p = new Point(3, 4)\n    print(\"walking to the market\")\n    print(distance(p))\n}\n",
+        )
+        .unwrap();
+        root
+    }
+
+    /// (kind, line, end_line) of each symbol named `name`.
+    fn kinds(ix: &mut Index, name: &str) -> Vec<(String, i64, i64)> {
+        ix.symbols(name, false, 10).unwrap()["symbols"].as_array().unwrap().iter().map(|s| (s["kind"].as_str().unwrap().to_string(), s["line"].as_i64().unwrap(), s["end_line"].as_i64().unwrap())).collect()
+    }
+
+    /// Purpose: `.kwl` files are in the index even with no `kwl` on the
+    /// machine — searched as text (they were skipped whole: code_search found
+    /// nothing in them) and their names read the generic way, with a note in
+    /// the index state. Input: the small kernway-lang project, no `kwl`.
+    /// Expected: a string, a doc comment and a body's name are found by
+    /// code_search in main.kwl; Point / manhattan / distance by name with
+    /// their lines; manhattan's caller is distance; the note says names only.
+    #[test]
+    fn kernway_lang_files_are_searched_and_named_without_kwl() {
+        let root = kwl_project("kwl-generic");
+        let mut ix = Index::open(&root).unwrap();
+        ix.set_kwl(None);
+        let s = ix.update().unwrap();
+        assert_eq!((s.files, s.kwl_exact, s.kwl_generic), (2, 0, 2), "{s:?}");
+        for (q, says) in [("walking market", "walking"), ("city blocks origin", "blocks"), ("manhattan", "p.«manhattan»()")] {
+            let h = ix.search(q, 5).unwrap();
+            assert!(h["hits"].as_array().unwrap().iter().any(|h| h["path"] == "app/main.kwl" && h["snippet"].as_str().unwrap_or("").contains(says)), "{q}: {h}");
+        }
+        assert_eq!(kinds(&mut ix, "Point")[0].0, "class");
+        assert_eq!(kinds(&mut ix, "Point")[0].1, 2);
+        assert_eq!(kinds(&mut ix, "distance"), [("function".to_string(), 4, 6)]);
+        assert!(kinds(&mut ix, "Shape").iter().any(|k| k.0 == "enum"));
+        assert!(kinds(&mut ix, "LIMIT").iter().any(|k| k.0 == "constant"));
+        let e = ix.explore("manhattan", 20).unwrap();
+        assert!(e["symbols"][0]["used_by"].as_array().unwrap().iter().any(|u| u["path"] == "app/main.kwl" && u["line"] == 5 && u["in"] == "distance"), "{e}");
+        let n = note(&root).expect("the state says .kwl files are names only");
+        assert!(n.starts_with("2 kernway-lang file(s) indexed by name only") && n.contains("kwl"), "{n}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Purpose: with `kwl` (kernway-lang's compiler) the index takes the
+    /// compiler's outline: exact kinds, whole extents, members nested; files
+    /// read by name only before are read again once `kwl` is there. Input:
+    /// the small kernway-lang project, indexed without then with `kwl`
+    /// (KERNWAY_LSP_KWL or PATH; skipped, saying so, where it is not built).
+    /// Expected: Point class 2–14 with its constructor and method manhattan
+    /// 11–13 one level in, the `extend Point` block as Point (extension),
+    /// Shape enum with Square, LIMIT constant, distance function 4–6; the
+    /// callers of manhattan (distance, twice); no note left.
+    #[test]
+    fn kernway_lang_symbols_come_from_kwl() {
+        let Some(bin) = kwl::Kwl::found_in(&std::env::temp_dir()) else {
+            eprintln!("skipped: kwl is not built here ({})", crate::lsp::servers::Server::Kwl.install_note());
+            return;
+        };
+        let root = kwl_project("kwl-exact");
+        let mut ix = Index::open(&root).unwrap();
+        ix.set_kwl(None);
+        ix.update().unwrap();
+        assert!(note(&root).is_some());
+        ix.set_kwl(Some(bin));
+        let s = ix.update().unwrap();
+        assert_eq!((s.read, s.kwl_exact, s.kwl_generic), (2, 2, 0), "names-only files read again: {s:?}");
+        assert_eq!(note(&root), None);
+        let point = kinds(&mut ix, "Point");
+        for k in [("class", 2, 14), ("constructor", 6, 9), ("extension", 16, 20)] {
+            assert!(point.contains(&(k.0.to_string(), k.1, k.2)), "{k:?} in {point:?}");
+        }
+        assert_eq!(kinds(&mut ix, "manhattan"), [("method".to_string(), 11, 13)]);
+        assert_eq!(kinds(&mut ix, "twice"), [("method".to_string(), 17, 19)]);
+        assert_eq!(kinds(&mut ix, "Shape"), [("enum".to_string(), 22, 25)]);
+        assert_eq!(kinds(&mut ix, "Square")[0].0, "enum member");
+        assert_eq!(kinds(&mut ix, "LIMIT")[0].0, "constant");
+        assert_eq!(kinds(&mut ix, "distance"), [("function".to_string(), 4, 6)]);
+        let e = ix.explore("manhattan", 20).unwrap();
+        let used: Vec<(String, String)> = e["symbols"][0]["used_by"].as_array().unwrap().iter().map(|u| (u["path"].as_str().unwrap().to_string(), u["in"].as_str().unwrap_or("").to_string())).collect();
+        assert!(used.contains(&("app/main.kwl".into(), "distance".into())) && used.contains(&("geo/point.kwl".into(), "twice".into())), "{used:?}");
+        let r = ix.rows("SELECT depth FROM symbols WHERE name = 'manhattan'", &[]).unwrap();
+        assert_eq!(r.get(0, "depth").and_then(int), Some(1), "a method is one level inside its class");
+        assert!(ix.search("walking market", 5).unwrap()["hits"].as_array().unwrap().iter().any(|h| h["path"] == "app/main.kwl"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Purpose: kwl's outline answer becomes the index's symbols without a
+    /// server (runs everywhere). Input: kwl lsp's documentSymbol answer for
+    /// a class with a method and an `extend` block (recorded from kwl).
+    /// Expected: class Point with method manhattan one level in; the
+    /// `extend Point` block named Point, kind extension.
+    #[test]
+    fn kwl_outline_answer_becomes_symbols() {
+        let r = |a: u64, b: u64| json!({ "start": { "line": a, "character": 0 }, "end": { "line": b, "character": 1 } });
+        let v = json!([
+            { "name": "Point", "kind": 5, "range": r(1, 13), "selectionRange": r(1, 13), "children": [ { "name": "manhattan", "kind": 6, "range": r(10, 12), "selectionRange": r(10, 12), "children": [] } ] },
+            { "name": "extend Point", "kind": 5, "range": r(15, 19), "selectionRange": r(15, 19), "children": [] },
+        ]);
+        let s: Vec<(String, &str, usize, usize, usize)> = kwl::from_lsp(&v).into_iter().map(|s| (s.name, s.kind, s.depth, s.start_line, s.end_line)).collect();
+        assert_eq!(s, [("Point".into(), "class", 0, 1, 13), ("manhattan".into(), "method", 1, 10, 12), ("Point".into(), "extension", 0, 15, 19)]);
+    }
+
+    /// Purpose: a `kwl` that is found but fails (an old build without `lsp`,
+    /// a crash) is not started again by every code_search — each would wait
+    /// for it — until it is rebuilt or the person asks to index again.
+    /// Input: the small kernway-lang project and a fake `kwl` that writes a
+    /// line to a log and exits at once; two updates, then a forget (Index
+    /// now) and a third. Expected: the first update starts it once and reads
+    /// names generically, with a note saying kwl was found but failed; the
+    /// second does not start it; after forget it is tried again.
+    #[cfg(unix)]
+    #[test]
+    fn a_kwl_that_fails_is_not_started_by_every_update() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = kwl_project("kwl-fails");
+        let bin = root.join("../").join(format!("kw-fake-kwl-{}", std::process::id()));
+        let log = root.join("starts.log");
+        std::fs::write(&bin, format!("#!/bin/sh\necho started >> '{}'\nexit 0\n", log.display())).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let starts = || std::fs::read_to_string(&log).map(|t| t.lines().count()).unwrap_or(0);
+        let mut ix = Index::open(&root).unwrap();
+        ix.set_kwl(Some(bin.clone()));
+        let t = std::time::Instant::now();
+        let s = ix.update().unwrap();
+        assert_eq!((s.kwl_exact, s.kwl_generic, starts()), (0, 2, 1), "{s:?}");
+        assert!(t.elapsed() < std::time::Duration::from_secs(30), "{:?}", t.elapsed());
+        let n = note(&root).unwrap();
+        assert!(n.contains("was found") && n.contains("did not start") && n.contains("Index now"), "{n}");
+        let s = ix.update().unwrap();
+        assert_eq!((s.read, starts()), (0, 1), "not started again: {s:?}");
+        assert!(note(&root).unwrap().contains("did not start"));
+        kwl::forget(&root);
+        ix.update().unwrap();
+        assert_eq!(starts(), 2, "Index now tries it again");
+        let _ = std::fs::remove_file(&bin);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
-
-

@@ -140,13 +140,46 @@ impl Settings {
                 let _ = std::fs::create_dir_all(dir);
             }
             let mut seen = SEEN.lock().unwrap();
-            let merged = match seen.as_ref() {
-                Some(before) => self.merged_over(before, Self::read()),
-                None => self.clone(),
-            };
-            let _ = std::fs::write(p, merged.serialize());
-            *seen = Some(merged);
+            let _ = std::fs::write(p, self.save_over(&mut seen, Self::read).serialize());
         }
+    }
+
+    /// What a save writes, `seen` being this window's values at its last one.
+    /// They are this window's own, never the merged ones: another window's
+    /// change kept in `seen` looks, at the next save, like this window having
+    /// changed it back (a remembered "Open Projects In" was wiped that way).
+    fn save_over(&self, seen: &mut Option<Settings>, disk: impl FnOnce() -> Settings) -> Settings {
+        let merged = match seen.as_ref() {
+            Some(before) => self.merged_over(before, disk()),
+            None => self.clone(),
+        };
+        *seen = Some(self.clone());
+        merged
+    }
+
+    /// Keep an answer to "this window or a new one?" ("" = ask). Written
+    /// whatever this window knew: another one may have changed it since, and
+    /// a save writes only what this window changed itself.
+    pub fn set_open_project_in(&mut self, choice: &str) {
+        let Some(p) = path() else { return };
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let mut seen = SEEN.lock().unwrap();
+        let _ = std::fs::write(p, self.choose_open_in(choice, &mut seen, Self::read).serialize());
+    }
+
+    fn choose_open_in(&mut self, choice: &str, seen: &mut Option<Settings>, disk: impl FnOnce() -> Settings) -> Settings {
+        self.open_project_in = choice.into();
+        let mut out = self.save_over(seen, disk);
+        out.open_project_in = choice.into();
+        out
+    }
+
+    /// The remembered answer to "this window or a new one?", as it is now:
+    /// it may have been given in another window.
+    pub fn open_project_in_now(&self) -> String {
+        if path().is_some_and(|p| p.is_file()) { Self::read().open_project_in } else { self.open_project_in.clone() }
     }
 
     /// `disk` with the fields this window changed since `before` (the
@@ -186,6 +219,26 @@ mod tests {
         assert_eq!(m.font_size, 20.0);
         assert_eq!(m.recent_projects, ["/w/b", "/w/a", "/w/c"]);
     }
+    /// Purpose: a choice remembered in one window is not lost to another's
+    /// saves. Input: this window opened before the choice; another one saves
+    /// "new"; this one then saves twice (zoom, zoom). Expected: still "new",
+    /// both zooms written, and this window's own later change wins.
+    #[test]
+    fn a_remembered_choice_survives_another_windows_saves() {
+        let mut mine = Settings::default();
+        let mut seen = Some(mine.clone());
+        let mut disk = Settings { open_project_in: "new".into(), ..Default::default() };
+        for size in [15.0, 16.0] {
+            mine.font_size = size;
+            disk = mine.save_over(&mut seen, || disk.clone());
+            assert_eq!((disk.open_project_in.as_str(), disk.font_size), ("new", size));
+        }
+        // This window still has "" (ask), the disk "new": choosing "" again
+        // is a choice, though nothing changed here.
+        assert_eq!(mine.choose_open_in("", &mut seen, || disk.clone()).open_project_in, "");
+        assert_eq!(mine.choose_open_in("this", &mut seen, || disk.clone()).open_project_in, "this");
+    }
+
     #[test]
     fn roundtrip_and_clamp() {
         let s = Settings { dark: true, font_size: 17.5, select_opened_file: true, agent_remote_control: false, last_project: "/w/shop".into(), recent_projects: vec!["/w/shop".into(), "/w/a, b=c".into()], disabled_modules: vec!["docker".into(), "ssh".into()], open_project_in: "new".into() };

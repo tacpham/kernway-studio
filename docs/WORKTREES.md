@@ -26,7 +26,9 @@ project; `src/` mentions "worktree" only in a `git restore` flag.
       first; refuses with unsaved changes) and Prune. Test: three
       worktrees listed with their branches and counts; remove refuses a
       dirty one.
-- [ ] W3 A worktree inherits its repository's kernway settings: run
+- [ ] ~~W3~~ **Dropped** (the person rejected sharing the main checkout's
+      settings and index with a worktree; only the agent actions'
+      permission is inherited, and that is done). Was: A worktree inherits its repository's kernway settings: run
       configurations, the code index's linked folders, and the agent
       actions' permission come from the main checkout's `.kernway/` unless
       the worktree has its own. Test: a run configuration made in main
@@ -40,7 +42,9 @@ project; `src/` mentions "worktree" only in a `git restore` flag.
       kernway-studio-ultimate's docs/KERNWAY-FIT.md) each agent shows the
       worktree and branch it works in, when it has one. Test: a sub-agent
       run with a worktree shows its path and branch.
-- [ ] W6 Tools called on a worktree: an MCP tool given `project` = a
+- [ ] ~~W6~~ **Dropped** (the person rejected answering a worktree's calls
+      from the main window and sharing its index; the permission alone is
+      inherited, done). Was: Tools called on a worktree: an MCP tool given `project` = a
       linked worktree (or a `worktree` argument) works on it from the main
       repository's window — no new empty window, the permission, index
       (only the files that differ re-read), run/debug configurations and
@@ -50,9 +54,51 @@ project; `src/` mentions "worktree" only in a `git restore` flag.
       configurations. Test: a call with project = a fresh worktree answers
       from the main window with the repository's run configurations.
 
+## How W1 and W2 are built (for review; ticks are the reviewer's)
+
+- **W1** — `git::linked_worktree(path)` (src/git.rs) reads the files git
+  writes: the nearest `.git`; a *file* `gitdir: <common>/worktrees/<name>`
+  with that folder's `commondir` → the main checkout. No `git` run, so the
+  title can ask; a `.git` folder (main checkout, plain clone) or a submodule's
+  `gitdir: …/modules/…` is not a worktree. The branch is read from the
+  worktree's own `HEAD` each time it is shown, so a checkout inside it shows.
+  `Project::open` keeps it (`Project::worktree`); the window title reads
+  `kernway — kernway-lang [phase7] · worktree of /…/kernway-lang — <file>`,
+  the toolbar's project switcher `kernway-lang [phase7]` with "Worktree
+  "wt6c" of …" and Open Main Checkout in New Window in its menu. The git
+  views run `git -C <folder>`, which git resolves for a worktree itself.
+  Tests: `git::tests::linked_worktree_is_known`; status, commit and compare
+  inside worktrees in `vcs::tests::worktrees_listed_with_counts_and_remove_refuses_dirty`.
+- **W2** — `vcs::worktrees(repo)` parses `git worktree list --porcelain`
+  (`vcs::parse_worktrees`) and adds per worktree: changed files (`status`)
+  and `rev-list --left-right --count <main branch>...HEAD`. The Git tool
+  window (bottom) has tabs **Log | Worktrees** (src/modules/git/worktrees.rs);
+  the list is read when the tab opens and on Refresh (no timer). Right-click:
+  Open in New Window (double-click too), Compare with <main branch>
+  (`vcs::compare_with`: merge base → the files now, diff on the right), Copy
+  Path, Remove Worktree… (a dialog; refused — greyed with the reason — for
+  the main checkout, locked, changed files, the one open in this window,
+  and a detached HEAD no ref contains — `for-each-ref --contains` empty —
+  whose commits removing would leave on nothing; `vcs::remove_worktree`
+  refuses the same on its own and never forces). The dialog says the
+  ignored files (.env, local databases, build output) go with the folder
+  and how many (`git status --ignored --porcelain`, a folder counts once).
+  Nothing runs git while drawing: the list, which entry is this window's
+  project, and the Compare diff (held as `Arc<str>`, cut at 2 MB with a
+  line saying so) come from worker threads; the MCP tools answer through
+  `mcp_wait` the same way.
+  Prune in the tab's header. MCP: `git_worktrees` (list, `compare`),
+  `git_worktree_prune`, `git_worktree_remove_dialog` (the person confirms);
+  `git_state.worktrees`. Tests: `vcs::tests::worktree_porcelain_is_parsed`,
+  `vcs::tests::worktrees_listed_with_counts_and_remove_refuses_dirty` (three
+  worktrees with branches and counts; a dirty one refused and kept; prune),
+  `vcs::tests::remove_refuses_detached_commits_on_no_branch`,
+  `modules::git::worktrees::tests::remove_is_refused_for_dirty_main_locked_and_open`,
+  `…::remove_dialog_names_ignored_files`, `…::compare_diff_is_capped`.
+
 ## Order
 
 W1 and W2 now (git views and the title: nothing else is editing them).
-W3 and W6 after the agent-actions permission work is committed, W4 after the
+W3 and W6 are dropped (see above). W4 after the
 `.kwl` index work, W5 after the Events work — each of those touches the
 same files.

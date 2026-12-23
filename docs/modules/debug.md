@@ -10,6 +10,14 @@ One debugger for every language: Java (JDWP), C# / .NET, Node.js / TypeScript, P
 * The **Debug** window: threads and frames, variables (collections and records shown with their contents), watches, the console. Values appear inline in the editor while paused; hover a variable to see it.
 * **Reload Changed Classes (HotSwap)** applies edited Java code to the running program.
 * The **Events** window lists what probes captured (SQL, HTTP calls…) without writing log code.
+* **Agents' background work in Events.** When the Agent chat lets Claude Code run *Many agents* (the default), the Events window's toolbar starts with a picker: *Probes (debug session)*, or one of the things Claude Code runs in the background for this project —
+  * a **workflow run** (name, *k/N agents done*, elapsed time, *about X left* from the average of its finished agents) and, under a running one, each of its agents (phase, running / done / stopped / failed, elapsed);
+  * a **background agent** (an agent Claude Code started in the background);
+  * a **background shell job** (its latest `[k/N]` line, its last line, running / ended, elapsed).
+
+  Picking one shows its log as it is written, newest at the bottom: an agent's words, tool calls (`⏺ Bash  cargo test …`) and the first line of each answer (`⎿ …`), then what it returned (structured output as `key: value` lines); a job's output lines with the `[k/N]` line marked; a run's phases with their agents (click one to follow it) and the run's log. *Open script*, *Open transcript*, *Open output* open the file behind it. Something running that has written nothing for 10 minutes says so (*no activity for …*): its Claude Code session may have ended.
+
+  Read from Claude Code's own files, read only: `~/.claude/projects/<project>/<session>/subagents/workflows/<run>/journal.jsonl` and the agents' `agent-<id>.jsonl` transcripts, `<session>/workflows/<run>.json` (written when a run ends) and the run's script in `<session>/workflows/scripts/`, and the jobs' output in `/private/tmp/claude-<uid>/<project>/<session>/tasks/` (`/tmp/…` on Linux). These folders are watched — no timer: the view reads them again when they change (at most once a second while agents write); **Reload** in the window's title bar and the log's right-click menu reads them now. With *One agent* the picker is not shown. MCP: `agent_background`.
 
 <!-- GENERATED below by scripts/module-docs.py from the running kernway: do not edit by hand -->
 

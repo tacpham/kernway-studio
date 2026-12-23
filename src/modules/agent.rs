@@ -25,7 +25,8 @@
 //!   request (`Host::history_agent`), undone as a whole.
 //!
 //! The backends (Claude Code, Codex, ACP, the built-in loop) are in src/agent.
-//! MCP: `agent_state`, `agent_show`, `agent_chat`, `agent_transcript`.
+//! MCP: `agent_state`, `agent_show`, `agent_chat`, `agent_transcript`,
+//! `agent_background` (Claude Code's background work; the Events window shows it).
 
 use crate::agent::{self, AgentBackend, AgentEvent, Choice, Mode, Options};
 use crate::chrome::{self, Icon};
@@ -1621,6 +1622,9 @@ impl Module for Agent {
             t("agent_chat", Risk::Run,
               "Send a message to the agent chat inside kernway (opens the Agent window). With Claude Code it is typed into its CLI there and submitted. agent = id from the picker (agent_state lists them: claude, codex, gemini, ollama…; default: the selected one). Returns immediately; the conversation shows in the window (agent_transcript reads it).",
               json!({ "type": "object", "properties": { "message": { "type": "string" }, "agent": { "type": "string" }, "model": { "type": "string" }, "new": { "type": "boolean", "description": "start a new conversation" }, "mode": { "type": "string", "enum": ["agent", "autoedit", "auto", "ask"], "description": "how much it may do alone; auto = no questions (also none from kernway before Run actions)" } }, "required": ["message"] })).on_screen(),
+            t("agent_background", Risk::Read,
+              "What Claude Code runs in the background for this project, from its own files (read only): workflow runs (name, state, agents_done / agents, elapsed_s, eta_s, script, each agent's label, phase, state, transcript), background agents, and background shell jobs (state, last_line, latest k/N progress, output file). The Events window shows the same, with each one's log.",
+              json!({ "type": "object", "properties": {}, "required": [] })),
             t("agent_sessions", Risk::Read, "The project's saved agent-chat conversations, newest first: id (file name), title, agent, updated (unix seconds).", json!({ "type": "object", "properties": {}, "required": [] })),
             t("agent_session_delete", Risk::Edit, "Delete a saved agent-chat conversation by its id (agent_sessions); the open one is replaced by a new chat.", json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] })),
             t("agent_transcript", Risk::Read, "The conversation in kernway's agent chat: busy flag and the messages / tool calls (tail). With Claude Code (its CLI in the window): the screen's text.",
@@ -1671,6 +1675,10 @@ impl Module for Agent {
             }
             "agent_transcript" if self.cli_mode() => Ok(json!({ "claude_cli": true, "screen": self.cli.as_ref().map(|c| c.view.screen_text()) })),
             "agent_transcript" => Ok(self.transcript(a["last"].as_u64().unwrap_or(50) as usize)),
+            "agent_background" => match host.project_root() {
+                Some(root) => Ok(agent::background::to_json(&agent::background::scan(&root), std::time::SystemTime::now())),
+                None => Err("no project is open".into()),
+            },
             "agent_sessions" => {
                 let list: Vec<J> = Self::saved_sessions(host).into_iter().map(|(ts, title, agent, p)| json!({ "id": p.file_name().map(|n| n.to_string_lossy().into_owned()), "title": title, "agent": agent, "updated": ts })).collect();
                 Ok(json!({ "sessions": list }))

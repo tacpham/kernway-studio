@@ -909,6 +909,10 @@ impl crate::module::UiHost for App {
         &self.ctx
     }
 
+    fn allow_agent_action_once(&mut self) -> Option<String> {
+        self.allow_waiting_action_once()
+    }
+
     fn person_only_dialog(&self) -> Option<String> {
         if !self.auto.approvals.is_empty() {
             return Some("Allow agent action?".into());
@@ -1109,6 +1113,10 @@ impl crate::module::WorkspaceHost for App {
 
     fn open_folder(&mut self, path: &Path) {
         App::open_folder(self, path.to_path_buf());
+    }
+
+    fn open_in_new_window(&mut self, path: &Path) {
+        App::open_in_new_window(self, path);
     }
 
     fn start_quick_session(&mut self) {

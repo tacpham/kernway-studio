@@ -105,6 +105,10 @@ toml = "1.2.3"
 json5 = "1.3.8"
 globset = "0.4.22"
 rquickjs = "0.15"
+# The Agent window's Background view: Claude Code's workflow journals and
+# background-job output files are watched (FSEvents / inotify / ReadDirectoryChangesW)
+# instead of read again on a timer.
+notify = "9"
 
 # Dev builds: our crate compiles fast (incremental, unoptimised); dependencies
 # (egui, ropey, memchr…) are optimised once and cached, so `cargo run` and

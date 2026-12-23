@@ -240,9 +240,122 @@ pub fn short_date(iso: &str) -> String {
     iso.get(..16).map(|s| s.replace('T', " ")).unwrap_or_else(|| iso.to_string())
 }
 
+/// A linked worktree (`git worktree add`): a checkout of its own, of a
+/// repository whose main checkout is elsewhere. Its `.git` is a file
+/// `gitdir: <main>/.git/worktrees/<name>`; that folder's `commondir` leads
+/// back to the repository's `.git`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Linked {
+    /// The worktree's top folder (the one holding the `.git` file).
+    pub top: PathBuf,
+    /// The main checkout's folder.
+    pub main: PathBuf,
+    /// The worktree's name in the repository (`.git/worktrees/<name>`).
+    pub name: String,
+    /// `<main>/.git/worktrees/<name>`: its HEAD, index, locks.
+    pub git_dir: PathBuf,
+}
+
+impl Linked {
+    /// The repository's name: the main checkout's folder name.
+    pub fn repository(&self) -> String {
+        self.main.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.main.display().to_string())
+    }
+
+    /// The branch checked out in the worktree now (None: a detached HEAD).
+    /// Read from its HEAD file: cheap enough to ask whenever it is shown.
+    pub fn branch(&self) -> Option<String> {
+        head_branch(&self.git_dir)
+    }
+
+    /// `kernway-lang [phase7] · worktree of /…/kernway-lang` — the title's
+    /// and the project switcher's words for it.
+    pub fn label(&self) -> String {
+        let branch = self.branch().unwrap_or_else(|| "detached HEAD".into());
+        format!("{} [{branch}] · worktree of {}", self.repository(), self.main.display())
+    }
+}
+
+/// The branch a git dir's HEAD names (`ref: refs/heads/x` → `x`).
+pub fn head_branch(git_dir: &Path) -> Option<String> {
+    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    head.trim().strip_prefix("ref: refs/heads/").map(str::to_string)
+}
+
+/// The linked worktree `path` is in, if it is one — None in a main
+/// checkout, a plain clone, a submodule (its `.git` file leads to
+/// `.git/modules/…`, not `worktrees/`) or outside git. Reads the files git
+/// writes (no `git` run: the title asks it).
+pub fn linked_worktree(path: &Path) -> Option<Linked> {
+    let start = if path.is_dir() { path } else { path.parent()? };
+    // The nearest `.git`: a folder there means a main checkout.
+    let top = start.ancestors().find(|a| a.join(".git").exists())?;
+    let dot_git = top.join(".git");
+    if dot_git.is_dir() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let gd = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+    let git_dir = if Path::new(gd).is_absolute() { PathBuf::from(gd) } else { top.join(gd) };
+    let git_dir = git_dir.canonicalize().unwrap_or(git_dir);
+    // `<common>/worktrees/<name>`; `commondir` (usually `../..`) says where `<common>` is.
+    let name = git_dir.file_name()?.to_string_lossy().into_owned();
+    if git_dir.parent()?.file_name()? != "worktrees" {
+        return None;
+    }
+    let common = match std::fs::read_to_string(git_dir.join("commondir")) {
+        Ok(c) if Path::new(c.trim()).is_absolute() => PathBuf::from(c.trim()),
+        Ok(c) => git_dir.join(c.trim()),
+        Err(_) => git_dir.parent()?.parent()?.to_path_buf(),
+    };
+    let common = common.canonicalize().unwrap_or(common);
+    // A bare repository's worktrees have no main checkout: the repository itself stands for it.
+    let main = if common.file_name().is_some_and(|n| n == ".git") { common.parent()?.to_path_buf() } else { common };
+    Some(Linked { top: top.to_path_buf(), main, name, git_dir })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Purpose: W1 — a linked worktree is known as one (main path, name,
+    /// branch), from its top folder or a folder inside it; a plain clone
+    /// and the main checkout are not worktrees.
+    /// Input: a repo on `main`, `git worktree add -b feat <tmp>/wt`, and a
+    /// `git clone` of it, all in a temp dir.
+    /// Expected: wt → Linked { main: repo, name: "wt", branch "feat" } (also
+    /// from wt/sub); after `git switch -c other` in wt the branch reads
+    /// "other"; repo and the clone → None.
+    #[test]
+    fn linked_worktree_is_known() {
+        let dir = std::env::temp_dir().join(format!("kw-git-wt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.join("lang");
+        std::fs::create_dir_all(&repo).unwrap();
+        run(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "a\n").unwrap();
+        run(&repo, &["add", "."]);
+        run(&repo, &["commit", "-q", "-m", "first"]);
+        let wt = dir.join("wt");
+        run(&repo, &["worktree", "add", "-q", "-b", "feat", wt.to_str().unwrap()]);
+        std::fs::create_dir_all(wt.join("sub")).unwrap();
+        run(&dir, &["clone", "-q", repo.to_str().unwrap(), dir.join("clone").to_str().unwrap()]);
+
+        let canon = |p: &Path| p.canonicalize().unwrap();
+        let l = linked_worktree(&wt).expect("wt is a linked worktree");
+        assert_eq!(canon(&l.main), canon(&repo));
+        assert_eq!(canon(&l.top), canon(&wt));
+        assert_eq!(l.name, "wt");
+        assert_eq!(l.repository(), "lang");
+        assert_eq!(l.branch().as_deref(), Some("feat"));
+        assert!(l.label().starts_with("lang [feat] · worktree of ") && l.label().ends_with("lang"), "{}", l.label());
+        assert_eq!(linked_worktree(&wt.join("sub")).map(|l| l.name), Some("wt".into()), "from a folder inside it");
+        run(&wt, &["switch", "-q", "-c", "other"]);
+        assert_eq!(l.branch().as_deref(), Some("other"), "the branch is read as it is now");
+        assert_eq!(linked_worktree(&repo), None, "the main checkout");
+        assert_eq!(linked_worktree(&dir.join("clone")), None, "a plain clone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn run(dir: &Path, args: &[&str]) {
         let st = studio_sys::process::command("git")

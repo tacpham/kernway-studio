@@ -156,13 +156,18 @@ impl Kernway {
         let deploy = self.deploy.clone().ok_or("no deploy.properties in this project (kernway-cli reads app.name, app.port… from it)")?;
         let root = self.root.clone().unwrap_or_else(|| deploy.base.clone());
         let cmd = command_line(&cli()?, &deploy, &root, action, group)?;
+        // A second `kernway dev`: the first one stops (it holds the app's
+        // port), by its id; any other action runs beside it.
+        if action == Action::Dev
+            && let Some(old) = self.dev.take()
+        {
+            run::stop_task(host, &old.run);
+        }
         let task = run::task(host, &cmd)?;
         if action == Action::Dev {
-            self.dev = Some(Dev { run: task, next: task.from, status: DevStatus::Building });
+            // Its own output: line numbers of its buffer, from 0.
+            self.dev = Some(Dev { run: task, next: 0, status: DevStatus::Building });
             self.dev_ended = None;
-        } else {
-            // Another task replaced `kernway dev` in the console.
-            self.dev = None;
         }
         Ok(task)
     }
@@ -170,7 +175,7 @@ impl Kernway {
     /// Read what `kernway dev` printed since the last frame.
     fn follow(&mut self, host: &mut dyn Host) {
         let Some(dev) = &mut self.dev else { return };
-        let (lines, next) = run::lines(host, dev.next);
+        let (lines, next) = run::lines(host, dev.run.id, dev.next);
         dev.next = next;
         if let Some(s) = kernway_app::last_status(&lines) {
             dev.status = s;
@@ -618,7 +623,7 @@ impl Module for Kernway {
             if let Some(dev) = self.dev.as_ref().filter(|d| d.run == task) {
                 if !matches!(dev.status, DevStatus::Building) {
                     self.waits.remove(&token);
-                    let (lines, _) = run::lines(host, task.from);
+                    let (lines, _) = run::lines(host, task.id, 0);
                     return Some(Ok(json!({ "status": dev.status.text(), "failed": dev.status.failed(), "output_tail": lines[lines.len().saturating_sub(40)..].join("\n") })));
                 }
                 return None;

@@ -512,10 +512,251 @@ pub fn accept_side(repo: &Path, path: &str, ours: bool) -> Result<(), String> {
     mark_resolved(repo, path)
 }
 
+// ---- Worktrees (`git worktree`): every checkout of one repository ----
+
+/// One checkout of the repository, as `git worktree list --porcelain` gives
+/// it (the source of truth), with its changes and where it stands against
+/// the main checkout's branch.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Worktree {
+    pub path: std::path::PathBuf,
+    /// The commit checked out (full hash; empty in a bare entry).
+    pub head: String,
+    /// The branch checked out (None: a detached HEAD, or bare).
+    pub branch: Option<String>,
+    /// The first entry: the main checkout (or the bare repository).
+    pub main: bool,
+    pub bare: bool,
+    /// `git worktree lock`ed — with its reason, empty when none was given.
+    pub locked: Option<String>,
+    /// Git can prune it (its folder is gone) — with git's reason.
+    pub prunable: Option<String>,
+    /// Changed files (tracked and untracked), when its folder is there.
+    pub changes: Option<usize>,
+    /// Commits it has that the main branch has not, and the reverse.
+    pub ahead: u32,
+    pub behind: u32,
+    /// A detached HEAD that no branch, tag or other ref contains: removing
+    /// the worktree would leave its commits on nothing (only the reflog).
+    pub unreachable: bool,
+    /// Ignored files and folders in it (`.env`, local databases, build
+    /// output): Remove deletes them with the folder. A folder counts once.
+    pub ignored: Option<usize>,
+}
+
+/// `git worktree list --porcelain` → its entries, in git's order (the main
+/// checkout first). Counts are left empty: [`worktrees`] fills them.
+pub fn parse_worktrees(text: &str) -> Vec<Worktree> {
+    let mut v: Vec<Worktree> = vec![];
+    for line in text.lines() {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        if key == "worktree" {
+            v.push(Worktree { path: value.into(), main: v.is_empty(), ..Default::default() });
+            continue;
+        }
+        let Some(w) = v.last_mut() else { continue };
+        match key {
+            "HEAD" => w.head = value.to_string(),
+            "branch" => w.branch = Some(value.strip_prefix("refs/heads/").unwrap_or(value).to_string()),
+            "bare" => w.bare = true,
+            "locked" => w.locked = Some(value.to_string()),
+            "prunable" => w.prunable = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// Every worktree of the repository `repo` is a checkout of (any of them
+/// will do), each with its changed files and ahead / behind the main
+/// checkout's branch. Runs git once per worktree: call it off the UI thread.
+pub fn worktrees(repo: &Path) -> Result<Vec<Worktree>, String> {
+    let mut v = parse_worktrees(&run(repo, &["worktree", "list", "--porcelain"], None)?);
+    let base = v.first().and_then(|m| m.branch.clone());
+    for w in v.iter_mut().filter(|w| !w.bare && w.prunable.is_none() && w.path.is_dir()) {
+        w.changes = status(&w.path).ok().map(|s| s.changes.len());
+        if !w.main {
+            w.unreachable = w.branch.is_none() && unreachable_head(&w.path, &w.head);
+            w.ignored = ignored_count(&w.path);
+        }
+        if let Some(b) = &base
+            && !w.main
+            && let Ok(out) = run(&w.path, &["rev-list", "--left-right", "--count", &format!("refs/heads/{b}...HEAD")], None)
+        {
+            let mut it = out.split_whitespace().map(|n| n.parse().unwrap_or(0));
+            w.behind = it.next().unwrap_or(0);
+            w.ahead = it.next().unwrap_or(0);
+        }
+    }
+    Ok(v)
+}
+
+/// A detached `head` no ref (branch, tag, remote branch) contains.
+fn unreachable_head(path: &Path, head: &str) -> bool {
+    !head.is_empty() && run(path, &["for-each-ref", "--count=1", "--contains", head, "--format=%(refname)"], None).is_ok_and(|o| o.trim().is_empty())
+}
+
+/// Ignored entries in a worktree (`git status --ignored`; an ignored folder is one).
+fn ignored_count(path: &Path) -> Option<usize> {
+    run(path, &["status", "--porcelain", "--ignored"], None).ok().map(|o| o.lines().filter(|l| l.starts_with("!! ")).count())
+}
+
+/// The main checkout's branch: what the other worktrees are compared with.
+pub fn main_branch(list: &[Worktree]) -> Option<&str> {
+    list.first().and_then(|m| m.branch.as_deref())
+}
+
+/// Compare with the main branch: what the worktree at `path` changes since
+/// it left `base` (its merge base with it) up to its files now — commits
+/// and what is not committed yet.
+pub fn compare_with(path: &Path, base: &str) -> Result<String, String> {
+    let mb = run(path, &["merge-base", &format!("refs/heads/{base}"), "HEAD"], None)?;
+    run(path, &["diff", "--stat", "--patch", "--no-color", mb.trim()], None)
+}
+
+/// Remove a linked worktree (its folder and git's record of it). Refused
+/// for the main checkout, a locked one, and one with changes — what is not
+/// committed would be lost; never forced.
+pub fn remove_worktree(repo: &Path, path: &Path) -> Result<(), String> {
+    let list = parse_worktrees(&run(repo, &["worktree", "list", "--porcelain"], None)?);
+    let same = |a: &Path| a == path || a.canonicalize().ok() == path.canonicalize().ok();
+    let w = list.iter().find(|w| same(&w.path)).ok_or_else(|| format!("{} is not a worktree of this repository", path.display()))?;
+    if w.main {
+        return Err("This is the main checkout: it cannot be removed as a worktree".into());
+    }
+    if let Some(why) = &w.locked {
+        return Err(if why.is_empty() { "It is locked (git worktree unlock first)".into() } else { format!("It is locked: {why}") });
+    }
+    if w.branch.is_none() && !w.bare && path.is_dir() && unreachable_head(path, &w.head) {
+        let short: String = w.head.chars().take(8).collect();
+        return Err(format!("Its detached HEAD {short} is on no branch — removing it would leave those commits on nothing; make a branch there first"));
+    }
+    if path.is_dir() {
+        let n = status(path)?.changes.len();
+        if n > 0 {
+            return Err(format!("It has {n} changed file{} — commit or roll them back first; removing would lose them", if n == 1 { "" } else { "s" }));
+        }
+    }
+    run(repo, &["worktree", "remove", &w.path.to_string_lossy()], None).map(|_| ())
+}
+
+/// Prune: forget the worktrees whose folders are gone. git's report of what it pruned.
+pub fn prune_worktrees(repo: &Path) -> Result<String, String> {
+    run(repo, &["worktree", "prune", "--verbose"], None).map(|o| o.trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// Purpose: W2 — the porcelain list is read as git writes it: main first,
+    /// branches without `refs/heads/`, detached, bare, locked (with or
+    /// without a reason) and prunable entries.
+    /// Input: a hand-written `git worktree list --porcelain` output.
+    /// Expected: 4 entries, the flags as written.
+    #[test]
+    fn worktree_porcelain_is_parsed() {
+        let text = "worktree /r/main\nHEAD aaaa\nbranch refs/heads/main\n\nworktree /t/wt1\nHEAD bbbb\nbranch refs/heads/phase7\nlocked agent at work\n\nworktree /t/wt2\nHEAD cccc\ndetached\nprunable gitdir file points to non-existent location\n\nworktree /t/wt3\nHEAD dddd\nbranch refs/heads/x\nlocked\n";
+        let v = parse_worktrees(text);
+        assert_eq!(v.len(), 4);
+        assert!(v[0].main && !v[1].main);
+        assert_eq!(v[0].branch.as_deref(), Some("main"));
+        assert_eq!(main_branch(&v), Some("main"));
+        assert_eq!((v[1].branch.as_deref(), v[1].locked.as_deref()), (Some("phase7"), Some("agent at work")));
+        assert_eq!((v[2].branch.as_deref(), v[2].head.as_str()), (None, "cccc"));
+        assert!(v[2].prunable.as_deref().unwrap().contains("non-existent"));
+        assert_eq!(v[3].locked.as_deref(), Some(""), "locked without a reason");
+    }
+
+    /// Purpose: W2 — the Git window's worktree list: every worktree with its
+    /// branch, changed files and ahead/behind the main branch; Remove asks
+    /// git only for a clean one (refuses a dirty one, the main checkout);
+    /// Compare shows the worktree's change; Prune forgets a deleted folder.
+    /// Input: a repo on main + `worktree add -b a` (1 commit ahead, clean) +
+    /// `-b b` (2 untracked/modified files, main 1 commit ahead of it).
+    /// Expected: three entries main/a/b; a: ahead 1, 0 changes; b: 2 changes,
+    /// behind 1; remove b refused (folder still there), remove main refused,
+    /// remove a works; a third worktree deleted by hand is prunable and gone
+    /// after prune.
+    #[test]
+    fn worktrees_listed_with_counts_and_remove_refuses_dirty() {
+        let d = repo("worktrees");
+        write(&d, "f.txt", "1\n");
+        commit(&d, "base", &["f.txt".into()], false).unwrap();
+        let top = d.parent().unwrap().join(format!("kw-vcs-{}-wts", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(&top).unwrap();
+        let (a, b) = (top.join("a"), top.join("b"));
+        run(&d, &["worktree", "add", "-q", "-b", "a", a.to_str().unwrap()], None).unwrap();
+        run(&d, &["worktree", "add", "-q", "-b", "b", b.to_str().unwrap()], None).unwrap();
+        write(&a, "g.txt", "g\n");
+        commit(&a, "on a", &["g.txt".into()], false).unwrap();
+        write(&b, "f.txt", "changed\n");
+        write(&b, "new.txt", "n\n");
+        write(&d, "h.txt", "h\n");
+        commit(&d, "on main", &["h.txt".into()], false).unwrap();
+
+        let v = worktrees(&b).unwrap();
+        assert_eq!(v.iter().map(|w| w.branch.as_deref().unwrap_or("")).collect::<Vec<_>>(), ["main", "a", "b"], "listed from any worktree");
+        assert_eq!((v[1].ahead, v[1].behind, v[1].changes), (1, 1, Some(0)));
+        assert_eq!((v[2].ahead, v[2].behind, v[2].changes), (0, 1, Some(2)));
+        assert_eq!(v[0].changes, Some(0));
+        assert!(compare_with(&a, "main").unwrap().contains("+g"), "a's change since it left main");
+        assert!(compare_with(&b, "main").unwrap().contains("+changed"), "b's uncommitted change too");
+
+        let e = remove_worktree(&d, &b).unwrap_err();
+        assert!(e.contains("2 changed files"), "{e}");
+        assert!(b.is_dir(), "a dirty worktree stays");
+        assert!(remove_worktree(&d, &d).unwrap_err().contains("main checkout"));
+        remove_worktree(&d, &a).unwrap();
+        assert!(!a.exists());
+
+        let c = top.join("c");
+        run(&d, &["worktree", "add", "-q", "-b", "c", c.to_str().unwrap()], None).unwrap();
+        std::fs::remove_dir_all(&c).unwrap();
+        let v = worktrees(&d).unwrap();
+        assert!(v.iter().any(|w| w.branch.as_deref() == Some("c") && w.prunable.is_some()), "{v:?}");
+        prune_worktrees(&d).unwrap();
+        assert_eq!(worktrees(&d).unwrap().iter().map(|w| w.branch.clone().unwrap_or_default()).collect::<Vec<_>>(), ["main", "b"]);
+        let _ = std::fs::remove_dir_all(&top);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Purpose: W2 review — Remove must not lose commits or say nothing of
+    /// ignored files: a clean worktree on a detached HEAD with a commit no
+    /// ref contains is refused; once a branch holds it, it may go. Ignored
+    /// files are counted (the dialog names them).
+    /// Input: a repo on main; `worktree add --detach d`; a commit in d; an
+    /// ignored `.env` and an ignored `build/` folder in d.
+    /// Expected: d listed unreachable with 2 ignored; remove refused, d kept;
+    /// after `branch keep <head>` it is reachable and removed.
+    #[test]
+    fn remove_refuses_detached_commits_on_no_branch() {
+        let d = repo("detached");
+        write(&d, ".gitignore", ".env\nbuild/\n");
+        commit(&d, "base", &[".gitignore".into()], false).unwrap();
+        let wt = d.parent().unwrap().join(format!("kw-vcs-{}-det", std::process::id()));
+        let _ = std::fs::remove_dir_all(&wt);
+        run(&d, &["worktree", "add", "-q", "--detach", wt.to_str().unwrap()], None).unwrap();
+        write(&wt, "x.txt", "x\n");
+        commit(&wt, "only here", &["x.txt".into()], false).unwrap();
+        write(&wt, ".env", "SECRET=1\n");
+        write(&wt, "build/out.bin", "b\n");
+        let v = worktrees(&d).unwrap();
+        let w = v.iter().find(|w| !w.main).unwrap();
+        assert!(w.branch.is_none() && w.unreachable, "{w:?}");
+        assert_eq!((w.changes, w.ignored), (Some(0), Some(2)));
+        let e = remove_worktree(&d, &wt).unwrap_err();
+        assert!(e.contains("on no branch"), "{e}");
+        assert!(wt.join("x.txt").exists(), "kept");
+        let head = w.head.clone();
+        run(&d, &["branch", "keep", &head], None).unwrap();
+        assert!(!worktrees(&d).unwrap().iter().any(|w| w.unreachable));
+        remove_worktree(&d, &wt).unwrap();
+        assert!(!wt.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn repo(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("kw-vcs-{}-{name}", std::process::id()));

@@ -2613,13 +2613,13 @@ fn clicking_git_on_a_project_in_a_repository() {
     ui.harness.state_mut().open_folder_for_test(proj.clone());
     ui.harness.state_mut().open_file_for_test(&proj.join("requests.http"));
     ui.frames(5);
-    let at = ui.harness.get(By::new().label("Git — history, annotate")).rect().center();
+    let at = ui.harness.get(By::new().label("Git — history, annotate, worktrees")).rect().center();
     ui.pointer(at, egui::PointerButton::Primary);
     for _ in 0..100 {
         ui.frames(2);
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
-    let at = ui.harness.get(By::new().label("Git — history, annotate")).rect().center();
+    let at = ui.harness.get(By::new().label("Git — history, annotate, worktrees")).rect().center();
     ui.pointer(at, egui::PointerButton::Primary);
     ui.frames(20);
 }
@@ -6174,6 +6174,37 @@ fn the_events_toolbar_wraps_instead_of_overlapping() {
     }
 }
 
+/// Purpose: opening the Events window keeps the window's layout (seen
+/// broken: the editor squeezed to a strip at the top, the Events filters
+/// floating in the middle of an empty area, no list). Input: a project with
+/// a file open, the Events window shown from the tool strip. Expected: the
+/// window stays under the editor at its place (its title where the Terminal's
+/// would be, the editor's tab at the top); the filters sit right under its
+/// title, not in the middle of it.
+#[test]
+fn the_events_window_keeps_the_layout() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("events-layout");
+    ui.harness.set_size(egui::vec2(1400.0, 900.0));
+    let proj = ui.home.join("evl");
+    std::fs::create_dir_all(&proj).unwrap();
+    let f = proj.join("orders.txt");
+    std::fs::write(&f, "one\n").unwrap();
+    ui.harness.state_mut().open_folder_for_test(proj.clone());
+    ui.frames(3);
+    ui.harness.state_mut().open_file_for_test(&f);
+    ui.frames(3);
+    mcp(&mut ui, "show_tool_window", serde_json::json!({ "name": "debug-events" })).unwrap();
+    ui.frames(8);
+    let expand = "Expand: fill the whole window (Collapse puts it back)";
+    let title_y = ui.harness.query_all(By::new().role(egui::accesskit::Role::Button).label(expand)).map(|n| n.rect().top()).fold(f32::MIN, f32::max);
+    assert!(title_y > 450.0, "the Events window took the editor's room: its title at y={title_y}");
+    let tab = ui.harness.query_all_by_label_contains("orders.txt").filter(|n| n.rect().top() < 200.0).count();
+    assert!(tab > 0, "the editor's tab is still at the top");
+    let all = ui.harness.query_all_by_label("All").map(|n| n.rect().top()).fold(f32::MIN, f32::max);
+    assert!(all > title_y && all - title_y < 60.0, "the filters right under the title ({title_y}), not floating: y={all}");
+}
+
 /// Messages written while the agent works are kept, not refused (as in
 /// Claude Code and claude.ai): Enter queues them, they show under the
 /// transcript as queued, and when the turn ends they go as one message.
@@ -7055,4 +7086,46 @@ fn kernway_endpoints_list_routes_with_their_access_and_open_where_declared() {
     f.type_text("MANAGER");
     ui.frames(3);
     assert!(ui.has("orders::remove") && !ui.has("me::show"));
+}
+
+/// Purpose: tasks running side by side are told apart in the Run window — a
+/// dropdown, not a row of tabs that scrolls away. Input: a task that ends
+/// with 3, then one that ends with 0; the first is picked, then closed.
+/// Expected: "All output" at first; both listed with how they ended; the
+/// picked one's state beside it; closed, "All output" again and it is gone.
+#[test]
+fn a_tasks_output_is_picked_in_a_dropdown() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("run-picker");
+    let dir = ui.home.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    ui.harness.state_mut().open_folder_for_test(dir);
+    ui.frames(3);
+    for command in ["echo first; exit 3", "echo second"] {
+        let rx = ui.harness.state_mut().mcp_call_for_test("run_task", serde_json::json!({ "command": command, "wait": true }));
+        for _ in 0..500 {
+            ui.frames(1);
+            if rx.try_recv().is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    let combo = |ui: &mut Ui| {
+        // The Run window's: the widest on screen.
+        let rects: Vec<_> = ui.harness.query_all(By::new().role(egui::accesskit::Role::ComboBox)).map(|n| n.rect()).collect();
+        let at = rects.into_iter().max_by(|a, b| a.width().total_cmp(&b.width())).unwrap().center();
+        ui.pointer(at, egui::PointerButton::Primary);
+        ui.frames(4);
+    };
+    combo(&mut ui);
+    assert!(ui.has("#2 echo second   exit 0"), "how the second ended");
+    let at = ui.harness.get(By::new().label_contains("#1 echo first; exit 3   exit 3")).rect().center();
+    ui.pointer(at, egui::PointerButton::Primary);
+    ui.frames(4);
+    assert!(ui.has("exit 3 · 0 s"), "the picked task's state beside it");
+    ui.button("Close this ended task");
+    ui.frames(3);
+    combo(&mut ui);
+    assert!(ui.has("#2 echo second") && !ui.has("#1 echo first"), "closed: gone from the list");
 }

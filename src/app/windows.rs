@@ -40,7 +40,7 @@ impl App {
         if self.project.is_none() || super::scratch::is_scratch(&self.project.as_ref().unwrap().root) {
             return self.open_folder(p);
         }
-        match self.settings.open_project_in.as_str() {
+        match self.settings.open_project_in_now().as_str() {
             "this" => self.open_folder(p),
             "new" => self.open_in_new_window(&p),
             _ => self.open_ask = OpenAsk { path: Some(p), remember: false },
@@ -95,8 +95,7 @@ impl App {
         };
         self.open_ask = OpenAsk::default();
         if remember {
-            self.settings.open_project_in = pick.into();
-            self.settings.save();
+            self.settings.set_open_project_in(pick);
         }
         if pick == "new" { self.open_in_new_window(&p) } else { self.open_folder(p) }
     }
@@ -104,10 +103,10 @@ impl App {
     /// File ▸ Open Projects In: Ask / This Window / New Window.
     pub(super) fn open_projects_in_menu(&mut self, ui: &mut egui::Ui) {
         crate::chrome::submenu_row(ui, crate::chrome::Lead::Text, "Open Projects In", |ui| {
+            let now = self.settings.open_project_in_now();
             for (key, label) in [("", "Ask Each Time"), ("this", "This Window"), ("new", "New Window")] {
-                if crate::chrome::dropdown_row(ui, label, self.settings.open_project_in == key).clicked() {
-                    self.settings.open_project_in = key.into();
-                    self.settings.save();
+                if crate::chrome::dropdown_row(ui, label, now == key).clicked() {
+                    self.settings.set_open_project_in(key);
                     ui.close();
                 }
             }

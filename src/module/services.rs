@@ -18,20 +18,23 @@ use serde_json::{Value as J, json};
 pub mod run {
     use super::*;
 
-    /// A task started through [`task`]: where its output starts and how many
-    /// tasks had ended before it (so [`result`] can tell it from the next one).
+    /// A task started through [`task`]: its id (tasks run side by side, each
+    /// with its own output), where its output starts in the shared console
+    /// and how many tasks had ended before it (`id` 0: an answer from before
+    /// tasks had ids — [`result`] then goes by `finished`).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TaskRun {
+        pub id: u64,
         pub from: u64,
         pub finished: u64,
     }
 
     impl TaskRun {
         pub fn to_json(self) -> J {
-            json!({ "from": self.from, "finished": self.finished })
+            json!({ "id": self.id, "from": self.from, "finished": self.finished })
         }
         pub fn from_json(v: &J) -> Self {
-            TaskRun { from: v["from"].as_u64().unwrap_or(0), finished: v["finished"].as_u64().unwrap_or(0) }
+            TaskRun { id: v["id"].as_u64().unwrap_or(0), from: v["from"].as_u64().unwrap_or(0), finished: v["finished"].as_u64().unwrap_or(0) }
         }
     }
 
@@ -68,26 +71,35 @@ pub mod run {
         }
     }
 
-    /// Run `command` as the task (replacing a running one).
+    /// Run `command` as a new task, beside any already running (none is stopped).
     pub fn task(host: &mut dyn Host, command: &str) -> Result<TaskRun, String> {
         host.call("run.task", json!({ "command": command })).map(|v| TaskRun::from_json(&v))
     }
 
-    /// The console's lines from line number `from` on (a task's `from`, or a
-    /// previous answer's next number), while the task runs too; and the
-    /// number to ask from next time. Lines trimmed away are skipped.
-    pub fn lines(host: &mut dyn Host, from: u64) -> (Vec<String>, u64) {
-        let Ok(v) = host.call("run.lines", json!({ "from": from })) else { return (vec![], from) };
+    /// Task `id`'s own lines from line number `from` on (0: its first, or a
+    /// previous answer's next number), while it runs too; and the number to
+    /// ask from next time. `id` 0: the shared console's lines (numbered as a
+    /// task's `from`). Lines trimmed away are skipped.
+    pub fn lines(host: &mut dyn Host, id: u64, from: u64) -> (Vec<String>, u64) {
+        let args = if id > 0 { json!({ "id": id, "from": from }) } else { json!({ "from": from }) };
+        let Ok(v) = host.call("run.lines", args) else { return (vec![], from) };
         let lines = v["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
         (lines, v["next"].as_u64().unwrap_or(from))
     }
 
-    /// Stop the running task, if any.
+    /// Stop the latest task still running, if any.
     pub fn stop(host: &mut dyn Host) {
         let _ = host.call("run.stop", json!({}));
     }
 
-    /// Is a task running?
+    /// Stop the task started as `run` (if it still runs); no other one.
+    pub fn stop_task(host: &mut dyn Host, run: &TaskRun) {
+        if run.id > 0 {
+            let _ = host.call("run.stop", json!({ "id": run.id }));
+        }
+    }
+
+    /// Is any task running?
     pub fn running(host: &mut dyn Host) -> bool {
         host.call("run.running", json!({})).ok().and_then(|v| v.as_bool()).unwrap_or(false)
     }

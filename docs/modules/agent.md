@@ -8,6 +8,7 @@ Talk to a coding agent — Claude Code, Codex, ACP agents (Gemini CLI, Goose, Op
 * The open file and the selection go with your message (`# file` chips).
 * The agent uses kernway's tools (debug, run, HTTP, databases…). kernway asks *Allow agent action?* the first time in a project; after **Allow**, later actions there run without asking (agent menu ▸ *Ask before agent actions* to be asked again).
 * Each turn's edits are one Local History entry, so they can be looked at and undone together.
+* *Many agents*: what Claude Code runs in the background (workflow runs and their agents, background agents, shell jobs) is followed in the **Events** window — pick one to see its log as it is written, its state, k/N, elapsed time and time left (see the Debug module's page).
 
 <!-- GENERATED below by scripts/module-docs.py from the running kernway: do not edit by hand -->
 

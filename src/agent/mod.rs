@@ -187,6 +187,7 @@ pub fn is_image_file(p: &Path) -> bool {
 }
 
 pub mod acp;
+pub mod background;
 pub mod codex;
 pub mod openai;
 

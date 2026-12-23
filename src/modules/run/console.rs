@@ -4,7 +4,6 @@
 
 use super::Run;
 use crate::chrome;
-use crate::console::Stream;
 use crate::highlight::Tok;
 use crate::theme::palette;
 use eframe::egui::{self, RichText};
@@ -112,10 +111,17 @@ impl Run {
         let mono = |size: f32| egui::FontId::monospace(size);
         let console_out = egui::ScrollArea::both().id_salt("console").stick_to_bottom(true).auto_shrink([false, false]).show_rows(ui, row_h, n, |ui, range| {
             for r in range {
-                let (stream, raw) = &buf.lines[index(r)];
+                let (_, raw) = &buf.lines[index(r)];
                 let clean = logfmt::strip_ansi(raw);
+                // Green: it runs or went well; red: an error; orange: a
+                // warning; the rest is plain text, whichever pipe it came from.
+                let outcome = logfmt::outcome(&clean).map(|good| if good { pal.ok } else { pal.danger });
                 if self.raw {
-                    let col = if *stream == Stream::Err { pal.tok(Tok::Error) } else { pal.tok(Tok::Text) };
+                    let col = outcome.unwrap_or_else(|| match logfmt::parse(&clean).level {
+                        Some(Level::Error) => pal.danger,
+                        Some(Level::Warn) => pal.attention,
+                        _ => pal.tok(Tok::Text),
+                    });
                     ui.add(egui::Label::new(RichText::new(clean.as_ref()).monospace().color(col)).extend());
                     continue;
                 }
@@ -188,9 +194,9 @@ impl Run {
                     Kind::Frame { app: true } => (text_col, None),
                     Kind::Frame { app: false } => (pal.muted, None),
                     Kind::Kernway => (pal.accent, None),
-                    Kind::Plain if *stream == Stream::Err && l.level.is_none() => (pal.tok(Tok::Error), None),
                     Kind::Plain => (text_col, row_tint),
                 };
+                let msg_col = outcome.unwrap_or(msg_col);
                 // Frames: drop the "~[spring-web-6.2.jar!/:6.2]" jar suffix in the compact view.
                 let msg = if matches!(l.kind, Kind::Frame { .. }) { l.message.split(" ~[").next().unwrap_or(l.message) } else { l.message };
                 if continuation {

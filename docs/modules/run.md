@@ -6,7 +6,11 @@ Runs shell commands (tasks) from the project's folder and shows their output —
 
 * **Run ▸ Run Task…** — type a command (`mvn test`, `npm run build`, `./deploy.sh`), choose the folder it starts in.
 * The **Run** window at the bottom shows the output, read-only, with the same log colours as every other output in kernway; links to files open them at the line.
-* **Run ▸ Stop Task** stops it (the whole process tree).
+* **Tasks run side by side.** Starting a task never stops one that is running: each has its own number (#1, #2…), its own output, state (running, exited with its code, stopped) and Stop. Above 16 running at once a new one is refused with the reason — none is stopped to make room.
+* The dropdown at the top of the Run window picks what is shown: **All output** (every task's lines and what the debugger, Docker Compose and kernway print) or one task's own output, newest first, marked running / ✓ / ✗ / stopped; × closes an ended task's view. A task started from Run Task… is shown at once.
+* **Run ▸ Stop Task** and the Stop button stop the task shown (on All output: the latest running one), its whole process tree; no other task is touched.
+* "Attach the debugger" in Run Task… waits for *that* task's JVM: another task printing a JDWP port neither attaches nor cancels it.
+* Agents: `run_task` returns the task's `id`; `run_wait {id}` blocks until it ends and returns its exit code, duration and output tail (`any=true`: the first running one to end; a timeout answers `ended:false` with the output so far); `run_state`, `run_output`, `run_stop`, `run_clear` take the `id`. Calls without an id mean the latest task, as before.
 * Run / build commands kernway detects for your project (Maven, Gradle, Cargo, npm, dotnet…) appear in the toolbar's run configuration list.
 
 <!-- GENERATED below by scripts/module-docs.py from the running kernway: do not edit by hand -->

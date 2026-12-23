@@ -438,15 +438,46 @@ Every kind of project: languages without a built-in outline parser use the
 table in `src/langs.rs` (comment markers, declaration keywords, the shape of
 a declaration), about 45 of them.
 
-**Linked folders.** A project often uses code from next door (a library in a
-sibling repository through a Cargo `path`, npm `file:`, a Go `replace`…).
-`index.also` in the personal `.kernway/workspace.json` lists such folders;
-they are indexed with the project, their files stored as `../other/src/x.rs`.
-Nothing is linked behind the person's back: the folders the project's own
-manifests point at are offered in the status bar ("Index ../kernway too? Add
-· No"; No is remembered in `index.ignore`), and the Code Index dialog (a
-click on the status bar's "Code index" item) lists, adds and removes them —
-the same setting as the file and as `code_index_set`.
+**kernway-lang (`.kwl`, `.kwli`).** These files are searched like any code
+(before 2026-12-24 `searchable()` skipped them whole: `code_search` found
+nothing in them). Their declarations come from kernway-lang's own compiler,
+`kwl lsp` (`textDocument/documentSymbol`, `src/codeindex_kwl.rs`): classes,
+interfaces, enums with their members, constructors, methods, fields,
+constants and top-level functions, each with its whole extent and nested
+under its type (`depth`); an `extend Point` block is stored as `Point`, kind
+`extension`. Why the language server and not a parser of our own: it is the
+compiler, so the index never disagrees with `kwl check`, and it is already
+what the editor runs (no build-time dependency on the kernway-lang repo, no
+new crate). One `kwl lsp` per index update, started only when a `.kwl` file
+changed. Each file is handed over alone, under a scratch name in an empty
+temp folder: the server re-checks every program it knows on each opened
+document, so the project folder (or the file's real path inside a
+`kwl.toml` project) would type-check the whole project once per file.
+Measured on kernway-lang's `std/` + `examples/` (112 `.kwl` files): 1,881
+symbols in 3.5 s, all from `kwl`.
+
+Without `kwl` (or when it fails), the names are read the generic way — the
+declaration table with kernway-lang's keywords and C-style `Type name(…) {`
+heads, annotations taken off — and those files are stored with lang
+`Kernway (names only)`. `code_index_state` then carries a `note` (also shown
+in the Code Index dialog), and they are read again once `kwl` is found.
+A `kwl` that is found but fails is remembered per project, program and
+program mtime (for the life of the process), so code_search does not start
+it — and wait for it — on every update: if it does not start, or fails on 2
+files in a row, it is not started again; after one file fails, a fresh
+server reads the rest. It is tried again when `kwl` is rebuilt, when the
+file changes, or on "Index now". `code_index_state` also says which `kwl` is
+used and from where (`kwl.path`, `kwl.from`).
+
+Where `kwl` is: `KERNWAY_LSP_KWL`, else the path the person named for this
+project in their own config folder — `<config dir>/kwl-paths.json`,
+`{ "<canonical project path>": { "kwl": "/abs/path/kwl" } }`
+(`servers::set_project_kwl`) — else kernway's tools or PATH. Never from the
+project's own files: a cloned repository's `.kernway/workspace.json` must
+not choose a program that kernway runs as soon as the project opens (the
+index starts `kwl lsp` without a click). Only absolute paths are taken. The
+editor's language server and the index use the same lookup
+(`Server::find_in` / `Server::command`).
 
 ## Debugging languages that compile to C (Zig, Nim) with LLDB
 

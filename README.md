@@ -64,6 +64,10 @@ A page per module — how to use it, where to find it, its tools for agents: [do
   - **Open File at This Revision** and **Show Whole Commit**, from a commit's right-click menu.
   
   These are in the right-click menus of the project tree, the editor tabs and the editor, and in the **Git** tool window.
+- **Worktrees** (`git worktree`, as AI agents use them — docs/WORKTREES.md):
+  - a folder that is a linked worktree is known as one: the title and the project switcher show the repository, the branch and "worktree of <main checkout>"; commit, branches, history and annotate work in it as in the main checkout;
+  - the **Git** tool window's **Worktrees** tab lists every worktree of the repository — path, branch, head, changed files, ahead / behind the main checkout's branch (↑ / ↓), locked, prunable — with **Open in New Window**, **Compare with <main branch>** (the diff of what it changed since it left it, uncommitted changes included), **Remove Worktree…** (asks first and says how many ignored files — .env, local databases, build output — go with the folder; refused for the main checkout, a locked one, one with changes, the one open in the window, and a detached HEAD whose commits no branch holds) and **Prune**;
+  - MCP: `git_worktrees` (list; `compare=<path>`), `git_worktree_prune`, `git_worktree_remove_dialog` (asks the person).
 - **Font**: [JetBrains Mono](https://www.jetbrains.com/lp/mono/), bundled under the SIL Open Font License ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)).
 
 ### Debugging
@@ -384,7 +388,7 @@ Or by hand:
 
 Remote Control only makes outbound HTTPS connections — nothing on your machine is exposed; kernway's own endpoint stays on 127.0.0.1. It needs a claude.ai login on a plan that includes Remote Control, and one interactive `claude remote-control` run in a terminal to accept its first-run prompts.
 
-Tools that start processes (`debug_start`, `run_task`) ask for your approval in the window the first time in a project (*Allow* / *Deny*); once allowed, later ones there run without asking.
+Tools that start processes (`debug_start`, `run_task`) ask for your approval in the window the first time in a project (*Allow* / *Deny*); once allowed, later ones there run without asking. A project is a folder: a git worktree or scratch folder an agent opens a window on is a new project and asks once too. *Deny* refuses that one action only. To be asked again in a project: agent chat ▸ agent menu ▸ *Ask before agent actions* (or remove `agentActionsAllowed` from its `.kernway/workspace.json`). An agent reads whether a window will ask in `app_state` (`agent_actions_allowed`); the tools' descriptions say so, so an agent does not tell you that each call needs a click when it does not.
 
 A typical agent loop: `debug_configs` → `debug_breakpoint_set` → `debug_start` → `run_wait` ("Started …") → `run_task` (`curl …`) → `debug_wait` → `debug_stack` / `debug_variables` / `debug_evaluate` → `debug_step` → … → `debug_stop`.
 
