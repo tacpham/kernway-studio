@@ -1063,12 +1063,8 @@ impl crate::module::TabsHost for App {
         if t.doc.rope().is_none() || t.doc.is_read_only() {
             return Err("not an editable text tab".into());
         }
-        let (a, b) = (t.doc.char_idx(from.0, from.1), t.doc.char_idx(to.0, to.1));
-        let (a, b) = (a.min(b), a.max(b));
-        if b > a {
-            t.doc.remove(a, b);
-        }
-        t.doc.insert(a, text);
+        let now = self.ctx.input(|i| i.time);
+        replace_as_edit(&mut t.doc, t.ed.cursor, now, from, to, text);
         Ok(())
     }
 
@@ -1245,5 +1241,48 @@ impl crate::module::BusHost for App {
             Some(None) => Err(format!("module `{module}` has no channel `{name}`")),
             None => Err(format!("module `{module}` is not loaded (or is the one asking)")),
         }
+    }
+}
+
+/// Replace the text between `from` and `to` (line, column) with `text` as
+/// one edit of its own: an undo point is recorded first, so one undo takes
+/// back exactly this edit and leaves the typing before it alone.
+fn replace_as_edit(doc: &mut crate::buffer::Document, cursor: (usize, usize), now: f64, from: (usize, usize), to: (usize, usize), text: &str) {
+    let (a, b) = (doc.char_idx(from.0, from.1), doc.char_idx(to.0, to.1));
+    let (a, b) = (a.min(b), a.max(b));
+    doc.checkpoint(0, now, cursor);
+    if b > a {
+        doc.remove(a, b);
+    }
+    doc.insert(a, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replace_as_edit;
+    use crate::buffer::Document;
+
+    fn text(d: &Document) -> String {
+        d.rope().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_tab_edit_is_undone_on_its_own() {
+        // A freshly opened file: nothing to undo yet, the edit still can be.
+        let mut d = Document::from_text("duration: 3s\n");
+        replace_as_edit(&mut d, (0, 0), 10.0, (0, 10), (0, 12), "4.5s");
+        assert_eq!(text(&d), "duration: 4.5s\n");
+        d.undo((0, 0));
+        assert_eq!(text(&d), "duration: 3s\n");
+
+        // Typed first, then the edit: one undo takes back the edit only.
+        let mut d = Document::from_text("duration: 3s\n");
+        d.checkpoint(1, 20.0, (1, 0));
+        d.insert(d.char_idx(1, 0), "# typed");
+        replace_as_edit(&mut d, (1, 7), 20.2, (0, 10), (0, 12), "4.5s");
+        d.undo((1, 7));
+        assert_eq!(text(&d), "duration: 3s\n# typed");
+        d.undo((1, 7));
+        assert_eq!(text(&d), "duration: 3s\n");
     }
 }
