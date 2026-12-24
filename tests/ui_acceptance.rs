@@ -820,15 +820,10 @@ impl Ui {
     }
 
     /// Run frames until `f` holds (git runs on a worker thread).
+    /// By the clock, not a number of frames: 200 of them were 4 s, and
+    /// PowerShell's debugger alone needs 3.5 s to stop on the first line.
     fn wait(&mut self, what: &str, f: impl Fn(&mut App) -> bool) {
-        for _ in 0..200 {
-            self.frames(1);
-            if f(self.harness.state_mut()) {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        panic!("timed out: {what}; git window = {:?}", self.harness.state_mut().git_history_for_test());
+        self.wait_secs(what, 60, f);
     }
 
     /// Like `wait`, for up to `secs` seconds (a debugger starting while the whole suite runs).
