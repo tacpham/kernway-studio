@@ -220,9 +220,26 @@ pub fn to_content(result: Result<J, String>) -> J {
 }
 
 pub fn serve_stdio() {
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout().lock();
-    for line in stdin.lock().lines().map_while(Result::ok) {
+    serve(std::io::stdin().lock(), std::io::stdout(), call_window);
+}
+
+/// Calls that arrive this soon after the first of them belong together (one
+/// message of an agent: "wait for the task", "read its output") and are run in
+/// order. From the first, not the one before: subagents share this bridge, and
+/// the calls of one, each soon after the last, would all wait for another's.
+const TOGETHER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 2 });
+
+/// Answer the requests of `input` on `out` until it ends. Calls sent together
+/// run one after the other, as asked. A call that comes later, while an earlier
+/// one still waits (`run_wait`, a build, a breakpoint), does not wait for it:
+/// the agent went on to something else, and could not even open a file.
+fn serve<W: Write + Send + 'static>(input: impl BufRead, out: W, call: fn(&str, &J) -> Result<J, String>) {
+    type Job = (J, String, J);
+    let out = std::sync::Arc::new(std::sync::Mutex::new(out));
+    let answer = |f: &dyn Fn(&mut W)| f(&mut out.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut group: Option<(std::sync::mpsc::Sender<Job>, Instant)> = None;
+    let mut running: Vec<std::thread::JoinHandle<()>> = vec![];
+    for line in input.lines().map_while(Result::ok) {
         let Ok(msg) = serde_json::from_str::<J>(&line) else { continue };
         let id = msg.get("id").cloned();
         let method = msg["method"].as_str().unwrap_or("");
@@ -230,36 +247,97 @@ pub fn serve_stdio() {
         match method {
             "initialize" => {
                 let version = msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
-                reply(
-                    &mut out,
-                    &id,
-                    json!({
-                        "protocolVersion": version,
-                        "capabilities": { "tools": { "listChanged": false } },
-                        "serverInfo": { "name": "kernway", "version": env!("CARGO_PKG_VERSION") },
-                        "instructions": INSTRUCTIONS,
-                    }),
-                );
+                let r = json!({
+                    "protocolVersion": version,
+                    "capabilities": { "tools": { "listChanged": false } },
+                    "serverInfo": { "name": "kernway", "version": env!("CARGO_PKG_VERSION") },
+                    "instructions": INSTRUCTIONS,
+                });
+                answer(&|o| reply(o, &id, r.clone()));
             }
-            "ping" => reply(&mut out, &id, json!({})),
-            "tools/list" => reply(&mut out, &id, tools_list()),
+            "ping" => answer(&|o| reply(o, &id, json!({}))),
+            "tools/list" => answer(&|o| reply(o, &id, tools_list())),
             "tools/call" => {
-                let name = msg["params"]["name"].as_str().unwrap_or("");
+                let name = msg["params"]["name"].as_str().unwrap_or("").to_string();
                 let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
-                if super::find(name).is_none() {
-                    reply(&mut out, &id, to_content(Err(super::unknown(name))));
+                if super::find(&name).is_none() {
+                    answer(&|o| reply(o, &id, to_content(Err(super::unknown(&name)))));
                     continue;
                 }
-                reply(&mut out, &id, to_content(call_window(name, &args)));
+                let (to, first) = match group.take().filter(|(_, first)| first.elapsed() < TOGETHER) {
+                    Some(g) => g,
+                    None => {
+                        let (to, jobs) = std::sync::mpsc::channel::<Job>();
+                        let out = out.clone();
+                        running.retain(|t| !t.is_finished());
+                        running.push(std::thread::spawn(move || {
+                            for (id, name, args) in jobs {
+                                let r = std::panic::catch_unwind(|| call(&name, &args)).unwrap_or_else(|_| Err(format!("{name}: kernway's bridge failed on this call")));
+                                reply(&mut *out.lock().unwrap_or_else(|e| e.into_inner()), &id, to_content(r));
+                            }
+                        }));
+                        (to, Instant::now())
+                    }
+                };
+                let _ = to.send((id, name, args));
+                group = Some((to, first));
             }
-            _ => error(&mut out, &id, -32601, &format!("method not found: {method}")),
+            _ => answer(&|o| error(o, &id, -32601, &format!("method not found: {method}"))),
         }
+    }
+    // What was asked before the end is still answered.
+    drop(group);
+    for t in running {
+        let _ = t.join();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Purpose: a call that waits does not hold up what is asked later (an
+    /// agent waiting for a long task could not even open a file), and calls
+    /// sent together keep their order ("wait", "read the result"). Input: a
+    /// call of 3 s, a quick one 0.7 s later; 0.8 s after that two quick ones; one
+    /// that panics. Expected: the later ones answered first, in order; then
+    /// the waiting one, and after it the one sent with it; the panic answered.
+    #[test]
+    fn a_waiting_call_holds_up_only_what_was_sent_with_it() {
+        crate::modules::register_builtin_tools();
+        #[derive(Clone, Default)]
+        struct Out(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl Write for Out {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        /// Lines that come after a pause, as an agent sends them.
+        struct Paced(std::collections::VecDeque<(u64, String)>);
+        impl std::io::Read for Paced {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                let Some((ms, line)) = self.0.pop_front() else { return Ok(0) };
+                std::thread::sleep(Duration::from_millis(ms));
+                b[..line.len()].copy_from_slice(line.as_bytes());
+                Ok(line.len())
+            }
+        }
+        let ask = |after: u64, id: u64, tool: &str, ms: i64| (after, format!("{}\n", json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": tool, "arguments": { "ms": ms } } })));
+        let asks = Paced([ask(0, 1, "run_wait", 3000), ask(700, 2, "run_output", 0), ask(800, 3, "app_state", 50), ask(0, 4, "app_state", 0), ask(0, 5, "app_state", -1)].into());
+        let out = Out::default();
+        serve(std::io::BufReader::new(asks), out.clone(), |_, a| {
+            std::thread::sleep(Duration::from_millis(u64::try_from(a["ms"].as_i64().unwrap()).expect("asked to fail")));
+            Ok(json!({}))
+        });
+        let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+        let answers: Vec<J> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(answers.iter().map(|a| a["id"].as_u64().unwrap()).collect::<Vec<_>>(), [3, 4, 5, 1, 2]);
+        assert_eq!(answers[2]["result"]["isError"], true);
+    }
 
     #[test]
     fn content_mapping() {
