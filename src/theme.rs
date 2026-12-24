@@ -379,14 +379,43 @@ const FONTS: &[(&str, &[u8])] = &[
     ("noto-emoji", include_bytes!("../assets/fonts/NotoEmoji-Regular.ttf")),
 ];
 
+/// A font an edition embeds ([`add_fonts`]).
+pub struct AddedFont {
+    pub name: &'static str,
+    /// Its bytes, shared with whatever else the edition draws with them.
+    pub file: std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>,
+    /// Tried before Noto Sans Math, not after every built-in font: it has the
+    /// Arabic letters too, as signs that do not join into words.
+    pub before_math: bool,
+}
+
+static ADDED: std::sync::OnceLock<Vec<AddedFont>> = std::sync::OnceLock::new();
+
+/// For a program built on kernway: fonts with the letters [`FONTS`] lacks
+/// (Chinese, Thai…), tried after them in this order, for the UI and for code.
+/// The free edition adds none (Ultimate's are 18 MB). Call it before
+/// `cli::main`; later calls are ignored.
+pub fn add_fonts(fonts: Vec<AddedFont>) {
+    let _ = ADDED.set(fonts);
+}
+
 /// Inter for the UI and JetBrains Mono for code, each falling back to the
-/// other and then to the symbol / emoji fonts: nothing drawn as a box.
+/// other, then to the symbol / emoji fonts and the edition's ([`add_fonts`]):
+/// nothing drawn as a box.
 pub fn install_fonts(ctx: &egui::Context) {
+    install(ctx, ADDED.get().map_or(&[], Vec::as_slice));
+}
+
+fn install(ctx: &egui::Context, added: &[AddedFont]) {
     let mut fonts = FontDefinitions::empty();
     for (name, bytes) in FONTS {
         fonts.font_data.insert((*name).into(), FontData::from_static(bytes).into());
     }
-    let rest = ["noto-symbols2", "noto-math", "noto-emoji"].map(String::from);
+    for f in added {
+        fonts.font_data.insert(f.name.into(), FontData::from_blob(f.file.clone(), 0).into());
+    }
+    let of = |before_math: bool| added.iter().filter(move |f| f.before_math == before_math).map(|f| f.name);
+    let rest: Vec<String> = ["noto-symbols2"].into_iter().chain(of(true)).chain(["noto-math", "noto-emoji"]).chain(of(false)).map(String::from).collect();
     let prop = fonts.families.entry(FontFamily::Proportional).or_default();
     prop.extend(["inter".into(), "jetbrains-mono".into()]);
     prop.extend(rest.clone());
@@ -413,6 +442,19 @@ mod font_tests {
             let id = egui::FontId::new(14.0, fam.clone());
             let missing: String = needed.chars().filter(|c| !ctx.fonts_mut(|f| f.has_glyph(&id, *c))).collect();
             assert!(missing.is_empty(), "{fam:?} lacks {missing:?}");
+            assert!(!ctx.fonts_mut(|f| f.has_glyph(&id, '中')), "no built-in font has Chinese: the edition's are what draws it");
+        }
+        // An edition's fonts: for the UI and for code, after the built-in ones
+        // (or just before the math signs).
+        let ctx = egui::Context::default();
+        let file = std::sync::Arc::new(include_bytes!("../tests/fixtures/fonts/one-han-letter.otf"));
+        install(&ctx, &[AddedFont { name: "han", file: file.clone(), before_math: false }, AddedFont { name: "early", file, before_math: true }]);
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        for fam in [FontFamily::Proportional, FontFamily::Monospace] {
+            let id = egui::FontId::new(14.0, fam.clone());
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&id, '中') && f.has_glyph(&id, 'ệ')), "{fam:?}");
+            let order = ctx.fonts_mut(|f| f.definitions().families[&fam].clone());
+            assert_eq!(order[2..], ["noto-symbols2", "early", "noto-math", "noto-emoji", "han"], "{fam:?}");
         }
     }
 }

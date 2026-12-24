@@ -197,7 +197,7 @@ pub fn run(a: EditAct, doc: &mut Document, st: &mut EditorState, lang: Lang, now
         EditAct::ToggleCase => toggle_case(doc, st),
     }
     st.scroll_to_cursor = true;
-    st.desired_vcol = None;
+    st.desired_cells = None;
     true
 }
 

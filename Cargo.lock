@@ -2707,6 +2707,7 @@ dependencies = [
  "studio-ssh",
  "studio-sys",
  "toml",
+ "unicode-segmentation",
  "windows-sys 0.60.2",
  "winresource",
  "yaml-rust2",

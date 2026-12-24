@@ -38,6 +38,7 @@ use eframe::egui::{
 };
 
 mod actions;
+mod measure;
 pub use actions::{EditAct, run as run_edit_action};
 
 pub const TAB: usize = 4;
@@ -51,7 +52,9 @@ pub struct EditorState {
     pub scroll_to_cursor: bool,
     /// Scroll so that this line is vertically centred.
     pub center_line: Option<usize>,
-    desired_vcol: Option<usize>,
+    /// Where ↑ ↓ and the page keys keep the caret, in cells (widths of `M`):
+    /// not a column, which is elsewhere on a line with letters of another width.
+    desired_cells: Option<f32>,
     /// Block-comment state at the start of each line (prefix cache).
     block_state: Vec<crate::highlight::State>,
     block_state_version: u64,
@@ -131,7 +134,7 @@ pub fn insert_snippet(doc: &mut Document, st: &mut EditorState, from: usize, to:
     doc.insert(from, &e.text);
     let stops: Vec<SnipStop> = e.stops.iter().map(|s| SnipStop { ranges: s.ranges.iter().map(|&(a, b)| (a + from, b + from)).collect(), choices: s.choices.clone() }).collect();
     st.anchor = None;
-    st.desired_vcol = None;
+    st.desired_cells = None;
     st.scroll_to_cursor = true;
     if stops.len() <= 1 {
         let end = stops.first().and_then(|s| s.ranges.first()).map(|r| r.0).unwrap_or(from + e.text.chars().count());
@@ -527,7 +530,7 @@ impl EditorState {
         self.cursor = (line, col);
         self.anchor = None;
         self.center_line = Some(line);
-        self.desired_vcol = None;
+        self.desired_cells = None;
     }
 
     pub fn selection(&self) -> Option<(Pos, Pos)> {
@@ -710,8 +713,8 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         let rows = ((p.y - area.min.y + st.top_frac) / row_h).floor();
         let line = if rows < 0.0 { st.top_line.saturating_sub(1) } else { st.top_line + rows as usize };
         let line = line.min(lines.saturating_sub(1));
-        let v = ((p.x - text_x0(st)) / char_w).round().max(0.0) as usize;
         let text = doc.line(line);
+        let v = measure::Line::new(ui, &font, char_w, &text).vcol_at(p.x - text_x0(st), false);
         (line, col_from_vcol(&text, v))
     };
     if let Some(p) = resp.interact_pointer_pos() {
@@ -771,7 +774,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
                     }
                     st.cursor = pos;
                 }
-                st.desired_vcol = None;
+                st.desired_cells = None;
             } else if resp.dragged() {
                 st.cursor = pos;
                 // Auto-scroll when dragging a selection past the edges.
@@ -793,10 +796,10 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         (Some(p), false, false, _) if resp.hovered() && p.x >= gutter_rect.max.x && area.contains(p) => {
             let rows = ((p.y - area.min.y + st.top_frac) / row_h).floor();
             let line = st.top_line + rows.max(0.0) as usize;
-            let v = ((p.x - text_x0(st)) / char_w).floor().max(0.0) as usize;
             (line < lines)
                 .then(|| doc.line(line))
                 .and_then(|t| {
+                    let v = measure::Line::new(ui, &font, char_w, &t).vcol_at(p.x - text_x0(st), true);
                     let chars: Vec<char> = expand_tabs(&t).chars().collect();
                     // Any character but blanks: problems also sit on `=`, `;`, `}`.
                     chars.get(v).filter(|c| !c.is_whitespace()).map(|c| {
@@ -851,7 +854,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
                 EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: st.snippet.is_some() },
             )
         });
-        handle_keys(ui, doc, st, view_rows.saturating_sub(1).max(1), deco.lang);
+        handle_keys(ui, doc, st, view_rows.saturating_sub(1).max(1), deco.lang, (&font, char_w));
         snip_sync(doc, st);
     }
     let lines = doc.line_count();
@@ -864,7 +867,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         } else if cl + 1 >= st.top_line + view_rows {
             set_px(st, (cl + 1) as f64 * row_h as f64 - area.height() as f64 + 2.0);
         }
-        let cx = vcol(&doc.line(cl), st.cursor.1) as f32 * char_w;
+        let cx = measure::Line::new(ui, &font, char_w, &doc.line(cl)).x(st.cursor.1);
         let vis_w = area.width() - gutter_w - pad;
         if cx < st.scroll_x {
             st.scroll_x = (cx - 4.0 * char_w).max(0.0);
@@ -896,6 +899,8 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
     }
 
     // ---------- paint text ----------
+    // The part of the lines on the screen.
+    let seen = st.scroll_x - pad..st.scroll_x + area.width();
     let sel = st.selection();
     let mut spans = vec![];
     let sel_color = pal.selection;
@@ -913,6 +918,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         } else {
             raw
         };
+        let at = measure::Line::new(ui, &font, char_w, &raw);
         let line_rect = Rect::from_min_size(pos2(area.min.x, y), vec2(area.width(), row_h));
         if deco.exec_line == Some(i) {
             painter.rect_filled(line_rect, 0.0, exec_bg);
@@ -923,18 +929,25 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
             && i >= a.0
             && i <= b.0
         {
-            let c0 = if i == a.0 { vcol(&raw, a.1) } else { 0 };
-            let c1 = if i == b.0 { vcol(&raw, b.1) } else { vcol(&raw, usize::MAX) + 1 };
-            let r = Rect::from_min_max(pos2(tx0 + c0 as f32 * char_w, y), pos2(tx0 + c1 as f32 * char_w, y + row_h));
-            painter.rect_filled(r, 2.0, sel_color);
+            let mut parts = at.stretches(if i == a.0 { a.1 } else { 0 }, if i == b.0 { b.1 } else { usize::MAX }, &seen);
+            if i != b.0 {
+                // The line's end is selected too.
+                match parts.last_mut() {
+                    Some(p) if (p.1 - at.end()).abs() < 0.5 => p.1 += char_w,
+                    _ => parts.push((at.end(), at.end() + char_w)),
+                }
+            }
+            for (x0, x1) in parts {
+                painter.rect_filled(Rect::from_min_max(pos2(tx0 + x0, y), pos2(tx0 + x1, y + row_h)), 2.0, sel_color);
+            }
         }
         for (k, &(a, b)) in snip_cur.iter().chain(snip_other.iter()).enumerate() {
             if a.0 > i || b.0 < i {
                 continue;
             }
-            let c0 = if a.0 == i { vcol(&raw, a.1) } else { 0 };
-            let c1 = if b.0 == i { vcol(&raw, b.1) } else { vcol(&raw, usize::MAX) };
-            let r = Rect::from_min_max(pos2(tx0 + c0 as f32 * char_w - 1.0, y + 1.0), pos2(tx0 + c1.max(c0) as f32 * char_w + 1.0, y + row_h - 1.0));
+            let x0 = if a.0 == i { at.x(a.1) } else { 0.0 };
+            let x1 = if b.0 == i { at.x(b.1) } else { at.end() };
+            let r = Rect::from_min_max(pos2(tx0 + x0.min(x1) - 1.0, y + 1.0), pos2(tx0 + x1.max(x0) + 1.0, y + row_h - 1.0));
             let (w, col) = if k < snip_cur.len() { (1.5, pal.accent) } else { (1.0, pal.muted.gamma_multiply(0.7)) };
             painter.rect_stroke(r, 2.0, egui::Stroke::new(w, col), egui::StrokeKind::Outside);
         }
@@ -944,20 +957,19 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
             if st.find_match.is_some_and(|m| m == (i, fc, flen)) {
                 continue;
             }
-            let (c0, c1) = (vcol(&raw, fc), vcol(&raw, fc + flen));
-            let r = Rect::from_min_max(pos2(tx0 + c0 as f32 * char_w, y), pos2(tx0 + c1 as f32 * char_w, y + row_h));
-            painter.rect_filled(r, 2.0, pal.find_match.gamma_multiply(0.45));
+            for (x0, x1) in at.stretches(fc, fc + flen, &seen) {
+                painter.rect_filled(Rect::from_min_max(pos2(tx0 + x0, y), pos2(tx0 + x1, y + row_h)), 2.0, pal.find_match.gamma_multiply(0.45));
+            }
         }
         if let Some((fl, fc, flen)) = st.find_match
             && fl == i
         {
-            let c0 = vcol(&raw, fc);
-            let c1 = vcol(&raw, fc + flen);
-            let r = Rect::from_min_max(pos2(tx0 + c0 as f32 * char_w, y), pos2(tx0 + c1 as f32 * char_w, y + row_h));
-            painter.rect_filled(r, 2.0, pal.find_match);
+            for (x0, x1) in at.stretches(fc, fc + flen, &seen) {
+                painter.rect_filled(Rect::from_min_max(pos2(tx0 + x0, y), pos2(tx0 + x1, y + row_h)), 2.0, pal.find_match);
+            }
         }
         let shown = expand_tabs(&raw);
-        st.max_vcols = st.max_vcols.max(shown.chars().count());
+        st.max_vcols = st.max_vcols.max((at.end() / char_w).ceil() as usize);
         let in_block = st.block_state.get(i).copied().unwrap_or(crate::highlight::ST_NONE);
         highlight_line(deco.lang, &shown, in_block, &mut spans);
         let mut job = LayoutJob::default();
@@ -975,7 +987,8 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         let mut here: Vec<(&Problem, (usize, usize))> = deco.problems.iter().filter_map(|p| Some((p, p.span_on(i, &raw)?))).collect();
         here.sort_by_key(|h| std::cmp::Reverse(h.0.severity));
         for (k, (p, (a, b))) in here.iter().enumerate() {
-            let (x0, x1) = (tx0 + vcol(&raw, *a) as f32 * char_w, tx0 + vcol(&raw, *b) as f32 * char_w);
+            let (x0, x1) = (at.x(*a), at.x(*b));
+            let (x0, x1) = (tx0 + x0.min(x1), tx0 + x0.max(x1));
             let yb = y + row_h - 2.0;
             let color = p.severity.color();
             if p.severity == Severity::Hint {
@@ -1004,7 +1017,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         // Several notes on one line (a debugger's values, the SQL simulator's
         // "← read CUSTOMERS"…) follow each other instead of being drawn on
         // top of each other.
-        let mut x = tx0 + (shown.chars().count() as f32 + 3.0) * char_w;
+        let mut x = tx0 + at.end() + 3.0 * char_w;
         for h in deco.hints.iter().filter(|h| h.line == i) {
             let f = FontId::proportional((deco.font_size * 0.85).max(8.0));
             if let Some(icon) = h.icon {
@@ -1017,7 +1030,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         }
 
         if focused && i == st.cursor.0 {
-            let x = tx0 + vcol(&raw, st.cursor.1) as f32 * char_w;
+            let x = tx0 + at.x(st.cursor.1);
             let blink = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
             let cr = Rect::from_min_size(pos2(x, y + 1.0), vec2(2.0, row_h - 2.0));
             st.caret_rect = Some(cr);
@@ -1185,7 +1198,7 @@ pub fn coverage_color(s: crate::coverage::LineState) -> Color32 {
     }
 }
 
-fn handle_keys(ui: &Ui, doc: &mut Document, st: &mut EditorState, page: usize, lang: Lang) {
+fn handle_keys(ui: &Ui, doc: &mut Document, st: &mut EditorState, page: usize, lang: Lang, (font, char_w): (&FontId, f32)) {
     let evs = ui.input(|i| i.events.clone());
     let now = ui.input(|i| i.time);
     let ro = doc.is_read_only();
@@ -1210,7 +1223,7 @@ fn handle_keys(ui: &Ui, doc: &mut Document, st: &mut EditorState, page: usize, l
                     }
                 }
             }
-            Event::Key { key, pressed: true, modifiers, .. } => key_press(doc, st, key, modifiers, page, now, lang),
+            Event::Key { key, pressed: true, modifiers, .. } => key_press(ui, doc, st, key, modifiers, page, now, lang, (font, char_w)),
             _ => {}
         }
     }
@@ -1296,7 +1309,7 @@ fn smart_enter(doc: &mut Document, st: &mut EditorState, lang: Lang, now: f64) {
     let at = idx - e.remove_before.min(idx);
     doc.insert(at, &e.insert);
     st.cursor = doc.pos_of_char(at + e.caret);
-    st.desired_vcol = None;
+    st.desired_cells = None;
     st.scroll_to_cursor = true;
 }
 
@@ -1325,7 +1338,7 @@ fn insert_text(doc: &mut Document, st: &mut EditorState, text: &str, kind: u8, n
     st.invalidate_from(st.cursor.0);
     doc.insert(idx, text);
     st.cursor = doc.pos_of_char(idx + text.chars().count());
-    st.desired_vcol = None;
+    st.desired_cells = None;
     st.scroll_to_cursor = true;
 }
 
@@ -1359,7 +1372,8 @@ fn word_right(text: &str, col: usize) -> usize {
     i
 }
 
-fn key_press(doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, page: usize, now: f64, lang: Lang) {
+#[allow(clippy::too_many_arguments)]
+fn key_press(ui: &Ui, doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, page: usize, now: f64, lang: Lang, (font, char_w): (&FontId, f32)) {
     // IntelliJ's editing actions (Complete Statement, Extend Selection, Move,
     // Duplicate, Comment…): editor/actions.rs.
     if let Some(a) = EditAct::for_key(m, key)
@@ -1373,7 +1387,7 @@ fn key_press(doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, p
     let mut moved: Option<Pos> = None;
     let word = m.alt || (m.ctrl && !cfg!(target_os = "macos"));
     let cmd = m.command;
-    let keep_vcol = matches!(key, Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown);
+    let keep_cells = matches!(key, Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown);
     match key {
         Key::ArrowLeft => {
             moved = Some(if let (Some((a, _)), false) = (st.selection(), m.shift) {
@@ -1410,7 +1424,7 @@ fn key_press(doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, p
             return;
         }
         Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown => {
-            let v = *st.desired_vcol.get_or_insert_with(|| vcol(&doc.line(line), col));
+            let cells = *st.desired_cells.get_or_insert_with(|| measure::Line::new(ui, font, char_w, &doc.line(line)).x(col) / char_w);
             let target = match key {
                 Key::ArrowUp if cmd => 0,
                 Key::ArrowDown if cmd => lines.saturating_sub(1),
@@ -1419,7 +1433,9 @@ fn key_press(doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, p
                 Key::PageUp => line.saturating_sub(page),
                 _ => (line + page).min(lines.saturating_sub(1)),
             };
-            moved = Some((target, col_from_vcol(&doc.line(target), v)));
+            let text = doc.line(target);
+            let v = measure::Line::new(ui, font, char_w, &text).vcol_at(cells * char_w, false);
+            moved = Some((target, col_from_vcol(&text, v)));
         }
         Key::Home => {
             if cmd {
@@ -1482,7 +1498,7 @@ fn key_press(doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, p
             st.cursor = doc.pos_of_char(from);
             st.anchor = None;
             st.scroll_to_cursor = true;
-            st.desired_vcol = None;
+            st.desired_cells = None;
             return;
         }
         Key::Delete if !ro => {
@@ -1548,8 +1564,8 @@ fn key_press(doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, p
             st.anchor = None;
         }
         st.cursor = p;
-        if !keep_vcol {
-            st.desired_vcol = None;
+        if !keep_cells {
+            st.desired_cells = None;
         }
         st.scroll_to_cursor = true;
     }
