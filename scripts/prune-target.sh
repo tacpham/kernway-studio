@@ -13,6 +13,13 @@
 set -e
 cd "$(dirname "$0")/.."
 TARGET="${1:-target}"
+# Not under a build: it would lose crates it is about to link ("can't find
+# crate"). Several sessions share this folder and queue their builds on
+# target/.one-build; so does this. (KERNWAY_BUILD_LOCKED=1: the caller holds it.)
+if [ -z "${KERNWAY_BUILD_LOCKED:-}" ] && [ -x /usr/bin/lockf ] && [ -d "$TARGET" ]; then
+  echo "target/: pruning once no build holds $TARGET/.one-build" >&2
+  KERNWAY_BUILD_LOCKED=1 exec /usr/bin/lockf -k "$TARGET/.one-build" sh "scripts/$(basename "$0")" "$@"
+fi
 KEEP_WINDOW="${KERNWAY_PRUNE_WINDOW:-7200}"   # seconds before the newest copy that still count as "this build"
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
 # Our crates: this repository, its crates/, and any project built on it that

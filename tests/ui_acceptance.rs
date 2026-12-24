@@ -6320,8 +6320,8 @@ fn agent_window_is_claude_code_with_remote_control() {
 printf '%s\n' "$*" >> "{args}"
 # (kernway also runs it headless once to list the models: that run ends here.)
 case "$*" in *--remote-control*) ;; *) exit 0 ;; esac
-echo "STAND-IN CLAUDE READY"
 stty raw -echo
+printf 'STAND-IN CLAUDE READY\r\n────────\r\n❯ \r\n'
 exec cat > "{got}"
 "#,
             args = args.display(),
@@ -6365,6 +6365,64 @@ exec cat > "{got}"
     assert!(bytes.contains(&0x16), "the pasted picture as Ctrl+V: {bytes:?}");
     let text = String::from_utf8_lossy(&bytes);
     assert!(text.contains("\x1b[200~hello there\x1b[201~") && text.ends_with('\r'), "typed and submitted: {text:?}");
+}
+
+/// Purpose: a message sent before the Agent window was ever opened reaches
+/// Claude Code (it was answered "sent" and lost), and never answers its
+/// question about trusting the folder. Input: a project that keeps another
+/// agent; a stand-in `claude` that takes a second to start, asks to trust the
+/// folder, reads one key as the answer, then shows its input box and keeps
+/// what it is sent; agent_chat as the first calls, a short and a long
+/// message. Expected: told to wait; nothing typed while the question is
+/// there; once the person answered it, both messages, each with its Enter.
+#[cfg(unix)]
+#[test]
+fn the_first_agent_chat_reaches_claude_code() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("agent-first-message");
+    let dir = ui.home.join("proj");
+    std::fs::create_dir_all(dir.join(".kernway")).unwrap();
+    std::fs::write(dir.join(".kernway/agent.json"), r#"{ "agent": "codex" }"#).unwrap();
+    let (got, answer) = (ui.home.join("got.bin"), ui.home.join("answer.bin"));
+    let fake = ui.home.join("claude");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *--remote-control*) ;; *) exit 0 ;; esac\nsleep 1\nstty raw -echo\nprintf '────────\\r\\n Trust this folder?\\r\\n ❯ No, exit\\r\\n   Yes, I trust this folder\\r\\n'\ndd bs=1 count=1 2>/dev/null > '{}'\nprintf '\\033[2J\\033[H────────\\r\\n❯ \\r\\n'\nexec cat > '{}'\n",
+            answer.display(),
+            got.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    unsafe { std::env::set_var("KERNWAY_CLAUDE", &fake) };
+    ui.harness.state_mut().open_folder_for_test(dir);
+    ui.frames(3);
+    let long = "việc đầu tiên ".repeat(200);
+    let first = mcp(&mut ui, "agent_chat", serde_json::json!({ "message": "xin chào", "agent": "claude" }));
+    let second = mcp(&mut ui, "agent_chat", serde_json::json!({ "message": long }));
+    let frames = |ui: &mut Ui, n: usize, done: &dyn Fn(&mut Ui) -> bool| {
+        for _ in 0..n {
+            ui.frames(1);
+            if done(ui) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    frames(&mut ui, 3000, &|ui| mcp(ui, "agent_transcript", serde_json::json!({})).is_ok_and(|t| t["screen"].as_str().unwrap_or("").contains("Yes, I trust")));
+    frames(&mut ui, 100, &|_| false);
+    let answered = std::fs::read(&answer).unwrap_or_default();
+    // The person answers.
+    ui.harness.event(egui::Event::Text("1".into()));
+    frames(&mut ui, 2000, &|_| std::fs::read(&got).unwrap_or_default().iter().filter(|b| **b == b'\r').count() == 2);
+    unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
+    for r in [&first, &second] {
+        assert!(r.as_ref().is_ok_and(|v| v["to"].as_str().unwrap_or("").contains("interactive") && v["sent"] == false && !v["waiting"].is_null()), "{r:?}");
+    }
+    assert!(answered.is_empty(), "typed into the question: {answered:?}");
+    assert_eq!(std::fs::read(&answer).unwrap_or_default(), b"1", "the person's answer");
+    assert_eq!(String::from_utf8_lossy(&std::fs::read(&got).unwrap_or_default()), format!("\x1b[200~xin chào\x1b[201~\r\x1b[200~{long}\x1b[201~\r"));
 }
 
 /// Purpose: Claude Code (and its Remote Control session) starts only when
@@ -6459,7 +6517,7 @@ fn agent_window_can_be_kept_to_one_agent() {
     std::fs::write(
         &fake,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\ncase \"$*\" in *--remote-control*) ;; *) exit 0 ;; esac\necho READY\nstty raw -echo\nexec cat >> \"{}\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\ncase \"$*\" in *--remote-control*) ;; *) exit 0 ;; esac\nstty raw -echo\nprintf 'READY\\r\\n────────\\r\\n❯ \\r\\n'\nexec cat >> \"{}\"\n",
             args.display(),
             typed.display()
         ),

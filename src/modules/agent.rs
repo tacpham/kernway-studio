@@ -83,6 +83,23 @@ struct Cli {
     error: Option<String>,
     /// It exited (with its code, when it had one): Enter starts it again.
     exit: Option<Option<i32>>,
+    /// Messages not typed yet: it does not show its input box ([`ready`]).
+    pending: std::collections::VecDeque<String>,
+    /// When the last one was entered: the next waits for its effect on the screen.
+    sent: Option<std::time::Instant>,
+}
+
+/// Between two messages: Claude Code draws what the first one opened (a menu,
+/// a question) before the next is typed.
+const BETWEEN: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether a message may be typed and entered on Claude Code's `screen`: its
+/// input box is there — a `❯` at the left edge right under a rule. Not while
+/// it starts, nor while a menu or a question has the keys (`  ❯ No, exit` of
+/// "Trust this folder?", a permission, /config: their mark is indented, and
+/// the Enter would choose for the person), nor in its shell mode (`!`).
+fn ready(screen: &str) -> bool {
+    screen.lines().zip(screen.lines().skip(1)).any(|(above, line)| above.starts_with('─') && line.starts_with('❯'))
 }
 
 pub struct Agent {
@@ -793,6 +810,15 @@ impl Agent {
     /// (`--continue`, when it has one), Remote Control on, with the row's
     /// mode / model / effort.
     fn start_cli(&mut self, host: &mut dyn Host) {
+        // Messages that still wait go to the new one.
+        let waiting = self.cli.take().map(|c| c.pending).unwrap_or_default();
+        self.start_cli_now(host);
+        if let Some(c) = self.cli.as_mut() {
+            c.pending = waiting;
+        }
+    }
+
+    fn start_cli_now(&mut self, host: &mut dyn Host) {
         /// Added to Claude Code's system prompt when kernway starts it.
         const CODE_INDEX_HINT: &str = "This project has a code index kept up to date by kernway (MCP server `kernway`). To find code or learn what calls what, use it FIRST, before grep / find / reading whole files: mcp__kernway__code_search (ranked search in words over code and docs), mcp__kernway__code_explore (a symbol's source + its callers with the function each is in + what it uses, in one call), mcp__kernway__code_symbols (declarations by name). If these tools are deferred, load all three in one ToolSearch call. Use grep / Read only once you know the exact file and lines, or for text the index does not hold.";
         // Started with the app, it must not take the keyboard from the editor: it
@@ -805,7 +831,7 @@ impl Agent {
             // diff panel by itself; it is closed there like any panel.
             v
         };
-        let fail = |e: String| Cli { view: quiet_view(), pty: None, error: Some(e), exit: None };
+        let fail = |e: String| Cli { view: quiet_view(), pty: None, error: Some(e), exit: None, pending: Default::default(), sent: None };
         let Some(root) = host.project_root() else {
             self.cli = Some(fail("Open a project first: Claude Code works in its folder.".into()));
             return;
@@ -871,24 +897,44 @@ impl Agent {
             }
         }
         self.cli = Some(match crate::pty::Session::start_program(&exe, args, &root, 100, 30, &env, move || ctx.request_repaint()) {
-            Ok(p) => Cli { view: quiet_view(), pty: Some(p), error: None, exit: None },
+            Ok(p) => Cli { view: quiet_view(), pty: Some(p), error: None, exit: None, pending: Default::default(), sent: None },
             Err(e) => fail(e),
         });
     }
 
-    /// Type `text` into Claude Code as one paste (bracketed: newlines stay in
-    /// the message), then Enter when `submit`. Returns at once: a long text goes
-    /// out as fast as Claude Code reads it, the Enter after all of it.
-    fn cli_type(&mut self, text: &str, submit: bool) -> Result<(), String> {
-        let Some(p) = self.cli.as_ref().and_then(|c| c.pty.as_ref()) else { return Err("Claude Code is not running in the Agent window".into()) };
-        p.write(format!("\x1b[200~{text}\x1b[201~").as_bytes())?;
-        if submit {
-            // A moment later, as a person would: an Enter in the same write is
-            // taken as part of the paste by some versions.
-            p.pause(std::time::Duration::from_millis(60));
-            p.write(b"\r")?;
+    /// Send `text` to Claude Code (started, when it is not running or has
+    /// ended): typed and entered now (true), or as soon as it shows its input
+    /// box (false; see [`ready`]).
+    fn cli_send(&mut self, text: &str, host: &mut dyn Host) -> Result<bool, String> {
+        if self.cli.as_ref().is_none_or(|c| c.exit.is_some() || c.pty.is_none()) {
+            self.start_cli(host);
         }
-        Ok(())
+        let Some(c) = self.cli.as_mut() else { return Err("Claude Code is not running in the Agent window".into()) };
+        if c.pty.is_none() {
+            return Err(c.error.clone().unwrap_or_else(|| "Claude Code is not running in the Agent window".into()));
+        }
+        c.pending.push_back(text.to_string());
+        self.cli_flush()?;
+        Ok(self.cli.as_ref().is_none_or(|c| c.pending.is_empty()))
+    }
+
+    /// Type the next message waiting, if Claude Code can take it now: one
+    /// paste (bracketed: its newlines stay in it), then Enter. Returns at once:
+    /// a long text goes out as fast as Claude Code reads it.
+    fn cli_flush(&mut self) -> Result<(), String> {
+        let Some(c) = self.cli.as_mut().filter(|c| c.exit.is_none() && !c.pending.is_empty()) else { return Ok(()) };
+        let Some(p) = &c.pty else { return Ok(()) };
+        if c.sent.is_some_and(|t| t.elapsed() < BETWEEN) || !ready(&c.view.live_text()) {
+            return Ok(());
+        }
+        let Some(text) = c.pending.front() else { return Ok(()) };
+        p.write(format!("\x1b[200~{text}\x1b[201~").as_bytes())?;
+        c.pending.pop_front();
+        c.sent = Some(std::time::Instant::now());
+        // A moment later, as a person would: an Enter in the same write is
+        // taken as part of the paste by some versions.
+        p.pause(std::time::Duration::from_millis(60));
+        p.write(b"\r")
     }
 
     /// The window while Claude Code is the agent: its CLI, then the row.
@@ -988,7 +1034,7 @@ impl Agent {
                     cmds.push(format!("/effort {}", if self.effort.is_empty() { "auto" } else { &self.effort }));
                 }
                 for c in cmds {
-                    let _ = self.cli_type(&c, true);
+                    let _ = self.cli_send(&c, host);
                 }
             } else {
                 // Another agent (the chat view takes over), or one / many
@@ -997,8 +1043,9 @@ impl Agent {
             }
         }
         if restart {
-            self.cli = None;
-            if self.cli_mode() {
+            if !self.cli_mode() {
+                self.cli = None;
+            } else {
                 self.start_cli(host);
                 if let Some(c) = self.cli.as_mut() {
                     c.view.want_focus = true;
@@ -1600,6 +1647,15 @@ impl Module for Agent {
                 c.view.feed(b"\r\n\x1b[2m[Claude Code ended \xe2\x80\x94 press Enter to start it again]\x1b[0m\r\n");
             }
         }
+        if self.cli.as_ref().is_some_and(|c| !c.pending.is_empty()) {
+            if let Err(e) = self.cli_flush() {
+                host.set_status(&format!("Agent: {e}"));
+            }
+            // What it draws wakes this up; only the pause after a message needs a timer.
+            if let Some(left) = self.cli.as_ref().and_then(|c| c.sent).and_then(|t| BETWEEN.checked_sub(t.elapsed())) {
+                host.ctx().request_repaint_after(left + std::time::Duration::from_millis(20));
+            }
+        }
         self.poll_agent(host);
         // The turn ended: what was written meanwhile goes as one message
         // (Claude Code joins queued messages the same way).
@@ -1648,6 +1704,11 @@ impl Module for Agent {
                 Ok(json!({ "shown": ID }))
             }
             "agent_chat" => {
+                // Before the window was ever drawn the agents are not looked for
+                // yet: without them the message went to the other chat, unseen.
+                // First, as it also brings back the project's kept choices: what
+                // this call asks for (mode) comes after.
+                self.load_choices();
                 self.focus_cli = true;
                 host.show_tool_window(ID);
                 if let Some(m) = a["mode"].as_str() {
@@ -1660,12 +1721,26 @@ impl Module for Agent {
                     }
                 }
                 // Claude Code's CLI: the message is typed into it, as the person would.
+                // Claude asked for by name while the project keeps another agent:
+                // chosen as `chat` chooses one, the other agent's chat put away.
+                if a["agent"] == "claude"
+                    && let Some(i) = self.choices.iter().position(|c| c.id == "claude")
+                    && i != self.choice
+                {
+                    self.new_chat();
+                    self.model = 0;
+                    self.choice = i;
+                    self.remember_choice(host);
+                }
                 if self.cli_mode() && a["agent"].as_str().is_none_or(|x| x == "claude") {
-                    if self.cli.is_none() {
-                        self.start_cli(host);
-                    }
                     return Some(McpReply::Done(match a["message"].as_str() {
-                        Some(m) => self.cli_type(m, true).map(|()| json!({ "sent": true, "to": "claude (interactive, in the Agent window)" })),
+                        Some(m) => self.cli_send(m, host).map(|typed| {
+                            let mut r = json!({ "sent": typed, "to": "claude (interactive, in the Agent window)" });
+                            if !typed {
+                                r["waiting"] = json!("Claude Code shows no input box now (it is starting, or a question or a menu waits for the person: a folder to trust, a permission): the message is typed once the box is back. agent_transcript shows its screen");
+                            }
+                            r
+                        }),
                         None => Err("give message".into()),
                     }));
                 }
@@ -1834,5 +1909,27 @@ mod continue_tests {
         let got: Vec<String> = recent_messages(&f, 8).iter().map(|i| match i { Item::User(t) => format!("U:{t}"), Item::Assistant(t) => format!("A:{t}"), _ => "?".into() }).collect();
         assert_eq!(got, ["U:fix the send button", "A:Done: it sits apart now."]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod ready_tests {
+    /// Purpose: a message is entered only into the input box, never as the
+    /// answer to a question. Input: screens of Claude Code 2.1.358, captured
+    /// (the permission one as documented). Expected: the values below.
+    #[test]
+    fn a_message_is_typed_into_the_box_only() {
+        use super::ready;
+        let rule = "────────────────";
+        let trust = format!("{rule}\n Trust this folder?\n \u{2502} /tmp/proj2\n Files here can run code without asking.\n ❯ No, exit\n   Yes, I trust this folder\n enter to confirm · esc to cancel");
+        assert!(!ready(&trust), "the trust question");
+        assert!(!ready(&trust.replace(" ❯ No, exit\n   Yes", "   No, exit\n ❯ Yes")), "with Yes chosen");
+        assert!(ready(&format!(" ▝▝   ▝▝   /tmp/proj2\n{rule}\n❯\n{rule}\n  ⏵⏵ auto mode on")), "the empty box");
+        assert!(ready(&format!("❯ an earlier message\n⏺ Done.\n──── title ─\n❯\u{a0}1. fix this\n{rule}")), "a draft that is a list, a titled rule");
+        assert!(ready(&format!("{rule}\n❯ /co\n{rule}\n  ❯ /config   Open settings")), "the command list below the box");
+        assert!(!ready("❯ /config\n  ❯ Auto-compact   on\n    Theme   dark"), "/config");
+        assert!(!ready(&format!("❯ run the tests\n{rule}\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")), "a permission");
+        assert!(!ready(&format!("{rule}\n! ls\n{rule}")), "shell mode");
+        assert!(!ready("STARTING"));
     }
 }

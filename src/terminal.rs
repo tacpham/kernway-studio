@@ -134,6 +134,14 @@ impl TermView {
         rows.iter().map(|r| r.trim_end()).collect::<Vec<_>>().join("\n").trim_end_matches('\n').to_string()
     }
 
+    /// The program's own screen, one line per row, right-trimmed — also while
+    /// the person has scrolled back ([`Self::screen_text`] is what they see).
+    pub fn live_text(&self) -> String {
+        let grid = self.term.grid();
+        let row = |l: usize| -> String { grid[Line(l as i32)][..].iter().filter(|c| !c.flags.contains(Flags::WIDE_CHAR_SPACER)).map(|c| c.c).collect() };
+        (0..grid.screen_lines()).map(|l| row(l).trim_end().to_string()).collect::<Vec<_>>().join("\n").trim_end().to_string()
+    }
+
     /// The cursor's row and column on screen.
     pub fn cursor(&self) -> (usize, usize) {
         let c = self.term.renderable_content().cursor.point;
