@@ -301,9 +301,10 @@ impl Docker {
             self.here = Some(docker_here());
         }
         // Not asked here: `docker ps` can take seconds to give up on a stopped
-        // engine (a named pipe on Windows) and this is the UI thread. The
-        // background refresh answers within a few seconds of the project opening.
-        if let Some(why) = not_ready(self.here, self.engine) {
+        // engine (a named pipe on Windows) and this is the UI thread. Not known
+        // yet (the project was opened a moment ago): the command runs, and says
+        // itself that the engine is stopped — an agent's `up` was refused.
+        if let Some(why) = not_ready(self.here, Some(self.engine.unwrap_or(true))) {
             return Err(why.into());
         }
         let cmd = crate::docker::compose_command(&file, action, services)?;
