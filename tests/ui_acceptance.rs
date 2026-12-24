@@ -51,6 +51,13 @@ struct Ui {
     home: PathBuf,
 }
 
+/// Times to look again within a minute: a test waits by the clock, not by a
+/// number of frames (3 s of them were too few while other programs built).
+fn a_minute() -> impl Iterator<Item = ()> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    std::iter::from_fn(move || (std::time::Instant::now() < end).then_some(()))
+}
+
 impl Ui {
     /// A fresh app with an empty home folder and nothing open (welcome screen).
     fn start(name: &str) -> Self {
@@ -406,7 +413,7 @@ esac
     std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     unsafe { std::env::set_var("KERNWAY_DOCKER", &fake) };
     ui.harness.state_mut().open_folder_for_test(proj.clone());
-    for _ in 0..200 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("1/2 running") {
             break;
@@ -422,7 +429,7 @@ esac
     ui.frames(3);
     assert!(ui.has("db    5432"), "the service with its port");
     ui.click_part("db    5432");
-    for _ in 0..200 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("ready to accept connections") {
             break;
@@ -1247,7 +1254,7 @@ fn run_tests_with_coverage_shows_the_report_tab_and_gutter_stripes() {
     ui.click("Run Tests with Coverage");
     // The Coverage tab opens in the centre at once (running), then fills.
     assert_eq!(ui.harness.state_mut().coverage_state_for_test().2, "Coverage");
-    for _ in 0..3000 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.harness.state_mut().coverage_state_for_test().0 > 0 {
             break;
@@ -1310,7 +1317,7 @@ fn http_request_opens_in_the_centre_and_its_response_docks_under_it() {
     assert_eq!(ui.harness.state().active_title_for_test(), "api.http", "the request opened as a centre tab");
     assert!(!ui.harness.state().active_dirty_for_test(), "opening a request does not change the file");
     ui.click_part("Send  Customer 7");
-    for _ in 0..50 {
+    for _ in a_minute() {
         ui.frames(2);
         if ui.has("tier") {
             break;
@@ -1331,7 +1338,7 @@ fn http_module_answers_agents_through_mcp() {
     let mut ui = Ui::start("http-mcp");
     let answer = |ui: &mut Ui, tool: &str, args: serde_json::Value| {
         let rx = ui.harness.state_mut().mcp_call_for_test(tool, args);
-        for _ in 0..200 {
+        for _ in a_minute() {
             ui.frames(1);
             if let Ok(a) = rx.try_recv() {
                 return a;
@@ -1378,7 +1385,7 @@ fn http_module_answers_agents_through_mcp() {
 impl Ui {
     /// Until Reformat Code's formatter (a worker thread) has answered.
     fn wait_reformat(&mut self) {
-        for _ in 0..3000 {
+        for _ in a_minute() {
             self.frames(1);
             if !self.harness.state().reformat_busy_for_test() {
                 break;
@@ -1440,7 +1447,7 @@ fn problems_appear_while_typing_and_the_hover_shows_them_above_the_docs() {
     ui.frames(2);
     ui.rest_pointer_at_caret();
     ui.wait("docs", |_| true);
-    for _ in 0..30 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("pub fn price_of") {
             break;
@@ -1462,7 +1469,7 @@ fn agents_read_the_problems_of_a_file_with_code_problems() {
     std::fs::write(&pricing, text).unwrap();
     let rx = ui.harness.state_mut().mcp_call_for_test("code_problems", serde_json::json!({ "path": pricing }));
     let mut answer = None;
-    for _ in 0..300 {
+    for _ in a_minute() {
         ui.frames(1);
         if let Ok(a) = rx.try_recv() {
             answer = Some(a);
@@ -1497,7 +1504,7 @@ fn servers_that_are_asked_for_problems_get_asked_after_each_change() {
     ui.click_text_area(egui::PointerButton::Primary);
     ui.harness.state_mut().caret_at_for_test(0, 0);
     ui.type_text("// todo! later");
-    for _ in 0..600 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.harness.state().problems_for_test().iter().any(|p| p.1 == "warning" && p.2 == "not yet implemented") {
             break;
@@ -1527,7 +1534,7 @@ fn completion_from_the_language_server_inserts_snippets_and_imports() {
     // As you type: the names the server offers.
     ui.type_text("pri");
     ui.wait("list", |_| true);
-    for _ in 0..50 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("price_of") && ui.has("println!") {
             break;
@@ -1546,7 +1553,7 @@ fn completion_from_the_language_server_inserts_snippets_and_imports() {
     // HashMap brings its use line.
     ui.key(egui::Key::End);
     ui.type_text(" Hash");
-    for _ in 0..50 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("HashMap") {
             break;
@@ -1593,7 +1600,7 @@ fn quick_fixes_from_alt_enter_the_bulb_and_the_agent_tool() {
     // Alt+Enter: the fixes, preferred first; Enter applies it (its edit is resolved first).
     ui.harness.key_press_modifiers(egui::Modifiers::ALT, egui::Key::Enter);
     ui.wait("menu", |_| true);
-    for _ in 0..50 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("Replace BROKEN with 0") {
             break;
@@ -1614,7 +1621,7 @@ fn quick_fixes_from_alt_enter_the_bulb_and_the_agent_tool() {
     ui.wait("error again", |a| a.problems_for_test().iter().any(|p| p.1 == "error"));
     ui.frames(3);
     ui.harness.get_by_label("Show quick fixes").click();
-    for _ in 0..50 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("Remove the line") {
             break;
@@ -1630,7 +1637,7 @@ fn quick_fixes_from_alt_enter_the_bulb_and_the_agent_tool() {
     let (bl, _) = at(&f2, "+ BROKEN", "BROKEN");
     let call = |ui: &mut Ui, args: serde_json::Value| {
         let rx = ui.harness.state_mut().mcp_call_for_test("code_fixes", args);
-        for _ in 0..400 {
+        for _ in a_minute() {
             ui.frames(1);
             if let Ok(a) = rx.try_recv() {
                 return a;
@@ -1849,7 +1856,7 @@ fn local_history_records_files_an_agents_command_changed() {
     ui.wait("first scan", |a| a.history_idle());
     let answer = |ui: &mut Ui, tool: &str, args: serde_json::Value| -> serde_json::Value {
         let rx = ui.harness.state_mut().mcp_call_for_test(tool, args);
-        for _ in 0..500 {
+        for _ in a_minute() {
             ui.frames(1);
             if let Ok(a) = rx.try_recv() {
                 return a.unwrap_or_else(|e| panic!("{tool}: {e}"));
@@ -1926,7 +1933,7 @@ fn local_history_records_who_changed_a_file_shows_the_diff_and_reverts() {
     // The agent asks for the history right away: its edit is listed (the answer waits for the recorder).
     let rx = ui.harness.state_mut().mcp_call_for_test("local_history", serde_json::json!({ "path": f }));
     let mut got = None;
-    for _ in 0..200 {
+    for _ in a_minute() {
         ui.frames(1);
         if let Ok(a) = rx.try_recv() {
             got = Some(a);
@@ -2071,7 +2078,7 @@ fn http_navigator_groups_files_in_folders_and_edits_requests() {
     // Hover a request: its Send button sends it, the response shows under the file.
     ui.hover_on("Health");
     ui.click_hover_button("Send");
-    for _ in 0..50 {
+    for _ in a_minute() {
         ui.frames(2);
         if ui.has("\"UP\"") {
             break;
@@ -2768,7 +2775,7 @@ fn reformat_code_for_every_language() {
         ui.frames(3);
         ui.click_text_area(egui::PointerButton::Secondary);
         ui.click_contains("Reformat Code");
-        for _ in 0..1500 {
+        for _ in a_minute() {
             if !ui.harness.state().reformat_busy_for_test() {
                 break;
             }
@@ -3322,7 +3329,7 @@ fn refactoring_by_the_keys() {
     // Generate (⌘N / Alt+Insert in the editor): the server's generators, as a menu.
     let generate = if cfg!(target_os = "macos") { (egui::Modifiers::COMMAND, egui::Key::N) } else { (egui::Modifiers::ALT, egui::Key::Insert) };
     ui.harness.key_press_modifiers(generate.0, generate.1);
-    for _ in 0..50 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("Generate Default impl") {
             break;
@@ -3702,7 +3709,7 @@ fn commit_resolve_and_push() {
     ui.wait("resolved", |a| !a.commit_busy_for_test() && a.commit_for_test().1.iter().all(|r| !r.starts_with("C ")));
     assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "one\nfeature two\nthree\n");
     ui.wait("all resolved", |_| true);
-    for _ in 0..30 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("Merging: all resolved") {
             break;
@@ -3711,7 +3718,7 @@ fn commit_resolve_and_push() {
     }
     ui.button("Continue");
     ui.wait("merged", |a| !a.commit_busy_for_test());
-    for _ in 0..30 {
+    for _ in a_minute() {
         ui.frames(1);
         std::thread::sleep(std::time::Duration::from_millis(30));
         if !ui.has("Merging") {
@@ -3880,7 +3887,7 @@ fn agent_decisions_are_found_and_undone_through_mcp() {
     ui.frames(4);
     let mcp = |ui: &mut Ui, tool: &str, args: serde_json::Value| -> Result<serde_json::Value, String> {
         let rx = ui.harness.state_mut().mcp_call_for_test(tool, args);
-        for _ in 0..1000 {
+        for _ in a_minute() {
             ui.frames(1);
             if let Ok(a) = rx.try_recv() {
                 return a;
@@ -4046,7 +4053,7 @@ fn project_snapshot_and_restore_through_mcp() {
     ui.frames(4);
     let mcp = |ui: &mut Ui, tool: &str, args: serde_json::Value| -> Result<serde_json::Value, String> {
         let rx = ui.harness.state_mut().mcp_call_for_test(tool, args);
-        for _ in 0..1500 {
+        for _ in a_minute() {
             ui.frames(1);
             if let Ok(a) = rx.try_recv() {
                 return a;
@@ -4237,7 +4244,7 @@ fn every_module_is_reachable_by_agents_through_mcp() {
     let mut ui = Ui::start("module-standard");
     let call = |ui: &mut Ui, tool: &str, args: serde_json::Value| -> Result<serde_json::Value, String> {
         let rx = ui.harness.state_mut().mcp_call_for_test(tool, args);
-        for _ in 0..500 {
+        for _ in a_minute() {
             ui.frames(1);
             if let Ok(a) = rx.try_recv() {
                 return a;
@@ -4319,7 +4326,7 @@ fn java_hotswap_reloads_a_changed_method_body() {
     let (m, k) = debug_key();
     ui.harness.key_press_modifiers(m, k);
     let line = |a: &mut App| a.debug_exec_for_test().map(|(_, l)| l);
-    for _ in 0..300 {
+    for _ in a_minute() {
         ui.frames(1);
         std::thread::sleep(std::time::Duration::from_millis(100));
         if line(ui.harness.state_mut()).is_some() {
@@ -4379,7 +4386,8 @@ fn powershell_script_debugs_for_real_after_asking() {
     let (m, k) = resume_key();
     ui.harness.key_press_modifiers(m, k);
     let report = dir.join("report.txt");
-    ui.wait("finished", |a| a.debug_exec_for_test().is_none() && report.exists());
+    // (Written, not only created.)
+    ui.wait("finished", |a| a.debug_exec_for_test().is_none() && std::fs::read_to_string(&report).is_ok_and(|t| t.contains('\n')));
     assert_eq!(std::fs::read_to_string(dir.join("report.txt")).unwrap().trim(), "count=2", "it really ran");
 }
 
@@ -4635,7 +4643,7 @@ fn kit(ui: &mut Ui, tool: &str, a: serde_json::Value) -> Result<serde_json::Valu
 
 fn mcp(ui: &mut Ui, tool: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     let rx = ui.harness.state_mut().mcp_call_for_test(tool, args);
-    for _ in 0..500 {
+    for _ in a_minute() {
         ui.frames(1);
         if let Ok(a) = rx.try_recv() {
             return a;
@@ -5469,7 +5477,7 @@ fn a_module_is_turned_off_in_the_modules_dialog() {
     let far = kit(&mut ui, "click", serde_json::json!({ "label": "docker", "role": "CheckBox" }));
     assert!(far.as_ref().is_err_and(|e| e.contains("scroll to it")), "{far:?}");
     let docker_y = |ui: &mut Ui| kit(ui, "tree", serde_json::json!({ "label": "docker", "role": "CheckBox" })).unwrap()["widgets"][0]["rect"][1].as_f64().unwrap();
-    for _ in 0..12 {
+    for _ in a_minute() {
         if docker_y(&mut ui) < 400.0 {
             break;
         }
@@ -5594,7 +5602,7 @@ fn tabs_that_overflow_have_arrows_and_a_list() {
     let in_view = |(x0, x1): (f64, f64)| x0 >= 300.0 && x1 <= window_w;
     assert!(in_view(tab(&mut ui, "a-rather-long-file-name-14.md")), "the active (last opened) tab is in view: {:?}", tab(&mut ui, "a-rather-long-file-name-14.md"));
     assert!(!in_view(tab(&mut ui, "a-rather-long-file-name-00.md")), "the first one is not");
-    for _ in 0..20 {
+    for _ in a_minute() {
         if kit(&mut ui, "click", serde_json::json!({ "label": "Tabs before" })).is_err() {
             break; // disabled: at the start
         }
@@ -5657,7 +5665,7 @@ fn agent_actions_are_asked_once_per_project() {
     ui.frames(3);
     let echo = |n: &str| serde_json::json!({ "command": format!("echo {n}"), "wait": true });
     let got = |ui: &mut Ui, rx: &std::sync::mpsc::Receiver<Result<serde_json::Value, String>>| {
-        for _ in 0..500 {
+        for _ in a_minute() {
             ui.frames(1);
             if let Ok(a) = rx.try_recv() {
                 return a;
@@ -5742,7 +5750,7 @@ while read x; do :; done
     ui.frames(3);
     mcp(&mut ui, "agent_chat", serde_json::json!({ "message": "run it", "agent": "claude", "new": true })).unwrap();
     ui.wait_secs("the card", 10, |_| true);
-    for _ in 0..300 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("Allow kernway · run_task?") {
             break;
@@ -5752,7 +5760,7 @@ while read x; do :; done
     assert!(ui.has("Allow kernway · run_task?"), "asked the first time");
     assert!(ui.has("run without asking from now on"), "says what Allow means");
     ui.button("Allow");
-    for _ in 0..300 {
+    for _ in a_minute() {
         ui.frames(1);
         if std::fs::read_to_string(&log).unwrap_or_default().lines().count() >= 2 {
             break;
@@ -5770,7 +5778,7 @@ while read x; do :; done
     let rx = ui.harness.state_mut().mcp_call_as_agent_for_test("run_task", serde_json::json!({ "command": "echo x", "wait": true }));
     ui.frames(3);
     assert!(!ui.has("Allow agent action?"));
-    for _ in 0..500 {
+    for _ in a_minute() {
         ui.frames(1);
         if let Ok(r) = rx.try_recv() {
             assert!(r.is_ok());
@@ -6304,7 +6312,7 @@ while read x; do :; done
     ui.harness.state_mut().open_folder_for_test(dir.clone());
     ui.frames(3);
     mcp(&mut ui, "agent_chat", serde_json::json!({ "message": "one", "agent": "claude", "new": true })).unwrap();
-    for _ in 0..300 {
+    for _ in a_minute() {
         ui.frames(1);
         if std::fs::read_to_string(&log).unwrap_or_default().contains("first:") {
             break;
@@ -6329,7 +6337,7 @@ while read x; do :; done
     ui.frames(3);
     assert!(!std::fs::read_to_string(&log).unwrap_or_default().contains("second:"), "nothing sent before the turn ends");
     std::fs::write(&go, "").unwrap();
-    for _ in 0..500 {
+    for _ in a_minute() {
         ui.frames(1);
         if std::fs::read_to_string(&log).unwrap_or_default().contains("second:") {
             break;
@@ -6506,7 +6514,7 @@ fn claude_code_starts_only_from_the_agent_window() {
     unsafe { std::env::set_var("KERNWAY_CLAUDE", &fake) };
     let lines = |a: &std::path::Path| std::fs::read_to_string(a).unwrap_or_default().lines().map(str::to_string).collect::<Vec<_>>();
     let wait_for = |ui: &mut Ui, n: usize| {
-        for _ in 0..300 {
+        for _ in a_minute() {
             ui.frames(1);
             if lines(&args).len() >= n {
                 return;
@@ -6527,7 +6535,7 @@ fn claude_code_starts_only_from_the_agent_window() {
     let shop_pid = first[0].split(' ').next().unwrap().to_string();
     ui.harness.state_mut().open_folder_for_test(other.clone());
     let mut gone = false;
-    for _ in 0..200 {
+    for _ in a_minute() {
         ui.frames(1);
         if !std::process::Command::new("kill").args(["-0", &shop_pid]).status().is_ok_and(|s| s.success()) {
             gone = true;
@@ -6999,7 +7007,7 @@ fn run_menu_case(i: usize, c: &MenuCase) -> Result<(), String> {
             ui.frames(3);
             ui.type_text("world");
             // The search waits for typing to pause (real time), then runs on a worker.
-            for _ in 0..250 {
+            for _ in a_minute() {
                 ui.frames(1);
                 let (busy, r) = ui.harness.state().find_files_results_for_test();
                 if !busy && !r.is_empty() {
@@ -7016,7 +7024,7 @@ fn run_menu_case(i: usize, c: &MenuCase) -> Result<(), String> {
         ComposeNoDocker | ComposeDockerStopped | ComposeDockerRunning => {
             // The module asks docker in the background: wait for its answer.
             let mut known = false;
-            for _ in 0..100 {
+            for _ in a_minute() {
                 let rx = ui.harness.state_mut().mcp_call_for_test("docker_state", serde_json::json!({}));
                 ui.frames(2);
                 if let Ok(Ok(v)) = rx.try_recv()
@@ -7186,7 +7194,7 @@ fn kernway_endpoints_list_routes_with_their_access_and_open_where_declared() {
     .unwrap();
     ui.harness.state_mut().open_folder_for_test(p.clone());
     mcp(&mut ui, "show_tool_window", serde_json::json!({ "name": "kernway-endpoints" })).unwrap();
-    for _ in 0..200 {
+    for _ in a_minute() {
         ui.frames(1);
         if ui.has("orders::remove") {
             break;
@@ -7223,7 +7231,7 @@ fn a_tasks_output_is_picked_in_a_dropdown() {
     ui.frames(3);
     for command in ["echo first; exit 3", "echo second"] {
         let rx = ui.harness.state_mut().mcp_call_for_test("run_task", serde_json::json!({ "command": command, "wait": true }));
-        for _ in 0..500 {
+        for _ in a_minute() {
             ui.frames(1);
             if rx.try_recv().is_ok() {
                 break;
