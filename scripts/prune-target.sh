@@ -13,7 +13,7 @@
 set -e
 cd "$(dirname "$0")/.."
 TARGET="${1:-target}"
-KEEP_WINDOW=7200   # seconds before the newest copy that still count as "this build"
+KEEP_WINDOW="${KERNWAY_PRUNE_WINDOW:-7200}"   # seconds before the newest copy that still count as "this build"
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
 # Our crates: this repository, its crates/, and any project built on it that
 # shares this target dir (its crate names in KERNWAY_PRUNE_ALSO).
@@ -37,6 +37,18 @@ for build in "$TARGET"/*/build "$TARGET"/*/*/build; do
         rm -rf "$h"
       fi
     done
+  done
+done
+# Incremental state: one folder per crate, flags and test target, never reused
+# once those changed. Those untouched for a day go.
+for inc in "$TARGET"/*/incremental "$TARGET"/*/*/incremental; do
+  [ -d "$inc" ] || continue
+  for h in "$inc"/*/; do
+    [ -d "$h" ] || continue
+    if [ $(($(date +%s) - $(mtime "$h"))) -gt 86400 ]; then
+      kb=$(du -sk "$h" | cut -f1); freed=$((freed + kb))
+      rm -rf "$h"
+    fi
   done
 done
 echo "target/: old builds of our crates removed ($((freed / 1024)) MB freed)"

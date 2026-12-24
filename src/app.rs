@@ -2229,6 +2229,9 @@ impl eframe::App for App {
         self.mods.events.push(host::ModuleEvent::Core(crate::module::Event::Quitting));
         // Quitting: no next frame, so the modules hear it now.
         self.modules_poll();
+        // Claude Code and the terminals' shells, hung up just now, get their few
+        // seconds to save, then are killed.
+        crate::pty::wait_ended();
         // Adapters still running get a moment to end their programs, then are killed.
         crate::dap::transport::shutdown_adapters(std::time::Duration::from_millis(1500));
         // Modules ▸ Restart now: the same program on the same project, with the new choice.

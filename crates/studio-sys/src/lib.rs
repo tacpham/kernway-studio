@@ -84,6 +84,133 @@ pub mod process {
         let _ = child.wait();
     }
 
+    /// Hang-up, as sent when a terminal closes.
+    #[cfg(unix)]
+    pub const HANG_UP: i32 = 1;
+    #[cfg(unix)]
+    pub const KILL: i32 = 9;
+
+    /// Send `signal` to the process group `leader` leads. The caller must have
+    /// started `leader` and not yet reaped it: until then its number cannot
+    /// belong to another process.
+    #[cfg(unix)]
+    pub fn signal_group(leader: u32, signal: i32) {
+        unsafe extern "C" {
+            fn kill(pid: i32, sig: i32) -> i32;
+        }
+        // 0 and 1 would mean our own group and every process.
+        if leader > 1 {
+            unsafe {
+                kill(-(leader as i32), signal);
+            }
+        }
+    }
+
+    /// Whether our child `pid` has ended, leaving it to be reaped by its owner
+    /// (its number stays taken, so [`signal_group`] is still safe). `true` also
+    /// when it is no child of ours any more.
+    #[cfg(unix)]
+    pub fn child_ended(pid: u32) -> bool {
+        unsafe extern "C" {
+            fn waitid(idtype: i32, id: u32, info: *mut u64, options: i32) -> i32;
+        }
+        const P_PID: i32 = 1;
+        const WNOHANG: i32 = 1;
+        const WEXITED: i32 = 4;
+        const WNOWAIT: i32 = if cfg!(target_os = "linux") { 0x0100_0000 } else { 0x20 };
+        // siginfo_t (at most 128 bytes): it starts with si_signo, which stays 0
+        // while the child runs.
+        let mut info = [0u64; 32];
+        let r = unsafe { waitid(P_PID, pid, info.as_mut_ptr(), WEXITED | WNOHANG | WNOWAIT) };
+        r != 0 || unsafe { *info.as_ptr().cast::<i32>() } != 0
+    }
+
+    /// The local flags and the control characters of the terminal behind `tty`
+    /// (either end of a pty), as `tcgetattr` gives them.
+    #[cfg(unix)]
+    fn terminal_modes(tty: &std::fs::File) -> Option<(u64, [u8; 11])> {
+        use std::os::fd::AsRawFd;
+        unsafe extern "C" {
+            fn tcgetattr(fd: i32, termios: *mut u64) -> i32;
+        }
+        // struct termios (under 128 bytes) starts with the input, output, control
+        // and local flags: 64 bits each on macOS, 32 on Linux, where a byte (the
+        // line discipline) comes before the characters.
+        let mut t = [0u64; 32];
+        if unsafe { tcgetattr(tty.as_raw_fd(), t.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        let raw: Vec<u8> = t.iter().flat_map(|w| w.to_ne_bytes()).collect();
+        let (local, chars) = if cfg!(target_os = "macos") { (t[3], 32) } else { (u32::from_ne_bytes(raw[12..16].try_into().ok()?).into(), 17) };
+        Some((local, raw[chars..chars + 11].try_into().ok()?))
+    }
+
+    /// Whether that terminal collects whole lines (`ICANON`) instead of handing
+    /// over each key.
+    #[cfg(unix)]
+    pub fn terminal_in_line_mode(tty: &std::fs::File) -> bool {
+        let icanon = if cfg!(target_os = "macos") { 0x100 } else { 2 };
+        terminal_modes(tty).is_some_and(|(local, _)| local & icanon != 0)
+    }
+
+    /// The keys that terminal turns into a signal for the program in front, with
+    /// the signal (^C, ^\, ^Z unless `stty` says otherwise); none when the
+    /// program reads them as keys (`ISIG` off: raw mode).
+    #[cfg(unix)]
+    pub fn terminal_signal_keys(tty: &std::fs::File) -> Vec<(u8, i32)> {
+        let mac = cfg!(target_os = "macos");
+        let (isig, off) = if mac { (0x80, 0xff) } else { (1, 0) };
+        // Where VINTR, VQUIT, VSUSP are, and SIGINT, SIGQUIT, SIGTSTP.
+        let at = if mac { [(8, 2), (9, 3), (10, 18)] } else { [(0, 2), (1, 3), (10, 20)] };
+        match terminal_modes(tty) {
+            Some((local, chars)) if local & isig != 0 => at.iter().map(|(i, signal)| (chars[*i], *signal)).filter(|(key, _)| *key != off).collect(),
+            _ => vec![],
+        }
+    }
+
+    #[cfg(unix)]
+    unsafe extern "C" {
+        fn tcflush(fd: i32, queue: i32) -> i32;
+        fn ioctl(fd: i32, request: std::ffi::c_ulong, ...) -> i32;
+    }
+
+    /// Drop what was written to a pty (`master`) and its program has not read.
+    #[cfg(target_os = "macos")]
+    pub fn drop_terminal_input(master: &std::fs::File) {
+        use std::os::fd::AsRawFd;
+        const TCIFLUSH: i32 = 1;
+        unsafe {
+            tcflush(master.as_raw_fd(), TCIFLUSH);
+        }
+    }
+
+    /// Drop what was written to a pty (`master`) and its program has not read:
+    /// on Linux only the program's end can (`TIOCGPTPEER` opens it).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub fn drop_terminal_input(master: &std::fs::File) {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        const TIOCGPTPEER: std::ffi::c_ulong = 0x5441;
+        const RDWR_NOCTTY_CLOEXEC: i32 = 0o2 | 0o400 | 0o2000000;
+        const TCIFLUSH: i32 = 0;
+        unsafe {
+            let fd = ioctl(master.as_raw_fd(), TIOCGPTPEER, RDWR_NOCTTY_CLOEXEC);
+            if fd >= 0 {
+                let peer = OwnedFd::from_raw_fd(fd);
+                tcflush(peer.as_raw_fd(), TCIFLUSH);
+            }
+        }
+    }
+
+    /// Send `signal` to the program in front of a pty (`master`), as its key would.
+    #[cfg(unix)]
+    pub fn terminal_signal(master: &std::fs::File, signal: i32) {
+        use std::os::fd::AsRawFd;
+        const TIOCSIG: std::ffi::c_ulong = if cfg!(target_os = "macos") { 0x2000_745f } else { 0x4004_5436 };
+        unsafe {
+            ioctl(master.as_raw_fd(), TIOCSIG, signal);
+        }
+    }
+
     /// [`kill_tree`] for several tasks at once: SIGTERM to every one, one
     /// grace period for them all, then SIGKILL — not 300 ms each in turn.
     pub fn kill_trees<'a>(children: impl IntoIterator<Item = &'a mut Child>) {

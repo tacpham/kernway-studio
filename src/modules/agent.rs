@@ -877,14 +877,15 @@ impl Agent {
     }
 
     /// Type `text` into Claude Code as one paste (bracketed: newlines stay in
-    /// the message), then Enter when `submit`.
+    /// the message), then Enter when `submit`. Returns at once: a long text goes
+    /// out as fast as Claude Code reads it, the Enter after all of it.
     fn cli_type(&mut self, text: &str, submit: bool) -> Result<(), String> {
         let Some(p) = self.cli.as_ref().and_then(|c| c.pty.as_ref()) else { return Err("Claude Code is not running in the Agent window".into()) };
         p.write(format!("\x1b[200~{text}\x1b[201~").as_bytes())?;
         if submit {
             // A moment later, as a person would: an Enter in the same write is
             // taken as part of the paste by some versions.
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            p.pause(std::time::Duration::from_millis(60));
             p.write(b"\r")?;
         }
         Ok(())

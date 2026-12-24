@@ -159,9 +159,10 @@ impl Terminal {
 }
 
 impl Module for Terminal {
-    /// The project closes: its shells (opened in its folders) end with it.
+    /// The project closes: its shells (opened in its folders) end with it. So do
+    /// they all when kernway quits (no project may have been open).
     fn on_event(&mut self, event: &crate::module::Event, _host: &mut dyn Host) {
-        if let crate::module::Event::ProjectClosing(_) = event {
+        if let crate::module::Event::ProjectClosing(_) | crate::module::Event::Quitting = event {
             self.sessions.clear();
             self.active = 0;
         }

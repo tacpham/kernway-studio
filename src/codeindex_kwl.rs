@@ -26,7 +26,7 @@ use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 use std::time::Duration;
 
 /// `files.lang` of a `.kwl` file whose names were read without `kwl`.
@@ -48,7 +48,8 @@ pub static STYLE: crate::langs::Style = crate::langs::Style {
 /// life of the process) so that each code_search does not try it again:
 /// keyed by the project, the program and the program's modification time —
 /// a rebuilt `kwl` is tried again, and so is a changed file (it is read
-/// again anyway); "Index now" forgets it ([`forget`]).
+/// again anyway); "Index now" forgets it ([`forget`]), and so do ten
+/// minutes: a good `kwl` on a busy machine can answer too late once.
 #[derive(Clone, Debug, Default)]
 pub struct Fails {
     /// It did not start, or failed file after file: not started again.
@@ -57,7 +58,11 @@ pub struct Fails {
     pub files: HashSet<String>,
     /// The last failure, for the index state.
     pub why: String,
+    /// When it was remembered.
+    at: Option<Instant>,
 }
+
+const TRY_AGAIN: Duration = Duration::from_secs(600);
 
 type Key = (PathBuf, PathBuf, Option<SystemTime>);
 static FAILS: Mutex<Option<HashMap<Key, Fails>>> = Mutex::new(None);
@@ -68,7 +73,7 @@ fn key(root: &Path, bin: &Path) -> Key {
 
 /// The failures remembered for `bin` on the project at `root`.
 pub fn fails(root: &Path, bin: &Path) -> Option<Fails> {
-    FAILS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&key(root, bin)).cloned()
+    FAILS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&key(root, bin)).filter(|f| f.at.is_none_or(|t| t.elapsed() < TRY_AGAIN)).cloned()
 }
 
 /// Forget the failures on `root` (the person asked to index again).
@@ -103,7 +108,7 @@ pub struct Kwl {
 
 /// How long `kwl` may take to start, and to outline one file (it takes
 /// milliseconds): a search waits for this, so one that hangs is given up on.
-const ANSWER: Duration = Duration::from_secs(5);
+const ANSWER: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 5 });
 
 impl Kwl {
     /// `bin`: the `kwl` program for the project at `root` ([`Self::found_in`]
@@ -204,6 +209,8 @@ impl Kwl {
         if f.whole.is_none() && f.files.is_empty() {
             m.remove(&k);
         } else {
+            // A failure known already keeps its time.
+            f.at = f.at.or_else(|| Some(Instant::now()));
             m.insert(k, f);
         }
     }

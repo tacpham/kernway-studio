@@ -115,6 +115,12 @@ notify = "9"
 # scripts/dev.sh still feel like the real app.
 [profile.dev.package."*"]
 opt-level = 2
+debug = 2
+
+# Our own crates: file and line in a backtrace, not every variable. They are
+# rebuilt all day and Cargo keeps each copy (about a quarter smaller).
+[profile.dev]
+debug = "line-tables-only"
 
 [profile.release]
 opt-level = 3

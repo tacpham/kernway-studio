@@ -72,7 +72,7 @@ src/
 ├── modules/run/      the Run window (console: compact log columns or raw, filters), Run Task…, the `run` service (tasks for docker, coverage…), run_* tools
 ├── modules/agent.rs  the Agent chat window (right): agent picker, streamed answers, tool cards, permissions, sessions; each turn one Local History decision; agent_* tools
 ├── modules/ssh/       Remote Hosts: navigator, host form, host-key / password questions, terminal tabs, the SFTP file manager tab (server files edited as local copies, uploaded on save with a conflict check), ssh_* tools
-├── pty.rs             a local shell in a pseudo-terminal (alacritty tty: pty / ConPTY), read on a thread
+├── pty.rs             a local shell in a pseudo-terminal (alacritty tty: pty / ConPTY), read and written on threads; ends its program when let go of
 ├── brand.rs           logo (vector + raster window icon) and slogan
 ├── settings.rs        persisted preferences, OS config dir
 ├── dap/               Debug Adapter Protocol: the protocol is crates/studio-dap (re-exported here); providers/ stay in the app
