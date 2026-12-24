@@ -33,7 +33,7 @@ impl App {
             return self.open_folder(p);
         }
         if let Some(w) = crate::automation::server::window_with(&p) {
-            let _ = crate::automation::server::focus(&w);
+            crate::automation::server::focus(&w);
             self.status = format!("{} is open in another kernway window", name_of(&p));
             return;
         }
@@ -50,7 +50,7 @@ impl App {
     /// Start another kernway window on `p`.
     pub(super) fn open_in_new_window(&mut self, p: &Path) {
         if let Some(w) = crate::automation::server::window_with(p) {
-            let _ = crate::automation::server::focus(&w);
+            crate::automation::server::focus(&w);
             self.status = format!("{} is open in another kernway window", name_of(p));
             return;
         }

@@ -27,6 +27,8 @@ pub(super) struct CodeIndexUi {
 }
 
 pub(super) struct Form {
+    /// The repository's worktrees inside the project (not indexed).
+    pub twice: Vec<String>,
     /// The linked folders being edited (as stored: `../kernway`).
     pub linked: Vec<String>,
     /// The folder typed or chosen, added on Save.
@@ -89,7 +91,7 @@ impl App {
     /// Open the Code Index dialog (status bar item, `code_index_dialog`).
     pub(super) fn open_code_index_form(&mut self) {
         let Some(root) = self.index_root() else { return };
-        self.code_index.form = Some(Form { linked: codeindex::linked(&root), add: String::new(), focus: true, error: None });
+        self.code_index.form = Some(Form { linked: codeindex::linked(&root), add: String::new(), focus: true, error: None, twice: crate::git::worktrees_inside_rel(&root) });
     }
 
     /// The project's suggestions (looked for once, and after each answer).
@@ -174,6 +176,9 @@ impl App {
                         let full = root.display().to_string();
                         ui.add(egui::Label::new(RichText::new(&full).monospace()).truncate()).on_hover_text(full);
                     });
+                    if !f.twice.is_empty() {
+                        form.note(&format!("Not indexed or searched — worktrees of this repository, the same code again: {}", f.twice.join(", ")));
+                    }
                     if f.linked.is_empty() {
                         form.row("Linked folders", |ui, _| ui.label(RichText::new("None: only the project is indexed").color(pal.muted)));
                     }

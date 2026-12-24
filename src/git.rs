@@ -314,8 +314,56 @@ pub fn linked_worktree(path: &Path) -> Option<Linked> {
     Some(Linked { top: top.to_path_buf(), main, name, git_dir })
 }
 
+/// The linked worktrees of `root`'s own repository that lie inside `root`
+/// (`.claude/worktrees/x`, `wt/feat`): the same code once more, so the code
+/// index and the searches of `root` leave them out. Not `root` itself when
+/// it is one, nor submodules and other repositories (this repository does not
+/// list them). Reads git's records (`<common>/worktrees/<name>/gitdir`), no
+/// `git` run. Paths as `root` is written.
+pub fn worktrees_inside(root: &Path) -> Vec<PathBuf> {
+    let find = || -> Option<Vec<PathBuf>> {
+        let top = root.ancestors().find(|a| a.join(".git").exists())?;
+        let dot_git = top.join(".git");
+        let git_dir = if dot_git.is_dir() {
+            dot_git
+        } else {
+            let text = std::fs::read_to_string(&dot_git).ok()?;
+            top.join(text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim())
+        };
+        let linked = std::fs::read_to_string(git_dir.join("commondir")).ok();
+        let common = linked.as_ref().map(|c| git_dir.join(c.trim())).unwrap_or_else(|| git_dir.clone());
+        // A bare repository with its worktrees beside it (`shop/.bare`,
+        // `shop/main`, `shop/feat`): `shop` has no code but theirs.
+        // (`git sparse-checkout` moves the setting to `config.worktree`.)
+        let bare = || ["config", "config.worktree"].iter().any(|f| std::fs::read_to_string(common.join(f)).is_ok_and(|c| c.lines().any(|l| l.split_whitespace().collect::<String>().eq_ignore_ascii_case("bare=true"))));
+        if linked.is_none() && bare() {
+            return None;
+        }
+        let real = root.canonicalize().ok()?;
+        let mut v: Vec<PathBuf> = std::fs::read_dir(common.join("worktrees"))
+            .ok()?
+            .flatten()
+            .filter_map(|e| {
+                // The worktree's `.git` file, absolute or from this folder.
+                let at = std::fs::read_to_string(e.path().join("gitdir")).ok()?;
+                let wt = e.path().join(at.trim()).parent()?.canonicalize().ok()?;
+                let inside = wt.strip_prefix(&real).ok()?;
+                (!inside.as_os_str().is_empty()).then(|| root.join(inside))
+            })
+            .collect();
+        v.sort();
+        Some(v)
+    };
+    find().unwrap_or_default()
+}
+
+/// [`worktrees_inside`] as paths from `root`, `/`-separated (for people and agents).
+pub fn worktrees_inside_rel(root: &Path) -> Vec<String> {
+    worktrees_inside(root).iter().filter_map(|w| Some(w.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))).collect()
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Purpose: W1 — a linked worktree is known as one (main path, name,
@@ -355,6 +403,62 @@ mod tests {
         assert_eq!(linked_worktree(&repo), None, "the main checkout");
         assert_eq!(linked_worktree(&dir.join("clone")), None, "a plain clone");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Purpose: W4 — which worktrees inside a project are the project twice.
+    /// Input: `nested_checkouts`; its worktree, a folder of it and its other
+    /// repository as the root; a bare repository with its worktrees beside it.
+    /// Expected: both of the project's own (the hidden one too), not the
+    /// other repository's nor the submodule; none inside the worktree; from
+    /// `wt`, the one in it; the other repository's is outside it; none for
+    /// the bare one's folder, whose only code they are.
+    #[test]
+    fn worktrees_inside_a_project_are_its_own_only() {
+        let root = nested_checkouts("inside");
+        assert_eq!(worktrees_inside_rel(&root), [".claude/worktrees/x", "wt/feat"]);
+        assert_eq!(worktrees_inside(&root.join("wt/feat")), Vec::<PathBuf>::new());
+        assert_eq!(worktrees_inside_rel(&root.join("wt")), ["feat"]);
+        assert_eq!(worktrees_inside(&root.join("vendor/lib")), Vec::<PathBuf>::new());
+        assert_eq!(worktrees_inside(&root.join("sub")), Vec::<PathBuf>::new());
+        assert_eq!(worktrees_inside(root.parent().unwrap()), Vec::<PathBuf>::new(), "not in a repository");
+        let bare = root.parent().unwrap().join("bare");
+        std::fs::create_dir_all(&bare).unwrap();
+        run(&bare, &["clone", "-q", "--bare", root.to_str().unwrap(), ".bare"]);
+        std::fs::write(bare.join(".git"), "gitdir: ./.bare\n").unwrap();
+        run(&bare, &["worktree", "add", "-q", "main"]);
+        assert_eq!(worktrees_inside(&bare), Vec::<PathBuf>::new(), "the only code there is");
+        // `git sparse-checkout` moves `bare = true` to `config.worktree`.
+        run(&bare.join("main"), &["sparse-checkout", "init"]);
+        assert_eq!(worktrees_inside(&bare), Vec::<PathBuf>::new(), "still the only code there is");
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    /// A project with, inside it: linked worktrees of its own (`wt/feat`,
+    /// and `.claude/worktrees/x`, in a hidden folder), an unrelated
+    /// repository (`vendor/lib`) with a worktree of its own
+    /// (`vendor/lib-wt`) and a submodule (`sub`). Each holds `total.py`,
+    /// declaring `total`. Its root.
+    pub(crate) fn nested_checkouts(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kw-nested-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let make = |p: &Path| {
+            std::fs::create_dir_all(p).unwrap();
+            run(p, &["init", "-q", "-b", "main"]);
+            std::fs::write(p.join("total.py"), "def total():\n    return 1\n").unwrap();
+            run(p, &["add", "."]);
+            run(p, &["commit", "-q", "-m", "first"]);
+        };
+        let root = dir.join("shop");
+        let other = dir.join("other");
+        make(&root);
+        make(&other);
+        run(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", other.to_str().unwrap(), "sub"]);
+        run(&root, &["commit", "-q", "-m", "submodule"]);
+        run(&root, &["worktree", "add", "-q", "-b", "feat", "wt/feat"]);
+        run(&root, &["worktree", "add", "-q", "-b", "x", ".claude/worktrees/x"]);
+        make(&root.join("vendor/lib"));
+        run(&root.join("vendor/lib"), &["worktree", "add", "-q", "-b", "y", "../lib-wt"]);
+        root.canonicalize().unwrap()
     }
 
     fn run(dir: &Path, args: &[&str]) {

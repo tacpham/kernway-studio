@@ -215,9 +215,6 @@ impl App {
             zoom_save_at: None,
             log_out: Default::default(),
         };
-        // Agents (MCP) and scripts drive this window through a local endpoint.
-        let n = app.notifier();
-        app.auto.rx = crate::automation::server::start(std::sync::Arc::new(n));
         // Whoever starts kernway can pre-approve process-starting agent actions (CI, unattended runs).
         // --bp FILE:LINE (repeatable) and --attach HOST:PORT, handy for scripts.
         let mut plain = vec![];
@@ -244,6 +241,21 @@ impl App {
                 _ => plain.push(a),
             }
         }
+        // Accept `file:line` (e.g. server.log:120000).
+        let named = |a: &String| match a.rsplit_once(':') {
+            Some((f, l)) if l.parse::<usize>().is_ok() && !Path::new(a).exists() => (f.to_string(), l.parse::<usize>().ok()),
+            _ => (a.clone(), None),
+        };
+        // Started without a folder: the last project reopens (IntelliJ). Only a
+        // saved project is remembered — never a quick session.
+        // (Not when another window has it: a second window starts empty.)
+        let last = PathBuf::from(app.settings.last_project.trim());
+        let last = (!last.as_os_str().is_empty() && last.is_dir() && !scratch::is_scratch(&last)).then_some(last).filter(|p| crate::automation::server::window_with(&crate::workspace::real(p)).is_none());
+        // Agents (MCP) and scripts drive this window through a local endpoint,
+        // which says the folder it opens before that is done.
+        let opening = plain.iter().rev().map(|a| PathBuf::from(named(a).0)).find(|p| p.is_dir()).or_else(|| last.clone().filter(|_| plain.is_empty()));
+        let n = app.notifier();
+        app.auto.rx = crate::automation::server::start(std::sync::Arc::new(n), opening.map(|p| crate::workspace::real(&p)).as_deref());
         for (f, l) in bps_cli {
             if app.open_file(&f).is_some() {
                 let f = crate::workspace::real(&f);
@@ -259,11 +271,7 @@ impl App {
             app.mods.pending_cli.push(("debug.attach", serde_json::json!({ "host": h, "port": p })));
         }
         for a in plain {
-            // Accept `file:line` (e.g. server.log:120000).
-            let (file, line) = match a.rsplit_once(':') {
-                Some((f, l)) if l.parse::<usize>().is_ok() && !Path::new(&a).exists() => (f.to_string(), l.parse::<usize>().ok()),
-                _ => (a.clone(), None),
-            };
+            let (file, line) = named(&a);
             let p = PathBuf::from(&file);
             if p.is_dir() {
                 app.open_folder(p);
@@ -273,15 +281,14 @@ impl App {
                 }
             }
         }
-        // Started without a folder: the last project reopens (IntelliJ). Only a
-        // saved project is remembered — never a quick session.
-        if app.project.is_none() && app.tabs.is_empty() {
-            let last = PathBuf::from(app.settings.last_project.trim());
-            // (Not when another window has it: a second window starts empty.)
-            if !app.settings.last_project.trim().is_empty() && last.is_dir() && !scratch::is_scratch(&last) && crate::automation::server::window_with(&crate::workspace::real(&last)).is_none() {
-                app.open_folder(last);
-            }
+        if app.project.is_none()
+            && app.tabs.is_empty()
+            && let Some(last) = last
+        {
+            app.open_folder(last);
         }
+        // What was said at the start was a promise: now, what is open.
+        crate::automation::server::set_root(app.project.as_ref().map(|p| p.root.as_path()));
         if let Some(name) = edit_cfg {
             app.mods.pending_cli.push(("debug.configurations_dialog", serde_json::json!({ "name": name })));
         }
@@ -306,6 +313,9 @@ impl App {
         if self.quick.dir.as_ref().is_some_and(|s| *s != p) && !self.leave_scratch(scratch::AfterScratch::Open(p.clone())) {
             return;
         }
+        // Said before the work below, which takes a while: a call about this
+        // folder comes here meanwhile, and no second window is opened on it.
+        crate::automation::server::set_root(Some(&p));
         // The project we are leaving (closing: its modules let go of it); the
         // same one opened again stays open — its terminals, chat… go on.
         if self.project.as_ref().is_some_and(|pr| pr.root == p) {
@@ -337,7 +347,6 @@ impl App {
             }
         }
         self.project = Some(Project::open(p.clone(), self.notifier()));
-        crate::automation::server::set_root(Some(&p));
         crate::lsp::servers::set_project(Some(&p));
         // The code index (symbols, uses, search) is brought up to date at once,
         // so agents' first code_search / code_explore does not wait for it.

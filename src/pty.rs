@@ -244,7 +244,15 @@ impl Session {
                     Err(_) => return,
                 };
                 match r {
-                    Ok(0) => return,
+                    // The end (macOS). The program itself is known to have
+                    // ended a moment later: the window looks again.
+                    Ok(0) => {
+                        for pause in [0, 100, 1000] {
+                            std::thread::sleep(Duration::from_millis(pause));
+                            wake();
+                        }
+                        return;
+                    }
                     Ok(n) => {
                         // Nobody to show it to (the session was dropped): read on
                         // all the same until the program has ended.
@@ -508,6 +516,26 @@ mod session_tests {
             String::from_utf8_lossy(&seen).contains("ready")
         }));
         s
+    }
+
+    /// Purpose: the window hears that a program has ended ("[Claude Code
+    /// ended…]" came only when the mouse moved). Input: a program that prints
+    /// and ends; what the reader wakes looks whether it has ended, as a
+    /// repaint does. Expected: one of the wakes finds it ended.
+    #[test]
+    fn the_end_of_a_program_wakes_the_window() {
+        let (tx, woken) = std::sync::mpsc::channel();
+        let mut s = Session::start_program("/bin/sh", vec!["-c".into(), "echo ready; sleep 0.3".into()], &std::env::temp_dir(), 80, 24, &[], move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let mut ended = false;
+        while !ended && woken.recv_timeout(until.saturating_duration_since(Instant::now())).is_ok() {
+            s.read();
+            ended = s.exited().is_some();
+        }
+        assert!(ended, "no wake after the end");
     }
 
     fn numbers(file: &Path) -> Vec<i32> {

@@ -187,7 +187,7 @@ fn call_window(tool: &str, args: &J) -> Result<J, String> {
         // One that is starting (opened by the person, or by another agent's
         // call a moment ago) is waited for; only the caller that claims the
         // start opens the window.
-        if !opened && !server::someone_starting() && server::claim_start() {
+        if !opened && server::claim_start(project.as_deref()) {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             start_window(&exe, folder.as_deref()).map_err(|e| format!("could not start kernway: {e}"))?;
             opened = true;

@@ -32,9 +32,9 @@ enum Outcome {
     Later(Wait, Duration),
 }
 
-/// How long a call waits for its answer: `timeout_ms`, else `default` (at most 15 minutes).
+/// How long a call waits for its answer: `timeout_ms`, else `default`.
 fn timeout(a: &J, default: u64) -> Duration {
-    Duration::from_millis(a["timeout_ms"].as_u64().unwrap_or(default).min(15 * 60_000))
+    Duration::from_millis(a["timeout_ms"].as_u64().unwrap_or(default))
 }
 
 fn arg_str<'a>(a: &'a J, k: &str) -> Result<&'a str, String> {
@@ -473,7 +473,7 @@ impl Cx<'_> {
                     };
                     self.transfer_start_restore(&conn, &p, mode)?
                 };
-                Later(Wait::Transfer { id }, timeout(a, 600_000))
+                Later(Wait::Transfer { id }, timeout(a, if tool == "db_restore" { 1_800_000 } else { 600_000 }))
             }
             other => unreachable!("{other} is not one of this group's tools"),
         })

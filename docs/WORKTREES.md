@@ -12,14 +12,14 @@ project; `src/` mentions "worktree" only in a `git restore` flag.
 
 ## What is made, each with its test, done when it passes
 
-- [ ] W1 A worktree is known as one. Opening a linked worktree (its `.git`
+- [x] W1 A worktree is known as one. Opening a linked worktree (its `.git`
       is a file `gitdir: …/worktrees/<name>`) shows the repository's name,
       the worktree's branch and a mark "worktree of <main path>" in the
       title and the project switcher; the git views work in it as in the
       main checkout. Test: a repo with a linked worktree made in a temp
       dir — opened as a project, it reports main path, branch and that it
       is linked; a plain clone reports none.
-- [ ] W2 The repository's worktrees in one list: in the Git tool window,
+- [x] W2 The repository's worktrees in one list: in the Git tool window,
       every worktree of the repository (path, branch, head, changed files,
       ahead/behind the main branch, locked/prunable), with Open in a
       window, Compare with the main branch (a diff view), Remove (asks
@@ -33,7 +33,7 @@ project; `src/` mentions "worktree" only in a `git restore` flag.
       actions' permission come from the main checkout's `.kernway/` unless
       the worktree has its own. Test: a run configuration made in main
       shows in a fresh worktree; one made in the worktree stays there.
-- [ ] W4 Worktrees inside a project are not the project twice: folders
+- [x] W4 Worktrees inside a project are not the project twice: folders
       that are linked worktrees (e.g. `.claude/worktrees/*`,
       `.worktrees/*`) are shown as worktrees, not walked by the code index,
       search or the file watcher of the main project. Test: a project with
@@ -95,6 +95,20 @@ project; `src/` mentions "worktree" only in a `git restore` flag.
   `vcs::tests::remove_refuses_detached_commits_on_no_branch`,
   `modules::git::worktrees::tests::remove_is_refused_for_dirty_main_locked_and_open`,
   `…::remove_dialog_names_ignored_files`, `…::compare_diff_is_capped`.
+- **W4** — `git::worktrees_inside(root)` lists the linked worktrees of the
+  project's own repository inside it, from git's records
+  (`<common>/worktrees/<name>/gitdir`; no `git` run). The code index
+  (`codeindex.rs`), Find / Replace in Files and Go to File
+  (`search::walked`) do not go into them. (Hidden folders such as
+  `.claude/worktrees` were never walked; `wt/feat` was, and gave each name
+  twice.) Kept: the worktree that is itself the project, submodules, other
+  repositories and their worktrees, and a bare repository's worktrees
+  beside it (`shop/.bare`, `shop/main`: the only code there is). Shown by
+  `code_index_state.worktrees_not_indexed` and the Code Index dialog.
+  Tests: `git::tests::worktrees_inside_a_project_are_its_own_only`,
+  `search::tests::a_worktree_inside_the_project_is_not_searched_with_it`,
+  `codeindex::tests::a_worktree_inside_the_project_is_not_indexed_with_it`,
+  `worktrees_inside_the_project_are_named_and_not_indexed` (ui_acceptance).
 
 ## Order
 

@@ -203,7 +203,7 @@ impl App {
             self.auto.rx = Some(std::sync::mpsc::channel().1);
         }
         let (reply, rx) = std::sync::mpsc::channel();
-        self.dispatch(Call { tool: tool.into(), args, reply, auto: false });
+        self.dispatch(Call { tool: tool.into(), args, reply, auto: false, due: Default::default() });
         rx
     }
 
@@ -223,7 +223,7 @@ impl App {
         let rx = self.mcp_call_for_test("app_state", J::Null);
         drop(rx);
         let (reply, rx) = std::sync::mpsc::channel();
-        let call = Call { tool: tool.into(), args, reply, auto };
+        let call = Call { tool: tool.into(), args, reply, auto, due: Default::default() };
         if crate::automation::find(tool).is_some_and(|t| t.risk == Risk::Run) && !call.auto && !self.agent_actions_allowed() {
             self.auto.approvals.push_back(call);
         } else {
@@ -310,7 +310,10 @@ impl App {
                 let _ = call.reply.send(Ok(v));
             }
             Ok(Outcome::Later(what, timeout)) => {
-                self.auto.waiting.push(Waiting { what, reply: call.reply, deadline: Instant::now() + timeout });
+                let deadline = Instant::now() + timeout.min(crate::automation::LONGEST_WAIT);
+                // The connection waits as long as the tool does.
+                *call.due.lock().unwrap_or_else(|e| e.into_inner()) = Some(deadline);
+                self.auto.waiting.push(Waiting { what, reply: call.reply, deadline });
             }
             Ok(Outcome::Deferred) => {}
             Err(e) => {
@@ -528,7 +531,7 @@ impl App {
             };
         }
         use Outcome::*;
-        let ms = |a: &J, def: u64| Duration::from_millis(a["timeout_ms"].as_u64().unwrap_or(def).min(15 * 60_000));
+        let ms = |a: &J, def: u64| Duration::from_millis(a["timeout_ms"].as_u64().unwrap_or(def));
         Ok(match tool {
             "app_focus" => {
                 self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -608,7 +611,7 @@ impl App {
                 if a["new_window"].as_bool() == Some(true) {
                     let p = p.canonicalize().unwrap_or(p);
                     if let Some(w) = crate::automation::server::window_with(&p) {
-                        let _ = crate::automation::server::focus(&w);
+                        crate::automation::server::focus(&w);
                         return Ok(Done(json!({ "opened": p, "window": "already open in another window (brought to the front)", "pid": w["pid"] })));
                     }
                     self.open_in_new_window(&p);
@@ -850,7 +853,7 @@ impl App {
                     Some((p, by)) => json!({ "path": p, "from": by }),
                     None => json!({ "path": null, "how": crate::lsp::servers::Server::Kwl.install_note() }),
                 };
-                Done(json!({ "project": root, "index": state, "linked": crate::codeindex::linked(&root), "suggestions": suggestions }))
+                Done(json!({ "project": root, "index": state, "worktrees_not_indexed": crate::git::worktrees_inside_rel(&root), "linked": crate::codeindex::linked(&root), "suggestions": suggestions }))
             }
             "code_index_set" => {
                 let root = self.project.as_ref().map(|p| p.root.clone()).ok_or("no folder is open (use open_folder)")?;

@@ -267,7 +267,7 @@ fn kind_name(k: u64) -> &'static str {
 fn index(root: &Path) -> Vec<String> {
     let mut b = ignore::WalkBuilder::new(root);
     b.hidden(true).git_ignore(true).git_global(false).require_git(false);
-    b.filter_entry(|e| !(e.file_type().is_some_and(|t| t.is_dir()) && crate::project::IGNORED_DIRS.contains(&e.file_name().to_string_lossy().as_ref())));
+    b.filter_entry(crate::search::walked(&[root.to_path_buf()]));
     let mut v: Vec<String> = b
         .build()
         .flatten()

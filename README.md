@@ -67,6 +67,7 @@ A page per module — how to use it, where to find it, its tools for agents: [do
 - **Worktrees** (`git worktree`, as AI agents use them — docs/WORKTREES.md):
   - a folder that is a linked worktree is known as one: the title and the project switcher show the repository, the branch and "worktree of <main checkout>"; commit, branches, history and annotate work in it as in the main checkout;
   - the **Git** tool window's **Worktrees** tab lists every worktree of the repository — path, branch, head, changed files, ahead / behind the main checkout's branch (↑ / ↓), locked, prunable — with **Open in New Window**, **Compare with <main branch>** (the diff of what it changed since it left it, uncommitted changes included), **Remove Worktree…** (asks first and says how many ignored files — .env, local databases, build output — go with the folder; refused for the main checkout, a locked one, one with changes, the one open in the window, and a detached HEAD whose commits no branch holds) and **Prune**;
+  - worktrees of the repository that lie inside the project (`wt/feat`) are the same code again: the code index, Find in Files, Replace in Files and Go to File leave them out (`code_index_state` and the Code Index dialog name them); open one to work in it;
   - MCP: `git_worktrees` (list; `compare=<path>`), `git_worktree_prune`, `git_worktree_remove_dialog` (asks the person).
 - **Font**: [JetBrains Mono](https://www.jetbrains.com/lp/mono/), bundled under the SIL Open Font License ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)).
 

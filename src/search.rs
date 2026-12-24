@@ -152,6 +152,15 @@ pub struct Progress {
     pub done: AtomicBool,
 }
 
+/// What a walk of `roots` goes into (Find in Files, Go to File): not build
+/// output and the like, nor a checkout's other worktrees inside it. (A plain
+/// folder that holds worktrees, picked by the person, is searched whole.)
+pub fn walked(roots: &[PathBuf]) -> impl Fn(&ignore::DirEntry) -> bool + Send + Sync + 'static {
+    let mut twice: Vec<PathBuf> = roots.iter().filter(|r| r.join(".git").exists()).flat_map(|r| crate::git::worktrees_inside(r)).collect();
+    twice.retain(|w| !roots.contains(w));
+    move |e| !(e.file_type().is_some_and(|t| t.is_dir()) && (crate::project::IGNORED_DIRS.contains(&e.file_name().to_string_lossy().as_ref()) || twice.iter().any(|w| w == e.path())))
+}
+
 /// Search `roots` (files or folders) on worker threads. Each file with
 /// matches is sent to `out` (sorted by the receiver). Stops when `cancel` is
 /// set or `max_lines` lines were found. `open` holds the text of files open
@@ -168,7 +177,7 @@ pub fn search(roots: &[PathBuf], q: &Query, open: HashMap<PathBuf, String>, max_
     if let Some(m) = masks {
         b.overrides(m);
     }
-    b.filter_entry(|e| !(e.file_type().is_some_and(|t| t.is_dir()) && crate::project::IGNORED_DIRS.contains(&e.file_name().to_string_lossy().as_ref())));
+    b.filter_entry(walked(roots));
     let found = Arc::new(AtomicUsize::new(0));
     let open = Arc::new(open);
     let names = q.names;
@@ -294,5 +303,28 @@ mod tests {
         let open = HashMap::from([(d.join("src/a.rs"), "fn other() {}\n".to_string())]);
         assert_eq!(run(q("needle"), open), ["src/b.java"]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Purpose: W4 — a worktree of the project inside its folder is not
+    /// searched with it (each match came twice, and Replace in Files changed
+    /// both checkouts). Input: git's `nested_checkouts`; its worktrees
+    /// themselves as the root. Expected: the project's own file, the
+    /// submodule's and the other repository's (its worktree too: not this
+    /// repository's), not wt/feat's; as the root, a worktree is searched.
+    #[test]
+    fn a_worktree_inside_the_project_is_not_searched_with_it() {
+        let root = crate::git::tests::nested_checkouts("find");
+        let run = |top: &Path| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            search(&[top.to_path_buf()], &q("def total"), HashMap::new(), 1000, Arc::new(AtomicBool::new(false)), Arc::new(Progress::default()), tx).unwrap();
+            let mut v: Vec<String> = rx.iter().flatten().map(|h| h.path.strip_prefix(top).unwrap().to_string_lossy().replace('\\', "/")).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(run(&root), ["sub/total.py", "total.py", "vendor/lib-wt/total.py", "vendor/lib/total.py"]);
+        assert_eq!(run(&root.join("wt/feat")), ["total.py"], "opened itself, it is searched");
+        assert_eq!(run(&root.join(".claude/worktrees/x")), ["total.py"]);
+        assert_eq!(run(&root.join("wt")), ["feat/total.py"], "the folder that holds it, asked for by name");
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 }

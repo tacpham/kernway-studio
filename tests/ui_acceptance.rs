@@ -71,6 +71,8 @@ impl Ui {
             std::env::set_var("KERNWAY_DOCKER", home.join("no-docker"));
             // No real Claude Code (the Agent window would start it).
             std::env::set_var("KERNWAY_CLAUDE", home.join("no-claude"));
+            // (Left by a test that failed: the next ones got the chat view.)
+            std::env::remove_var("KERNWAY_CLAUDE_SDK_CHAT");
         }
         #[cfg(target_os = "macos")]
         kernway::macos_quit::reset();
@@ -87,6 +89,23 @@ impl Ui {
 
     fn frames(&mut self, n: usize) {
         self.harness.run_steps(n);
+    }
+
+    /// Frames until `done`; false after a minute. By the clock, not a number
+    /// of frames: a program just written takes seconds to start on a busy
+    /// machine (macOS checks it first).
+    fn until(&mut self, mut done: impl FnMut(&mut Self) -> bool) -> bool {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            self.frames(1);
+            if done(self) {
+                return true;
+            }
+            if std::time::Instant::now() > end {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     fn click(&mut self, label: &str) {
@@ -2567,6 +2586,59 @@ fn the_last_saved_project_reopens_and_a_quick_session_does_not() {
     let mut ui2 = Ui { harness, home: ui.home.join("unused") };
     ui2.frames(4);
     assert_eq!(ui2.harness.state().project_root_for_test(), None, "no quick session reopened");
+}
+
+/// Purpose: one folder, one window. A window says which folder it opens before
+/// it looks through it: an MCP call that came meanwhile found no window with
+/// that folder and none starting, and opened a second one.
+/// Input: kernway started on a project whose Compose file is slow to read (a
+/// fake docker, which notes what the window's file says at that moment);
+/// started with no folder (the last project); then another folder opened in
+/// the running window.
+/// Expected: each time the window's file names the folder being opened.
+#[cfg(unix)]
+#[test]
+fn a_window_says_its_folder_before_it_scans_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let ui = Ui::start("one-window");
+    let home = ui.home.canonicalize().unwrap();
+    std::mem::forget(ui); // keep its home
+    let cfg = kernway::settings::config_dir().unwrap();
+    let make = |name: &str| {
+        let p = home.join(name);
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("docker-compose.yml"), "services: {}\n").unwrap();
+        p
+    };
+    let (shop, news, blog) = (make("shop"), make("news"), make("blog"));
+    let (fake, seen) = (home.join("fake-docker"), home.join("seen"));
+    // One line a call: the Compose file ($3), then the window's file as it is.
+    std::fs::write(&fake, format!("#!/bin/sh\necho \"$3 $(cat '{}/windows/'*.json)\" >> '{}'\necho '{{\"services\":{{}}}}'\n", cfg.display(), seen.display())).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // SAFETY: tests holding ENV are the only ones touching the environment.
+    unsafe { std::env::set_var("KERNWAY_DOCKER", &fake) };
+    // The first call about a project is its scan (docker is asked again later, once it is open).
+    let said = |p: &PathBuf| {
+        let t = std::fs::read_to_string(&seen).unwrap_or_default();
+        let line = t.lines().find_map(|l| l.strip_prefix(&format!("{}/docker-compose.yml ", p.display()))).unwrap_or_else(|| panic!("{} was not scanned: {t}", p.display()));
+        serde_json::from_str::<serde_json::Value>(line).unwrap()["root"].clone()
+    };
+    let start = |args: Vec<String>| Harness::builder().with_size(egui::vec2(1280.0, 800.0)).allow_missing_glyphs().build_eframe(move |cc| App::new(cc, args));
+    drop(start(vec![shop.display().to_string()]));
+    std::fs::write(cfg.join("settings.txt"), format!("last_project={}\n", news.display())).unwrap();
+    let mut h = start(vec![]);
+    h.state_mut().open_folder_for_test(blog.clone());
+    assert_eq!([said(&shop), said(&news), said(&blog)], [serde_json::json!(shop), serde_json::json!(news), serde_json::json!(blog)], "started on a folder; the last project; another folder in the same window");
+    drop(h);
+    // Started on a file: the last project is not opened, so the window's file
+    // must not say it is (calls about it went to a window without it).
+    let note = home.join("note.txt");
+    std::fs::write(&note, "x\n").unwrap();
+    let h = start(vec!["--bp".into(), format!("{}:1", note.display())]);
+    let mine = std::fs::read_to_string(cfg.join(format!("windows/{}.json", std::process::id()))).unwrap();
+    let root = serde_json::from_str::<serde_json::Value>(&mine).unwrap()["root"].clone();
+    assert_eq!((h.state().project_root_for_test(), root), (None, serde_json::Value::Null), "a window without a project says so");
 }
 
 /// The Project window's header, like IntelliJ's: + ▾ New File or Directory…
@@ -5750,13 +5822,8 @@ while read x; do :; done
     ui.harness.state_mut().open_folder_for_test(dir.clone());
     ui.frames(3);
     mcp(&mut ui, "agent_chat", serde_json::json!({ "message": "debug it", "agent": "claude", "new": true, "mode": "auto" })).unwrap();
-    for _ in 0..300 {
-        ui.frames(1);
-        if std::fs::read_to_string(&log).unwrap_or_default().contains("answer:") {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    // (A whole line: it is there before its text is.)
+    ui.until(|_| std::fs::read_to_string(&log).unwrap_or_default().lines().any(|l| l.starts_with("answer: {") && l.ends_with('}')));
     unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
     let seen = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(seen.contains("--permission-mode auto"), "{seen}");
@@ -5771,14 +5838,10 @@ while read x; do :; done
     ui.frames(3);
     assert!(!ui.has("Allow agent action?"), "auto: not asked");
     let mut ok = false;
-    for _ in 0..500 {
-        ui.frames(1);
-        if let Ok(r) = rx.try_recv() {
-            ok = r.is_ok();
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    ui.until(|_| rx.try_recv().is_ok_and(|r| {
+        ok = r.is_ok();
+        true
+    }));
     assert!(ok, "ran");
     // … but still for one that is not.
     let _rx = ui.harness.state_mut().mcp_call_from_agent_for_test("run_task", echo, false);
@@ -6059,8 +6122,8 @@ fn file_open_recent_lists_and_reopens_previous_projects() {
 fn a_picture_pasted_into_the_agent_chat_is_attached() {
     let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
     // The chat view (other agents; Claude Code in it via its stream-json mode).
-    unsafe { std::env::set_var("KERNWAY_CLAUDE_SDK_CHAT", "1") };
     let mut ui = Ui::start("paste-picture");
+    unsafe { std::env::set_var("KERNWAY_CLAUDE_SDK_CHAT", "1") };
     let dir = ui.home.join("proj");
     std::fs::create_dir_all(&dir).unwrap();
     ui.harness.state_mut().open_folder_for_test(dir.clone());
@@ -6097,8 +6160,8 @@ fn a_picture_pasted_into_the_agent_chat_is_attached() {
 fn agent_chat_conversations_are_deleted_and_send_sits_apart() {
     let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
     // The chat view (other agents; Claude Code in it via its stream-json mode).
-    unsafe { std::env::set_var("KERNWAY_CLAUDE_SDK_CHAT", "1") };
     let mut ui = Ui::start("agent-sessions");
+    unsafe { std::env::set_var("KERNWAY_CLAUDE_SDK_CHAT", "1") };
     let dir = ui.home.join("proj");
     let saved = dir.join(".kernway/agent");
     std::fs::create_dir_all(&saved).unwrap();
@@ -6334,16 +6397,7 @@ exec cat > "{got}"
     ui.harness.state_mut().open_folder_for_test(dir.clone());
     ui.frames(3);
     mcp(&mut ui, "agent_show", serde_json::json!({})).unwrap();
-    let wait = |ui: &mut Ui, f: &dyn Fn() -> bool| {
-        for _ in 0..300 {
-            ui.frames(1);
-            if f() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    };
-    wait(&mut ui, &|| std::fs::read_to_string(&args).is_ok_and(|a| a.contains("--remote-control")));
+    ui.until(|_| std::fs::read_to_string(&args).is_ok_and(|a| a.contains("--remote-control")));
     let all = std::fs::read_to_string(&args).unwrap_or_default();
     let a = all.lines().find(|l| !l.starts_with("-p ")).unwrap_or_default().to_string();
     assert!(a.contains("--continue") && a.contains("--remote-control"), "{a}");
@@ -6351,7 +6405,8 @@ exec cat > "{got}"
     for gone in ["Sessions", "New chat (/new)", "Remote Control"] {
         assert!(ui.harness.query_all_by_label_contains(gone).next().is_none(), "no {gone} button");
     }
-    wait(&mut ui, &|| false); // its first screen drawn
+    // Its first screen drawn.
+    ui.until(|ui| mcp(ui, "agent_transcript", serde_json::json!({})).is_ok_and(|t| t["screen"].as_str().unwrap_or("").contains('❯')));
     let t = mcp(&mut ui, "agent_transcript", serde_json::json!({})).unwrap();
     assert!(t["screen"].as_str().unwrap_or("").contains("STAND-IN CLAUDE READY"), "its screen in the window: {t}");
     // ⌘V with a picture (the window has the keyboard when it opens): Claude Code's own key for it.
@@ -6359,7 +6414,7 @@ exec cat > "{got}"
     ui.harness.event(egui::Event::PasteImage(std::sync::Arc::new(img)));
     ui.frames(3);
     mcp(&mut ui, "agent_chat", serde_json::json!({ "message": "hello there" })).unwrap();
-    wait(&mut ui, &|| std::fs::read(&got).unwrap_or_default().ends_with(b"\r"));
+    ui.until(|_| std::fs::read(&got).unwrap_or_default().ends_with(b"\r"));
     unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
     let bytes = std::fs::read(&got).unwrap_or_default();
     assert!(bytes.contains(&0x16), "the pasted picture as Ctrl+V: {bytes:?}");
@@ -6528,21 +6583,8 @@ fn agent_window_can_be_kept_to_one_agent() {
     ui.harness.state_mut().open_folder_for_test(dir.clone());
     ui.frames(3);
     mcp(&mut ui, "agent_show", serde_json::json!({})).unwrap();
-    let a2 = args.clone();
-    let launches = move |n: usize| {
-        let a = a2.clone();
-        move || std::fs::read_to_string(&a).unwrap_or_default().lines().filter(|l| l.contains("--remote-control")).count() >= n
-    };
-    let wait = |ui: &mut Ui, f: &dyn Fn() -> bool| {
-        for _ in 0..300 {
-            ui.frames(1);
-            if f() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    };
-    wait(&mut ui, &launches(1));
+    let launches = |n: usize| std::fs::read_to_string(&args).unwrap_or_default().lines().filter(|l| l.contains("--remote-control")).count() >= n;
+    ui.until(|_| launches(1));
     let last = |a: &std::path::Path| std::fs::read_to_string(a).unwrap_or_default().lines().filter(|l| l.contains("--remote-control")).last().unwrap_or_default().to_string();
     let first = last(&args);
     assert!(first.contains("--remote-control") && !first.contains("--disallowedTools"), "many agents by default: {first}");
@@ -6551,7 +6593,7 @@ fn agent_window_can_be_kept_to_one_agent() {
     ui.frames(3);
     ui.click("One agent");
     ui.frames(3);
-    wait(&mut ui, &launches(2));
+    ui.until(|_| launches(2));
     let second = last(&args);
     assert!(second.contains("--disallowedTools Agent,Workflow"), "restarted without subagents / workflows: {second}");
     assert_eq!(mcp(&mut ui, "agent_state", serde_json::json!({})).unwrap()["one_agent"], true);
@@ -6563,7 +6605,7 @@ fn agent_window_can_be_kept_to_one_agent() {
     ui.harness.get(By::new().role(egui::accesskit::Role::ComboBox).value("Default model")).click();
     ui.frames(3);
     ui.click("Sonnet");
-    wait(&mut ui, &|| std::fs::read_to_string(&typed).unwrap_or_default().contains("/model sonnet"));
+    ui.until(|_| std::fs::read_to_string(&typed).unwrap_or_default().contains("/model sonnet"));
     ui.frames(20);
     unsafe { std::env::remove_var("KERNWAY_CLAUDE") };
     assert!(std::fs::read_to_string(&typed).unwrap_or_default().contains("/model sonnet"), "typed into the running session");
@@ -6626,6 +6668,31 @@ fn code_index_dialog_links_folders_and_the_status_bar_suggests_them() {
     mcp(&mut ui, "code_index_set", serde_json::json!({ "linked": ["../lib", "../shared"] })).unwrap();
     assert_eq!(ws()["index"]["also"], serde_json::json!(["../lib", "../shared"]));
     assert!(mcp(&mut ui, "code_index_set", serde_json::json!({ "linked": ["src"] })).unwrap_err().contains("Inside the project"));
+}
+
+/// Purpose: W4 — a git worktree inside the project is not indexed with it,
+/// and the person and the agent are told so. Input: a repository with its
+/// worktree `wt/feat`, opened. Expected: code_index_state names it, the Code
+/// Index dialog says it, code_search and find_in_files find the function once.
+#[test]
+fn worktrees_inside_the_project_are_named_and_not_indexed() {
+    let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::start("index-worktrees");
+    let proj = ui.home.join("shop");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join("total.py"), "def order_total():\n    return 1\n").unwrap();
+    for a in [&["init", "-q", "-b", "main"][..], &["add", "."], &["commit", "-q", "-m", "first"], &["worktree", "add", "-q", "-b", "feat", "wt/feat"]] {
+        let st = std::process::Command::new("git").arg("-C").arg(&proj).args(["-c", "user.name=Lan", "-c", "user.email=lan@example.com"]).args(a).status().unwrap();
+        assert!(st.success(), "{a:?}");
+    }
+    ui.harness.state_mut().open_folder_for_test(proj.clone());
+    ui.frames(4);
+    assert_eq!(mcp(&mut ui, "code_index_state", serde_json::json!({})).unwrap()["worktrees_not_indexed"], serde_json::json!(["wt/feat"]));
+    assert_eq!(mcp(&mut ui, "code_search", serde_json::json!({ "query": "order_total" })).unwrap()["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(mcp(&mut ui, "find_in_files", serde_json::json!({ "query": "order_total" })).unwrap()["matches"].as_array().unwrap().len(), 1);
+    mcp(&mut ui, "code_index_dialog", serde_json::json!({})).unwrap();
+    ui.frames(4);
+    assert!(ui.has("the same code again: wt/feat"), "the dialog says it");
 }
 
 // ---- The Main Menu, item by item ----

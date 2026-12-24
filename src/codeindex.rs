@@ -425,7 +425,9 @@ impl Index {
         let mut tops: Vec<(PathBuf, String)> = vec![(self.root.clone(), String::new())];
         tops.extend(self.also.iter().map(|a| (self.root.join(a), format!("{a}/"))));
         for (top, prefix) in tops {
-        for e in ignore::WalkBuilder::new(&top).hidden(true).git_ignore(true).build().flatten() {
+        // (Its repository's other worktrees inside it are the same code again.)
+        let twice = crate::git::worktrees_inside(&top);
+        for e in ignore::WalkBuilder::new(&top).hidden(true).git_ignore(true).filter_entry(move |e| !twice.iter().any(|w| w == e.path())).build().flatten() {
             let p = e.path();
             let inside = p.strip_prefix(&top).unwrap_or(p);
             if !e.file_type().is_some_and(|t| t.is_file()) || inside.components().any(|c| c.as_os_str() == crate::workspace::DIR || c.as_os_str() == "node_modules" || c.as_os_str() == "target") {
@@ -1245,5 +1247,27 @@ mod tests {
         assert_eq!(starts(), 2, "Index now tries it again");
         let _ = std::fs::remove_file(&bin);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Purpose: W4 — a worktree of the project inside its folder is not
+    /// indexed with it (code_search and code_symbols gave each name twice).
+    /// Input: git's `nested_checkouts`, then its worktree as the project.
+    /// Expected: `total` of the project, the submodule and the other
+    /// repository (with its worktree), not wt/feat's; opened itself, the
+    /// worktree is indexed.
+    #[test]
+    fn a_worktree_inside_the_project_is_not_indexed_with_it() {
+        let root = crate::git::tests::nested_checkouts("index");
+        let paths = |top: &Path| {
+            let mut ix = Index::open(top).unwrap();
+            ix.update().unwrap();
+            let s = ix.symbols("total", false, 20).unwrap();
+            let mut v: Vec<String> = s["symbols"].as_array().unwrap().iter().map(|s| s["path"].as_str().unwrap().to_string()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(paths(&root), ["sub/total.py", "total.py", "vendor/lib-wt/total.py", "vendor/lib/total.py"]);
+        assert_eq!(paths(&root.join("wt/feat")), ["total.py"], "opened itself, it is indexed");
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 }

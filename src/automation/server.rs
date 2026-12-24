@@ -18,8 +18,15 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-/// Longest a single call may take (wait_for_stop, approval prompts…).
-const CALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Longest a call may take that does not say how long it waits (one that
+/// does — `timeout_ms`, or the tool's own default — is waited for until
+/// then: [`Call::due`]).
+const CALL_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 * 60 });
+/// After the moment a tool said it answers at the latest: time for the window
+/// to send that answer (it may be drawing, or busy).
+const DUE_MARGIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+/// How long the window has to show that it answers at all.
+const CHECK_WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 
 fn random_token() -> String {
     use std::hash::{BuildHasher, RandomState};
@@ -63,10 +70,35 @@ fn starting_at(f: &std::path::Path) -> bool {
     std::fs::metadata(f).ok().and_then(|m| m.modified().ok()).and_then(|m| m.elapsed().ok()).is_some_and(|age| age < STARTING_FOR)
 }
 
-/// The right to start the window: true for exactly one of several callers
-/// at once (the mark is created, not overwritten; an old one is replaced).
-pub fn claim_start() -> bool {
-    starting_file().is_none_or(|f| claim_at(&f))
+/// The right to open a window for a call about `project`: true for exactly
+/// one of several callers at once (the mark is created, not overwritten; an
+/// old one is replaced), and only while no window has it. Asked again under
+/// the mark: the window may have come up — its folder said, its mark gone —
+/// after the caller found none.
+pub fn claim_start(project: Option<&std::path::Path>) -> bool {
+    if someone_starting() {
+        return false;
+    }
+    let up = || {
+        let (windows, default) = known_windows();
+        route(project, home().as_deref(), windows, default).0.iter().any(alive)
+    };
+    starting_file().is_none_or(|f| claim_unless(&f, up))
+}
+
+fn claim_unless(f: &std::path::Path, up: impl Fn() -> bool) -> bool {
+    if !claim_at(f) {
+        return false;
+    }
+    if !up() {
+        return true;
+    }
+    // Given back — only the claim itself (empty): a window starting
+    // meanwhile has written its own mark over it.
+    if std::fs::metadata(f).is_ok_and(|m| m.len() == 0) {
+        let _ = std::fs::remove_file(f);
+    }
+    false
 }
 
 fn claim_at(f: &std::path::Path) -> bool {
@@ -81,12 +113,24 @@ fn claim_at(f: &std::path::Path) -> bool {
 
 fn started() {
     if let Some(f) = starting_file() {
+        started_at(&f);
+    }
+}
+
+/// The one mark is shared: only this window's own is taken away, not that of
+/// another window which started meanwhile.
+fn started_at(f: &std::path::Path) {
+    if std::fs::read_to_string(f).is_ok_and(|pid| pid.trim() == std::process::id().to_string()) {
         let _ = std::fs::remove_file(f);
     }
 }
 
 /// Start listening; returns the channel the UI thread drains every frame.
-pub fn start(notify: Arc<dyn Fn() + Send + Sync>) -> Option<Receiver<Call>> {
+/// `opening`: the folder this window is about to open, said at once — opening
+/// it takes a while (it is scanned), and a call about it that found neither a
+/// window with it nor one starting opened a second. Calls that come before
+/// the window is ready wait in the channel.
+pub fn start(notify: Arc<dyn Fn() + Send + Sync>, opening: Option<&std::path::Path>) -> Option<Receiver<Call>> {
     let listener = TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
     let token = random_token();
@@ -94,7 +138,7 @@ pub fn start(notify: Arc<dyn Fn() + Send + Sync>) -> Option<Receiver<Call>> {
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let me = json!({ "port": port, "token": token, "pid": std::process::id(), "root": null });
+    let me = json!({ "port": port, "token": token, "pid": std::process::id(), "root": opening });
     write_private(&file, &me.to_string()).ok()?;
     *ME.lock().unwrap() = Some(me);
     write_window_file();
@@ -136,7 +180,8 @@ fn points_at_me(f: &std::path::Path) -> bool {
     std::fs::read_to_string(f).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()).and_then(|v| v["pid"].as_u64()) == Some(std::process::id() as u64)
 }
 
-/// The project this window has open (None: none), for callers to find it.
+/// The project this window has open, or opens now (None: none), for callers
+/// to find it.
 pub fn set_root(root: Option<&std::path::Path>) {
     let Some(me) = ME.lock().unwrap().as_mut().map(|me| {
         me["root"] = json!(root);
@@ -190,9 +235,11 @@ pub fn window_with(root: &std::path::Path) -> Option<J> {
     other_windows().into_iter().find(|w| w["root"].as_str().is_some_and(|r| std::path::Path::new(r) == root))
 }
 
-/// Bring another window to the front (it is told through its endpoint).
-pub fn focus(ep: &J) -> Result<(), String> {
-    call_at(ep, "app_focus", &json!({}), false).map(|_| ())
+/// Bring another window to the front (it is told through its endpoint; not
+/// waited for: it may still be opening its project, and this is the UI thread).
+pub fn focus(ep: &J) {
+    let ep = ep.clone();
+    std::thread::spawn(move || call_at(&ep, "app_focus", &json!({}), false));
 }
 
 /// The endpoints a call from `cwd` tries, in order: the windows whose
@@ -289,7 +336,18 @@ pub fn stop() {
     }
 }
 
+/// Whole or not at all: another process that reads the file while it is
+/// written again must not find it empty (no window there, it would think).
 fn write_private(path: &std::path::Path, body: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    write_private_at(&tmp, body)?;
+    std::fs::rename(&tmp, path).or_else(|_| {
+        let _ = std::fs::remove_file(&tmp);
+        write_private_at(path, body)
+    })
+}
+
+fn write_private_at(path: &std::path::Path, body: &str) -> std::io::Result<()> {
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -314,17 +372,18 @@ fn serve(stream: TcpStream, token: &str, tx: &Sender<Call>, notify: &(dyn Fn() +
             }
             Ok(req) => {
                 let (rtx, rrx) = mpsc::channel();
+                let due = super::Due::default();
                 let from: Vec<u32> = req["from"].as_array().into_iter().flatten().filter_map(|p| p.as_u64().map(|p| p as u32)).collect();
                 let auto = req["auto"] == true || super::is_auto_agent(&from);
                 let tool = req["tool"].as_str().unwrap_or("").to_string();
-                let call = Call { tool: tool.clone(), args: req["args"].clone(), reply: rtx, auto };
+                let call = Call { tool: tool.clone(), args: req["args"].clone(), reply: rtx, auto, due: due.clone() };
                 let started = std::time::Instant::now();
                 if tx.send(call).is_err() {
                     return;
                 }
                 notify();
                 // Every call, how long it took and how it ended: kernway's log.
-                let answer = rrx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| Err("the editor did not answer (closed or busy)".into()));
+                let answer = wait_answer(&tool, &rrx, &due, tx, notify);
                 crate::applog::mcp(&tool, &req["args"], started.elapsed(), answer.as_ref().map_err(String::as_str));
                 match answer {
                     Ok(v) => json!({ "ok": true, "result": v }),
@@ -336,6 +395,34 @@ fn serve(stream: TcpStream, token: &str, tx: &Sender<Call>, notify: &(dyn Fn() +
             return;
         }
     }
+}
+
+/// The window's answer to a call: waited for until the tool itself gives up
+/// ([`Call::due`]), or [`CALL_TIMEOUT`] when it does not say. Without one,
+/// what is so: the tool still at work, or the window not answering.
+fn wait_answer(tool: &str, answer: &Receiver<Result<J, String>>, due: &super::Due, tx: &Sender<Call>, notify: &(dyn Fn() + Send + Sync)) -> Result<J, String> {
+    use mpsc::RecvTimeoutError::{Disconnected, Timeout};
+    let asked = std::time::Instant::now();
+    // (Read again each time: the window sets it once the tool has begun —
+    // after the person allowed it, which may take a while.)
+    let end = || due.lock().unwrap_or_else(|e| e.into_inner()).map_or(asked + CALL_TIMEOUT, |d| d + DUE_MARGIN);
+    loop {
+        match answer.recv_timeout(end().saturating_duration_since(std::time::Instant::now())) {
+            Ok(r) => return r,
+            Err(Disconnected) => return Err(format!("{tool}: the window closed, or dropped the call, before it answered")),
+            Err(Timeout) if std::time::Instant::now() < end() => continue,
+            Err(Timeout) => break,
+        }
+    }
+    let waited = asked.elapsed().as_secs();
+    let (reply, check) = mpsc::channel();
+    let _ = tx.send(Call { tool: "app_state".into(), args: json!({}), reply, auto: false, due: Default::default() });
+    notify();
+    Err(match check.recv_timeout(CHECK_WAIT) {
+        Ok(_) => format!("{tool}: no answer in {waited} s, and it is not waited for any longer. The window answers: the tool is still at work there, or waits for the person (a question on the screen). Look at its state or output before calling it again."),
+        Err(Disconnected) => format!("{tool}: the window closed before it answered"),
+        Err(Timeout) => format!("{tool}: no answer in {waited} s, and the window does not answer anything else either (busy or frozen)"),
+    })
 }
 
 /// Client used by `kernway mcp` (and scripts): one call to the running window.
@@ -440,6 +527,51 @@ mod starting_tests {
         assert_eq!(pids(route(None, home, all(), None)), (vec![], None), "no kernway at all");
     }
 
+    /// Purpose: a call may wait as long as it asked to (`run_wait` with
+    /// timeout_ms of 15 min and more was ended by the server at 15 min as
+    /// "the editor did not answer (closed or busy)", while the window
+    /// answered others at once), and one that ends without an answer says
+    /// what is so. Input: a window that answers app_state; a tool that says
+    /// it waits 3 s and answers after 2.5 (the server's own limit is 1 s
+    /// here); one that never answers nor says how long; the same in a window
+    /// that answers nothing; one whose call is dropped. Expected: the first
+    /// tool's answer; "still at work"; "does not answer"; "closed".
+    #[test]
+    fn a_call_waits_as_long_as_it_asked_for() {
+        let ask = |answers: bool, tool: &str| -> J {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let ep = json!({ "port": listener.local_addr().unwrap().port(), "token": "t" });
+            let (tx, rx) = mpsc::channel::<Call>();
+            std::thread::spawn(move || serve(listener.accept().unwrap().0, "t", &tx, &|| {}));
+            std::thread::spawn(move || {
+                let mut kept = vec![];
+                for call in rx {
+                    match call.tool.as_str() {
+                        "app_state" if answers => call.reply.send(Ok(json!({}))).unwrap(),
+                        "run_wait" => {
+                            *call.due.lock().unwrap() = Some(std::time::Instant::now() + Duration::from_secs(3));
+                            std::thread::spawn(move || {
+                                std::thread::sleep(Duration::from_millis(2500));
+                                let _ = call.reply.send(Ok(json!({ "timed_out": true })));
+                            });
+                        }
+                        "gone" => drop(call),
+                        _ => kept.push(call),
+                    }
+                }
+            });
+            match call_at(&ep, tool, &json!({}), false) {
+                Ok(v) => v,
+                Err(e) => json!(e),
+            }
+        };
+        assert_eq!(ask(true, "run_wait"), json!({ "timed_out": true }), "the tool's own answer, not the server's limit");
+        let has = |v: J, part: &str| assert!(v.as_str().is_some_and(|t| t.contains(part)), "{part}: {v}");
+        has(ask(true, "stuck"), "still at work");
+        has(ask(false, "stuck"), "does not answer");
+        has(ask(true, "gone"), "closed");
+    }
+
     /// Purpose: one window, however many agents call while it starts (two
     /// kernway windows opened: the person's, and one an MCP
     /// call started meanwhile). Input: four threads claiming the start at
@@ -459,6 +591,22 @@ mod starting_tests {
         std::fs::File::options().write(true).open(&f).unwrap().set_modified(old).unwrap();
         assert!(!starting_at(&f));
         assert!(claim_at(&f), "an old mark does not block for ever");
+        // A window came up between the caller's question and its claim: none
+        // is started, and the mark is given back; a mark a window has
+        // written over it stays.
+        let _ = std::fs::remove_file(&f);
+        assert!(!claim_unless(&f, || true) && !f.exists(), "a window has the folder already");
+        assert!(!claim_unless(&f, || std::fs::write(&f, "123").is_ok()) && f.exists(), "the starting window's own mark");
+        let _ = std::fs::remove_file(&f);
+        assert!(claim_unless(&f, || false) && f.exists());
+        // A window that is up takes away its own mark, not that of another
+        // one still starting (a second caller then started a third).
+        std::fs::write(&f, "999999").unwrap();
+        started_at(&f);
+        assert!(f.exists(), "the mark of the window still starting");
+        std::fs::write(&f, std::process::id().to_string()).unwrap();
+        started_at(&f);
+        assert!(!f.exists(), "its own");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

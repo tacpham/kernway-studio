@@ -174,7 +174,7 @@ pub(crate) fn core_registry() -> Vec<Tool> {
           "Everything about a symbol in one call: its source (line-numbered), every use with the function it is in (callers), and the project's symbols it uses (callees). Use it before reading files one by one. Matched by name: a same-named symbol elsewhere can appear (code_navigate is exact).",
           obj(json!({ "name": { "type": "string" }, "max_lines": { "type": "integer", "description": "source lines per symbol, default 120" } }), &["name"])),
         t("code_index_state", "code", Read,
-          "The code index: what it holds (files, symbols, or what it is doing), the project, its linked folders (indexed with it: index.also in .kernway/workspace.json), and folders the project's manifests point at that could be linked (path dependencies: Cargo path, npm file:, go.mod replace, Gradle includeBuild, .NET ProjectReference).",
+          "The code index: what it holds (files, symbols, or what it is doing), the project, its linked folders (indexed with it: index.also in .kernway/workspace.json), worktrees_not_indexed (the repository's git worktrees inside the project: the same code again, so neither indexed nor searched; open one to work in it), and folders the project's manifests point at that could be linked (path dependencies: Cargo path, npm file:, go.mod replace, Gradle includeBuild, .NET ProjectReference).",
           none()),
         t("code_index_set", "code", Edit,
           "Set the linked folders indexed with the project (paths from the project, like \"../kernway\", or absolute; [] for none), then index now. Personal (workspace.json, not shared).",
@@ -287,7 +287,16 @@ pub struct Call {
     /// or an MCP server entry with `KERNWAY_AGENT_AUTO=1`): it decides on its
     /// own, so kernway does not ask again before a Run action.
     pub auto: bool,
+    /// When the answer comes at the latest ("timed out" is one): set by the
+    /// window when the tool waits for something. None: not known.
+    pub due: Due,
 }
+
+/// See [`Call::due`]; shared by the window and the thread that waits for it.
+pub type Due = std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>;
+
+/// The longest a call may ask to wait (`timeout_ms`).
+pub const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 /// Agent processes started by the chat in auto mode (their pids): calls
 /// whose bridge is their child are [`Call::auto`].

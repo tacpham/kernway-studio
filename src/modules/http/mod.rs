@@ -453,7 +453,7 @@ impl Http {
             }
             self.show_request(host);
             self.send(req, host);
-            let timeout = Duration::from_millis(a["timeout_ms"].as_u64().unwrap_or(60_000).min(15 * 60_000));
+            let timeout = Duration::from_millis(a["timeout_ms"].as_u64().unwrap_or(60_000));
             return Ok(McpReply::Later { token: self.started_seq, timeout });
         }
         let mut cfg = LoadConfig::from_pairs(&req.load);
