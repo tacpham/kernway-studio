@@ -805,10 +805,19 @@ impl App {
                         }
                         let detail_w = if shown.is_empty() { 0.0 } else { measure(&shown) };
                         job.wrap = egui::text::TextWrapping { max_width: (w - detail_w - 52.0).max(40.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+                        let code = matches!(it, Item::Symbol(..) | Item::Text(_));
+                        if code {
+                            crate::bidi::mark(&mut job, crate::bidi::Reads::Code);
+                        }
                         let g1 = ui.painter().layout_job(job);
                         ui.painter().galley(egui::pos2(x0 + 22.0, rect.center().y - g1.size().y / 2.0), g1, ui.visuals().text_color());
                         // Clear of the list's scroll bar (it floats over the rows' right edge).
-                        ui.painter().text(egui::pos2(rect.max.x - 14.0, rect.center().y), egui::Align2::RIGHT_CENTER, &shown, dfont.clone(), pal.muted);
+                        let mut job = egui::text::LayoutJob::simple_singleline(shown, dfont.clone(), pal.muted);
+                        if code {
+                            crate::bidi::mark(&mut job, crate::bidi::Reads::Code);
+                        }
+                        let g2 = ui.painter().layout_job(job);
+                        ui.painter().galley(egui::pos2(rect.max.x - 14.0 - g2.size().x, rect.center().y - g2.size().y / 2.0), g2, pal.muted);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, format!("{name} {detail}")));
                         if resp.clicked() {
                             run = Some(it.clone());

@@ -393,6 +393,36 @@ pub(super) fn code(line: &str, state: State, sx: &Syntax, out: &mut Vec<Span>) -
                 continue;
             }
         }
+        // JavaScript's regular expressions: a quote in one opens no string.
+        // (Where a value begins; a tag of JSX does not end so.)
+        if c == b'/' && matches!(sx.lang, Lang::JavaScript | Lang::TypeScript) {
+            let before = line[..i].trim_end();
+            let of_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+            let returns = |s: &str| s.strip_suffix("return").is_some_and(|s| !s.ends_with(of_name));
+            let value = match before.strip_suffix('!') {
+                // `#!/usr/bin/env node`; TypeScript's `x! / y`; else "not".
+                Some(s) => s != "#" && (returns(s) || !s.ends_with(|c: char| of_name(c) || matches!(c, ')' | ']'))),
+                None => before.ends_with(['(', ',', '=', ':', '[', '&', '|', '?', ';', '{']) || before.ends_with("=>") || returns(before),
+            };
+            let mut class = false;
+            let mut j = i + 1;
+            while value && j < n && (class || b[j] != b'/') {
+                match b[j] {
+                    b'\\' => j += 1,
+                    b'[' => class = true,
+                    b']' => class = false,
+                    _ => {}
+                }
+                j += 1;
+            }
+            if value && j < n {
+                flush(out, text_start, i);
+                out.push((i, j + 1, Tok::String));
+                i = j + 1;
+                text_start = i;
+                continue;
+            }
+        }
         if c == b'"' || (c == b'\'' && sx.single_string) {
             flush(out, text_start, i);
             let e = close_quote(b, i + 1, &[c], true).unwrap_or(n);

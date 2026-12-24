@@ -133,6 +133,7 @@ impl Debug {
                     if !pkg.is_empty() {
                         job.append(&format!(" ({pkg})"), 0.0, egui::TextFormat { font_id: font, color: palette().muted, italics: true, ..Default::default() });
                     }
+                    crate::bidi::mark(&mut job, crate::bidi::Reads::Code);
                     let tip = f.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| format!("{} (no local source)", f.source_name));
                     let resp = ui.selectable_label(i == self.dbg.frame, job);
                     resp.context_menu(|ui| {

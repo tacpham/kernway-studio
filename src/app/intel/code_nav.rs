@@ -775,7 +775,7 @@ impl App {
                             let site = n.sites.first().map(|s| s.line + 1).unwrap_or(n.item.loc.line + 1);
                             let label = format!("{}  ", n.item.name);
                             let r = ui.add(egui::Button::selectable(false, RichText::new(label).monospace()));
-                            ui.label(RichText::new(format!("{}  {}:{}", n.item.detail, rel(&n.item.loc.path), site)).small().color(pal.muted));
+                            ui.label(crate::bidi::code(ui, RichText::new(format!("{}  {}:{}", n.item.detail, rel(&n.item.loc.path), site)).small().color(pal.muted)));
                             if r.clicked() {
                                 let at = n.sites.first().unwrap_or(&n.item.loc);
                                 open = Some((at.path.clone(), at.line, at.col));

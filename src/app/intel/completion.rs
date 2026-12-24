@@ -250,7 +250,7 @@ impl App {
                                 }
                                 let r = ui.selectable_label(sel, RichText::new(&it.label).monospace());
                                 if !it.detail.is_empty() {
-                                    ui.label(RichText::new(&it.detail).small().color(pal.muted));
+                                    ui.label(crate::bidi::code(ui, RichText::new(&it.detail).small().color(pal.muted)));
                                 }
                                 r
                             })

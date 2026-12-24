@@ -97,6 +97,9 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "async-
 ignore = "0.4"
 # What a letter is, its marks with it (the caret in the editor); already used by egui.
 unicode-segmentation = "1.13"
+# The order of a line with Arabic in it (src/bidi.rs); both already used by resvg.
+unicode-bidi = "0.3"
+unicode-bidi-mirroring = "0.4"
 regex = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 jsonschema = { version = "0.63.2", default-features = false }

@@ -401,9 +401,10 @@ pub fn add_fonts(fonts: Vec<AddedFont>) {
 
 /// Inter for the UI and JetBrains Mono for code, each falling back to the
 /// other, then to the symbol / emoji fonts and the edition's ([`add_fonts`]):
-/// nothing drawn as a box.
+/// nothing drawn as a box. And text with Arabic in it is shown in its order.
 pub fn install_fonts(ctx: &egui::Context) {
     install(ctx, ADDED.get().map_or(&[], Vec::as_slice));
+    crate::bidi::install(ctx);
 }
 
 fn install(ctx: &egui::Context, added: &[AddedFont]) {

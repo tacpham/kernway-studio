@@ -55,6 +55,9 @@ pub struct EditorState {
     /// Where ↑ ↓ and the page keys keep the caret, in cells (widths of `M`):
     /// not a column, which is elsewhere on a line with letters of another width.
     desired_cells: Option<f32>,
+    /// The caret here stands at the letter after it (`measure::Caret`). Once
+    /// the caret is anywhere else, this is nothing.
+    leans: Option<Pos>,
     /// Block-comment state at the start of each line (prefix cache).
     block_state: Vec<crate::highlight::State>,
     block_state_version: u64,
@@ -541,6 +544,21 @@ impl EditorState {
         Some(if a < self.cursor { (a, self.cursor) } else { (self.cursor, a) })
     }
 
+    /// What `line` starts inside of (a comment, a string), as far as it is known.
+    fn state_at(&self, line: usize) -> crate::highlight::State {
+        self.block_state.get(line).copied().unwrap_or(crate::highlight::ST_NONE)
+    }
+
+    /// Where the caret is on its line, `at`.
+    fn caret_x(&self, at: &measure::Line) -> f32 {
+        if self.leans == Some(self.cursor) { at.leaning_x(self.cursor.1) } else { at.x(self.cursor.1) }
+    }
+
+    /// The caret has moved: coming back, it no longer leans.
+    fn forget_lean(&mut self) {
+        self.leans = self.leans.filter(|p| *p == self.cursor);
+    }
+
     pub fn invalidate_from(&mut self, line: usize) {
         self.block_state.truncate(line + 1);
     }
@@ -627,9 +645,11 @@ pub fn editor_font(size: f32) -> FontId {
 
 pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut EditorState, deco: &Decorations) -> Vec<EditorEvent> {
     let mut events = vec![];
+    st.forget_lean();
     let pal = palette();
     let font = editor_font(deco.font_size);
     let (row_h, char_w) = ui.fonts_mut(|f| (f.row_height(&font) + 3.0, f.glyph_width(&font, 'M')));
+    let look = measure::Look { font: &font, char_w, lang: deco.lang };
     let lines = doc.line_count();
     let digits = (lines.max(1) as f64).log10() as usize + 1;
     let marks_w = if deco.marks.is_empty() && !deco.problems.iter().any(|p| p.severity <= Severity::Warning) { 0.0 } else { 16.0 };
@@ -709,13 +729,16 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
     let gutter_rect = Rect::from_min_max(area.min, pos2(area.min.x + gutter_w, area.max.y));
 
     // ---------- mouse ----------
+    let leans = std::cell::Cell::new(None);
     let pos_at = |p: egui::Pos2, doc: &Document, st: &EditorState| -> Pos {
         let rows = ((p.y - area.min.y + st.top_frac) / row_h).floor();
         let line = if rows < 0.0 { st.top_line.saturating_sub(1) } else { st.top_line + rows as usize };
         let line = line.min(lines.saturating_sub(1));
         let text = doc.line(line);
-        let v = measure::Line::new(ui, &font, char_w, &text).vcol_at(p.x - text_x0(st), false);
-        (line, col_from_vcol(&text, v))
+        let at = measure::Line::new(ui, look, st.state_at(line), &text).caret_at(p.x - text_x0(st));
+        let pos = (line, col_from_vcol(&text, at.v));
+        leans.set(at.leans.then_some(pos));
+        pos
     };
     if let Some(p) = resp.interact_pointer_pos() {
         let in_gutter = p.x < gutter_rect.max.x;
@@ -785,6 +808,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
             }
             resp.request_focus();
         }
+        st.leans = leans.get();
     }
     if resp.hovered() {
         let over_gutter = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| p.x < gutter_rect.max.x);
@@ -799,7 +823,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
             (line < lines)
                 .then(|| doc.line(line))
                 .and_then(|t| {
-                    let v = measure::Line::new(ui, &font, char_w, &t).vcol_at(p.x - text_x0(st), true);
+                    let v = measure::Line::new(ui, look, st.state_at(line), &t).vcol_at(p.x - text_x0(st), true);
                     let chars: Vec<char> = expand_tabs(&t).chars().collect();
                     // Any character but blanks: problems also sit on `=`, `;`, `}`.
                     chars.get(v).filter(|c| !c.is_whitespace()).map(|c| {
@@ -854,7 +878,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
                 EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: st.snippet.is_some() },
             )
         });
-        handle_keys(ui, doc, st, view_rows.saturating_sub(1).max(1), deco.lang, (&font, char_w));
+        handle_keys(ui, doc, st, view_rows.saturating_sub(1).max(1), look);
         snip_sync(doc, st);
     }
     let lines = doc.line_count();
@@ -867,7 +891,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         } else if cl + 1 >= st.top_line + view_rows {
             set_px(st, (cl + 1) as f64 * row_h as f64 - area.height() as f64 + 2.0);
         }
-        let cx = measure::Line::new(ui, &font, char_w, &doc.line(cl)).x(st.cursor.1);
+        let cx = st.caret_x(&measure::Line::new(ui, look, st.state_at(cl), &doc.line(cl)));
         let vis_w = area.width() - gutter_w - pad;
         if cx < st.scroll_x {
             st.scroll_x = (cx - 4.0 * char_w).max(0.0);
@@ -918,7 +942,7 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         } else {
             raw
         };
-        let at = measure::Line::new(ui, &font, char_w, &raw);
+        let at = measure::Line::new(ui, look, st.state_at(i), &raw);
         let line_rect = Rect::from_min_size(pos2(area.min.x, y), vec2(area.width(), row_h));
         if deco.exec_line == Some(i) {
             painter.rect_filled(line_rect, 0.0, exec_bg);
@@ -945,11 +969,11 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
             if a.0 > i || b.0 < i {
                 continue;
             }
-            let x0 = if a.0 == i { at.x(a.1) } else { 0.0 };
-            let x1 = if b.0 == i { at.x(b.1) } else { at.end() };
-            let r = Rect::from_min_max(pos2(tx0 + x0.min(x1) - 1.0, y + 1.0), pos2(tx0 + x1.max(x0) + 1.0, y + row_h - 1.0));
             let (w, col) = if k < snip_cur.len() { (1.5, pal.accent) } else { (1.0, pal.muted.gamma_multiply(0.7)) };
-            painter.rect_stroke(r, 2.0, egui::Stroke::new(w, col), egui::StrokeKind::Outside);
+            for (x0, x1) in at.marked(if a.0 == i { a.1 } else { 0 }, if b.0 == i { b.1 } else { usize::MAX }, &seen) {
+                let r = Rect::from_min_max(pos2(tx0 + x0 - 1.0, y + 1.0), pos2(tx0 + x1 + 1.0, y + row_h - 1.0));
+                painter.rect_stroke(r, 2.0, egui::Stroke::new(w, col), egui::StrokeKind::Outside);
+            }
         }
         // The other matches of the query on this line (IntelliJ: all highlighted).
         let first = st.find_all.partition_point(|m| m.0 < i);
@@ -970,14 +994,18 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         }
         let shown = expand_tabs(&raw);
         st.max_vcols = st.max_vcols.max((at.end() / char_w).ceil() as usize);
-        let in_block = st.block_state.get(i).copied().unwrap_or(crate::highlight::ST_NONE);
-        highlight_line(deco.lang, &shown, in_block, &mut spans);
-        let mut job = LayoutJob::default();
-        for &(a, b, t) in &spans {
-            if a < b && b <= shown.len() && shown.is_char_boundary(a) && shown.is_char_boundary(b) {
-                job.append(&shown[a..b], 0.0, TextFormat { font_id: font.clone(), color: pal.tok(t), italics: pal.italic(t), ..Default::default() });
+        highlight_line(deco.lang, &shown, st.state_at(i), &mut spans);
+        let format = |t: Tok| TextFormat { font_id: font.clone(), color: pal.tok(t), italics: pal.italic(t), ..Default::default() };
+        let job = at.job(&shown, &spans, &seen, format);
+        let mut job = job.unwrap_or_else(|| {
+            let mut job = LayoutJob::default();
+            for &(a, b, t) in &spans {
+                if a < b && b <= shown.len() && shown.is_char_boundary(a) && shown.is_char_boundary(b) {
+                    job.append(&shown[a..b], 0.0, format(t));
+                }
             }
-        }
+            job
+        });
         if job.sections.is_empty() {
             job.append(&shown, 0.0, TextFormat::simple(font.clone(), pal.tok(Tok::Text)));
         }
@@ -986,9 +1014,10 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
         // Problems: wavy underline under their range (least serious first, so errors are on top).
         let mut here: Vec<(&Problem, (usize, usize))> = deco.problems.iter().filter_map(|p| Some((p, p.span_on(i, &raw)?))).collect();
         here.sort_by_key(|h| std::cmp::Reverse(h.0.severity));
-        for (k, (p, (a, b))) in here.iter().enumerate() {
-            let (x0, x1) = (at.x(*a), at.x(*b));
-            let (x0, x1) = (tx0 + x0.min(x1), tx0 + x0.max(x1));
+        // (Several parts of one where letters from the right are among them.)
+        let parts = here.iter().flat_map(|(p, (a, b))| at.marked(*a, *b, &seen).into_iter().map(move |part| (p, part)));
+        for (k, (p, (x0, x1))) in parts.enumerate() {
+            let (x0, x1) = (tx0 + x0, tx0 + x1);
             let yb = y + row_h - 2.0;
             let color = p.severity.color();
             if p.severity == Severity::Hint {
@@ -1025,12 +1054,17 @@ pub fn show(ui: &mut Ui, id: impl egui::AsIdSalt, doc: &mut Document, st: &mut E
                 crate::chrome::paint(&painter, Rect::from_center_size(pos2(x + s / 2.0, y + row_h / 2.0), vec2(s, s)), icon, h.color);
                 x += s + 4.0;
             }
-            let r = painter.text(pos2(x, y + row_h / 2.0), Align2::LEFT_CENTER, &h.text, f, h.color);
+            // (`name = value`: read as code is.)
+            let mut job = LayoutJob::simple(h.text.clone(), f, h.color, f32::INFINITY);
+            crate::bidi::mark(&mut job, crate::bidi::Reads::Code);
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
+            let r = Align2::LEFT_CENTER.anchor_size(pos2(x, y + row_h / 2.0), galley.size());
+            painter.galley(r.min, galley, h.color);
             x = r.max.x + 2.0 * char_w;
         }
 
         if focused && i == st.cursor.0 {
-            let x = tx0 + at.x(st.cursor.1);
+            let x = tx0 + st.caret_x(&at);
             let blink = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
             let cr = Rect::from_min_size(pos2(x, y + 1.0), vec2(2.0, row_h - 2.0));
             st.caret_rect = Some(cr);
@@ -1198,7 +1232,8 @@ pub fn coverage_color(s: crate::coverage::LineState) -> Color32 {
     }
 }
 
-fn handle_keys(ui: &Ui, doc: &mut Document, st: &mut EditorState, page: usize, lang: Lang, (font, char_w): (&FontId, f32)) {
+fn handle_keys(ui: &Ui, doc: &mut Document, st: &mut EditorState, page: usize, look: measure::Look) {
+    let lang = look.lang;
     let evs = ui.input(|i| i.events.clone());
     let now = ui.input(|i| i.time);
     let ro = doc.is_read_only();
@@ -1223,7 +1258,7 @@ fn handle_keys(ui: &Ui, doc: &mut Document, st: &mut EditorState, page: usize, l
                     }
                 }
             }
-            Event::Key { key, pressed: true, modifiers, .. } => key_press(ui, doc, st, key, modifiers, page, now, lang, (font, char_w)),
+            Event::Key { key, pressed: true, modifiers, .. } => key_press(ui, doc, st, key, modifiers, page, now, look),
             _ => {}
         }
     }
@@ -1372,8 +1407,45 @@ fn word_right(text: &str, col: usize) -> usize {
     i
 }
 
+/// ← → on a line with letters written from the right: they go the way they
+/// point, over what is drawn there. None: not such a line.
+fn arrow_as_shown(ui: &Ui, doc: &Document, st: &mut EditorState, right: bool, extend: bool, word: bool, look: measure::Look) -> Option<Pos> {
+    let (line, col) = st.cursor;
+    let text = doc.line(line);
+    if !crate::bidi::needed(&text) {
+        return None;
+    }
+    let at = measure::Line::new(ui, look, st.state_at(line), &text);
+    if !at.reordered() {
+        return None;
+    }
+    if let (Some((a, b)), false) = (st.selection(), extend) {
+        // To the side of the selection the key points to.
+        let b_is_right = a.0 != b.0 || at.x(a.1) < at.x(b.1);
+        return Some(if b_is_right == right { b } else { a });
+    }
+    let x = st.caret_x(&at);
+    let Some((to, from_right)) = at.beside(x, right) else {
+        // Off the line: on from the side its text ends at, back from the one it begins at.
+        let on = right != at.runs_from_right();
+        return Some(match on {
+            true if line + 1 < doc.line_count() => (line + 1, 0),
+            false if line > 0 => (line - 1, doc.line_len(line - 1)),
+            _ => (line, col),
+        });
+    };
+    if word {
+        return Some((line, if right != from_right { word_right(&text, col) } else { word_left(&text, col) }));
+    }
+    let pos = (line, col_from_vcol(&text, to.v));
+    st.leans = to.leans.then_some(pos);
+    Some(pos)
+}
+
 #[allow(clippy::too_many_arguments)]
-fn key_press(ui: &Ui, doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, page: usize, now: f64, lang: Lang, (font, char_w): (&FontId, f32)) {
+fn key_press(ui: &Ui, doc: &mut Document, st: &mut EditorState, key: Key, m: Modifiers, page: usize, now: f64, look: measure::Look) {
+    let (lang, char_w) = (look.lang, look.char_w);
+    st.forget_lean();
     // IntelliJ's editing actions (Complete Statement, Extend Selection, Move,
     // Duplicate, Comment…): editor/actions.rs.
     if let Some(a) = EditAct::for_key(m, key)
@@ -1388,7 +1460,9 @@ fn key_press(ui: &Ui, doc: &mut Document, st: &mut EditorState, key: Key, m: Mod
     let word = m.alt || (m.ctrl && !cfg!(target_os = "macos"));
     let cmd = m.command;
     let keep_cells = matches!(key, Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown);
+    let shown_way = if matches!(key, Key::ArrowLeft | Key::ArrowRight) && !cmd { arrow_as_shown(ui, doc, st, key == Key::ArrowRight, m.shift, word, look) } else { None };
     match key {
+        Key::ArrowLeft | Key::ArrowRight if shown_way.is_some() => moved = shown_way,
         Key::ArrowLeft => {
             moved = Some(if let (Some((a, _)), false) = (st.selection(), m.shift) {
                 a
@@ -1424,7 +1498,8 @@ fn key_press(ui: &Ui, doc: &mut Document, st: &mut EditorState, key: Key, m: Mod
             return;
         }
         Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown => {
-            let cells = *st.desired_cells.get_or_insert_with(|| measure::Line::new(ui, font, char_w, &doc.line(line)).x(col) / char_w);
+            let cells = st.desired_cells.unwrap_or_else(|| st.caret_x(&measure::Line::new(ui, look, st.state_at(line), &doc.line(line))) / char_w);
+            st.desired_cells = Some(cells);
             let target = match key {
                 Key::ArrowUp if cmd => 0,
                 Key::ArrowDown if cmd => lines.saturating_sub(1),
@@ -1434,8 +1509,10 @@ fn key_press(ui: &Ui, doc: &mut Document, st: &mut EditorState, key: Key, m: Mod
                 _ => (line + page).min(lines.saturating_sub(1)),
             };
             let text = doc.line(target);
-            let v = measure::Line::new(ui, font, char_w, &text).vcol_at(cells * char_w, false);
-            moved = Some((target, col_from_vcol(&text, v)));
+            let at = measure::Line::new(ui, look, st.state_at(target), &text).caret_at(cells * char_w);
+            let pos = (target, col_from_vcol(&text, at.v));
+            st.leans = at.leans.then_some(pos);
+            moved = Some(pos);
         }
         Key::Home => {
             if cmd {

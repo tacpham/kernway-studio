@@ -6,7 +6,7 @@ use super::Run;
 use crate::chrome;
 use crate::highlight::Tok;
 use crate::theme::palette;
-use eframe::egui::{self, RichText};
+use eframe::egui;
 
 /// Where a console row's time comes from.
 #[derive(Clone, Copy, PartialEq)]
@@ -122,7 +122,9 @@ impl Run {
                         Some(Level::Warn) => pal.attention,
                         _ => pal.tok(Tok::Text),
                     });
-                    ui.add(egui::Label::new(RichText::new(clean.as_ref()).monospace().color(col)).extend());
+                    let mut job = egui::text::LayoutJob::simple_singleline(clean.to_string(), egui::TextStyle::Monospace.resolve(ui.style()), col);
+                    crate::bidi::mark(&mut job, reads(&clean, &logfmt::parse(&clean)));
+                    ui.add(egui::Label::new(job).extend());
                     continue;
                 }
                 let l = logfmt::parse(&clean);
@@ -209,6 +211,7 @@ impl Run {
                     let fam = self.view.families.get(r).copied().flatten().unwrap_or("framework");
                     put(&format!("   +{f} more {fam} frames"), pal.muted, 11.5);
                 }
+                crate::bidi::mark(&mut job, reads(&clean, &l));
                 let resp = match tint {
                     Some(c) => egui::Frame::new().fill(c.gamma_multiply(0.08)).show(ui, |ui| ui.add(egui::Label::new(job).extend())).inner,
                     None => ui.add(egui::Label::new(job).extend()),
@@ -274,6 +277,35 @@ impl Run {
                 self.buf.lock().unwrap().clear();
             }
             _ => {}
+        }
+    }
+}
+
+/// What a program says is the one text whose sentences are read from the
+/// right; a command (`$ cp …` of the studio, `+ cp …` of `set -x`, `> cp …` of
+/// npm) and a stack's frame are code.
+fn reads(text: &str, line: &crate::logfmt::Line) -> crate::bidi::Reads {
+    use crate::logfmt::Kind;
+    if text.starts_with("+ ") || text.starts_with("> ") {
+        return crate::bidi::Reads::Code;
+    }
+    match line.kind {
+        Kind::Kernway | Kind::Frame { .. } => crate::bidi::Reads::Code,
+        Kind::Plain | Kind::Exception => crate::bidi::Reads::Prose,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::bidi::Reads;
+
+    /// Purpose: a command's arguments are shown where they were written.
+    /// Input: rows of the console. Expected: a command and a frame are code,
+    /// a program's output is prose.
+    #[test]
+    fn a_command_in_the_console_is_code() {
+        for (line, reads) in [("$ cp ا1 ا2", Reads::Code), ("\tat com.acme.Shop.ا(Shop.java:1)", Reads::Code), ("+ cp ا1 ا2", Reads::Code), ("> cp ا1 ا2", Reads::Code), ("cp: ا1 ا2", Reads::Prose), ("13:46 دافع عن الخط", Reads::Prose)] {
+            assert_eq!(super::reads(line, &crate::logfmt::parse(line)), reads, "{line}");
         }
     }
 }

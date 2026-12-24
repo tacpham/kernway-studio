@@ -102,6 +102,11 @@ fn ready(screen: &str) -> bool {
     screen.lines().zip(screen.lines().skip(1)).any(|(above, line)| above.starts_with('─') && line.starts_with('❯'))
 }
 
+/// What the agent asks to be allowed (a command), as the box shows it.
+pub fn asked(detail: &str) -> egui::Label {
+    egui::Label::new(RichText::new(detail).monospace().size(11.5)).wrap()
+}
+
 pub struct Agent {
     /// Claude Code's CLI, once the window has been shown for a project.
     cli: Option<Cli>,
@@ -1318,7 +1323,7 @@ impl Agent {
                                 let shown = tool.strip_prefix("mcp__kernway__").map(|n| format!("kernway · {n}")).unwrap_or_else(|| tool.clone());
                                 ui.label(RichText::new(format!("Allow {shown}?")).strong());
                                 if !detail.is_empty() {
-                                    ui.add(egui::Label::new(RichText::new(detail).monospace().size(11.5)).wrap());
+                                    ui.add(asked(detail));
                                 }
                                 match answer {
                                     Some(a) => {

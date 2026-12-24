@@ -72,6 +72,7 @@ mod code_index_ui;
 mod tools_ui;
 mod host;
 mod intel;
+pub use intel::structure::structure_row;
 use intel::{code_insight, code_nav, completion, refactor_keys, reformat, structure};
 use refactor_keys::Refactor;
 pub(crate) mod search_keys;

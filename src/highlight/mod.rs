@@ -311,6 +311,29 @@ mod tests {
         let end = highlight_line(lang, s, st, &mut v);
         (v.into_iter().map(|(a, b, t)| (s[a..b].to_string(), t)).collect(), end)
     }
+    /// Purpose: JavaScript's regular expressions are told from its divisions.
+    /// Input: both, the first line of a Node script, TypeScript's `x!`.
+    /// Expected: only an expression is a string, and what follows is code.
+    #[test]
+    fn a_slash_in_javascript_divides_or_opens_an_expression() {
+        let strings = |s: &str| -> Vec<String> { toks(Lang::TypeScript, s, ST_NONE).0.into_iter().filter(|t| t.1 == Tok::String).map(|t| t.0).collect() };
+        for (line, expected) in [
+            (r#"f(/["]/, a)"#, vec![r#"/["]/"#]),
+            ("return !/a/.test(x)", vec!["/a/"]),
+            ("return!/a/.test(x)", vec!["/a/"]),
+            ("if (!/a/.test(x)) y()", vec!["/a/"]),
+            ("return /a/", vec!["/a/"]),
+            ("#!/usr/bin/env node", vec![]),
+            ("wide! / narrow! - 2 / 3", vec![]),
+            ("f(a)! / b[0]! / c", vec![]),
+            ("noreturn / 2 / 3", vec![]),
+            ("a / b / c; x /= 2 / y", vec![]),
+        ] {
+            assert_eq!(strings(line), expected, "{line}");
+        }
+        // The template's opening quote was taken into the "expression".
+        assert_eq!(toks(Lang::TypeScript, "ok(wide! / narrow! < 2, `${wide} / ${narrow}`);", ST_NONE).1, ST_NONE);
+    }
     #[test]
     fn java_basics() {
         let (t, end) = toks(Lang::Java, r#"@Service public class A { String s = "x\"y"; /* c"#, ST_NONE);

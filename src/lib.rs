@@ -30,6 +30,7 @@ pub mod agent;
 pub mod app;
 pub mod cli;
 pub mod automation;
+pub mod bidi;
 pub mod brand;
 pub mod ime;
 pub mod codeindex;

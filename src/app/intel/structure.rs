@@ -16,6 +16,23 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+/// A symbol's name (its letters `hits` match the filter) and detail, in a row of the list.
+pub fn structure_row(s: &Sym, hits: &[usize], color: egui::Color32) -> egui::text::LayoutJob {
+    let pal = palette();
+    let mut job = egui::text::LayoutJob::default();
+    for (k, c) in s.name.chars().enumerate() {
+        job.append(&c.to_string(), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: if hits.contains(&k) { pal.accent } else { color }, ..Default::default() });
+    }
+    if !s.detail.is_empty() {
+        job.append(&format!("  {}", s.detail.chars().take(60).collect::<String>()), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: pal.muted, ..Default::default() });
+    }
+    // (A heading is a sentence, not a name.)
+    if s.kind != "heading" {
+        crate::bidi::mark(&mut job, crate::bidi::Reads::Code);
+    }
+    job
+}
+
 #[derive(Default)]
 pub(in crate::app) struct Structure {
     /// Per file: the text version they are for, the symbols, and whether
@@ -148,7 +165,9 @@ impl App {
                 if k > 0 {
                     crate::chrome::icon(ui, crate::chrome::Icon::ChevronRight, pal.muted, 9.0, "");
                 }
-                let r = ui.add(egui::Button::new(RichText::new(&s.name).small()).frame(false)).on_hover_text(format!("{} {} — line {}", s.kind, s.name, s.line + 1));
+                let r = ui.add(egui::Button::new(if s.kind == "heading" { RichText::new(&s.name).small().into() } else { egui::WidgetText::from(crate::bidi::code(ui, RichText::new(&s.name).small())) }).frame(false));
+                let tip = crate::bidi::code(ui, RichText::new(format!("{} {} — line {}", s.kind, s.name, s.line + 1)));
+                let r = r.on_hover_text(tip);
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, format!("crumb {}", s.name)));
                 if r.clicked() {
                     go = Some(s.clone());
@@ -255,16 +274,8 @@ impl App {
                         } else {
                             ui.painter().text(c, egui::Align2::CENTER_CENTER, letter, egui::FontId::proportional(10.0), egui::Color32::WHITE);
                         }
-                        let mut job = egui::text::LayoutJob::default();
                         let base = if *is_match { ui.visuals().text_color() } else { pal.muted };
-                        for (k, c) in s.name.chars().enumerate() {
-                            let hit = idx.contains(&k);
-                            job.append(&c.to_string(), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: if hit { pal.accent } else { base }, ..Default::default() });
-                        }
-                        if !s.detail.is_empty() {
-                            job.append(&format!("  {}", s.detail.chars().take(60).collect::<String>()), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: pal.muted, ..Default::default() });
-                        }
-                        let g = ui.painter().layout_job(job);
+                        let g = ui.painter().layout_job(structure_row(s, idx, base));
                         ui.painter().galley(egui::pos2(x + 20.0, rect.center().y - g.size().y / 2.0), g, base);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, format!("{}{}", "  ".repeat(s.depth), s.name)));
                         if resp.clicked() {
