@@ -229,6 +229,37 @@ pub fn serve_stdio() {
 /// the calls of one, each soon after the last, would all wait for another's.
 const TOGETHER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 2 });
 
+/// How often a caller is told that its call still waits. (Claude Code gives
+/// up a call that is silent for 30 minutes: a `run_wait` on a long build
+/// was cut off though the task went on.)
+const BEAT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+
+/// How long a call is told of when it names no time of its own, and what is
+/// added to the time it names. The window answers within these, if only that
+/// the tool takes too long; a frozen one does not, and then silence is right:
+/// the caller's own limit is what ends such a call.
+const TOLD: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 * 60 });
+const TOLD_MARGIN: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 2 * 60 });
+
+/// A call not answered yet that asked to be told of its progress.
+struct Waiting {
+    id: J,
+    token: J,
+    till: Instant,
+}
+
+/// Tell each call of `waiting` that it still waits. Under the lock of the
+/// answers, so never after one; `waiting` is not held while writing, or a
+/// caller that does not read would stop its own next call too.
+fn beat<W: Write>(out: &std::sync::Mutex<W>, waiting: &std::sync::Mutex<Vec<Waiting>>, n: u64) {
+    let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+    let tokens: Vec<J> = waiting.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|w| Instant::now() < w.till).map(|w| w.token.clone()).collect();
+    for token in tokens {
+        let _ = writeln!(out, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": n, "message": "still waiting" } }));
+    }
+    let _ = out.flush();
+}
+
 /// Answer the requests of `input` on `out` until it ends. Calls sent together
 /// run one after the other, as asked. A call that comes later, while an earlier
 /// one still waits (`run_wait`, a build, a breakpoint), does not wait for it:
@@ -236,14 +267,33 @@ const TOGETHER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 2 });
 fn serve<W: Write + Send + 'static>(input: impl BufRead, out: W, call: fn(&str, &J) -> Result<J, String>) {
     type Job = (J, String, J);
     let out = std::sync::Arc::new(std::sync::Mutex::new(out));
+    let waiting = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Waiting>::new()));
+    let answered = |waiting: &std::sync::Mutex<Vec<Waiting>>, id: &J| waiting.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| w.id != *id);
     let answer = |f: &dyn Fn(&mut W)| f(&mut out.lock().unwrap_or_else(|e| e.into_inner()));
-    let mut group: Option<(std::sync::mpsc::Sender<Job>, Instant)> = None;
+    let (end, ended) = std::sync::mpsc::channel::<()>();
+    let beats = {
+        let (out, waiting) = (out.clone(), waiting.clone());
+        std::thread::spawn(move || {
+            let mut n = 0;
+            while ended.recv_timeout(BEAT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                n += 1;
+                beat(&out, &waiting, n);
+            }
+        })
+    };
+    // (With when it began, and till when its calls so far may take.)
+    let mut group: Option<(std::sync::mpsc::Sender<Job>, Instant, Instant)> = None;
     let mut running: Vec<std::thread::JoinHandle<()>> = vec![];
     for line in input.lines().map_while(Result::ok) {
         let Ok(msg) = serde_json::from_str::<J>(&line) else { continue };
         let id = msg.get("id").cloned();
         let method = msg["method"].as_str().unwrap_or("");
-        let Some(id) = id else { continue }; // notifications (initialized, cancelled…)
+        let Some(id) = id else {
+            if method == "notifications/cancelled" {
+                answered(&waiting, &msg["params"]["requestId"]);
+            }
+            continue;
+        };
         match method {
             "initialize" => {
                 let version = msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
@@ -264,23 +314,32 @@ fn serve<W: Write + Send + 'static>(input: impl BufRead, out: W, call: fn(&str, 
                     answer(&|o| reply(o, &id, to_content(Err(super::unknown(&name)))));
                     continue;
                 }
-                let (to, first) = match group.take().filter(|(_, first)| first.elapsed() < TOGETHER) {
+                let (to, first, before) = match group.take().filter(|(_, first, _)| first.elapsed() < TOGETHER) {
                     Some(g) => g,
                     None => {
                         let (to, jobs) = std::sync::mpsc::channel::<Job>();
-                        let out = out.clone();
+                        let (out, waiting) = (out.clone(), waiting.clone());
                         running.retain(|t| !t.is_finished());
                         running.push(std::thread::spawn(move || {
                             for (id, name, args) in jobs {
                                 let r = std::panic::catch_unwind(|| call(&name, &args)).unwrap_or_else(|_| Err(format!("{name}: kernway's bridge failed on this call")));
-                                reply(&mut *out.lock().unwrap_or_else(|e| e.into_inner()), &id, to_content(r));
+                                let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+                                answered(&waiting, &id);
+                                reply(&mut *out, &id, to_content(r));
                             }
                         }));
-                        (to, Instant::now())
+                        (to, Instant::now(), Instant::now())
                     }
                 };
+                let token = &msg["params"]["_meta"]["progressToken"];
+                // (Its turn comes after those sent with it before.)
+                let own = args["timeout_ms"].as_u64().map_or(TOLD, |ms| Duration::from_millis(ms).max(TOLD)) + TOLD_MARGIN;
+                let till = before.max(Instant::now()).checked_add(own).unwrap_or(before);
+                if !token.is_null() {
+                    waiting.lock().unwrap_or_else(|e| e.into_inner()).push(Waiting { id: id.clone(), token: token.clone(), till });
+                }
                 let _ = to.send((id, name, args));
-                group = Some((to, first));
+                group = Some((to, first, till));
             }
             _ => answer(&|o| error(o, &id, -32601, &format!("method not found: {method}"))),
         }
@@ -290,11 +349,136 @@ fn serve<W: Write + Send + 'static>(input: impl BufRead, out: W, call: fn(&str, 
     for t in running {
         let _ = t.join();
     }
+    drop(end);
+    let _ = beats.join();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Clone, Default)]
+    struct Out(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl Write for Out {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    /// Lines that come after a pause, as an agent sends them.
+    struct Paced(std::collections::VecDeque<(u64, String)>);
+    impl std::io::Read for Paced {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let Some((ms, line)) = self.0.pop_front() else { return Ok(0) };
+            std::thread::sleep(Duration::from_millis(ms));
+            b[..line.len()].copy_from_slice(line.as_bytes());
+            Ok(line.len())
+        }
+    }
+
+    /// What `serve` sent for `asks`, each call taking `ms` of its arguments.
+    fn sent(asks: Vec<(u64, J)>) -> Vec<J> {
+        crate::modules::register_builtin_tools();
+        let asks = Paced(asks.into_iter().map(|(after, m)| (after, format!("{m}\n"))).collect());
+        let out = Out::default();
+        serve(std::io::BufReader::new(asks), out.clone(), |_, a| {
+            std::thread::sleep(Duration::from_millis(a["ms"].as_u64().unwrap_or(0)));
+            Ok(json!({}))
+        });
+        let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+    fn told_ask(id: u64, args: J) -> J {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": "run_wait", "arguments": args, "_meta": { "progressToken": id } } })
+    }
+    fn told(all: &[J], id: u64) -> usize {
+        all.iter().filter(|m| m["method"] == "notifications/progress" && m["params"]["progressToken"] == id).count()
+    }
+
+    /// Purpose: a call is told of only while an answer can still be hoped
+    /// for: a frozen window would else look at work for ever, and the caller's
+    /// own limit never end the call. Input: two calls of 5.2 s, asked apart;
+    /// a call is told of for 2 s here, the second names 4 s of its own.
+    /// Expected: one or two notices for the first, three or four for the
+    /// second, and both answers.
+    #[test]
+    fn a_call_past_its_time_is_told_of_no_more() {
+        let all = sent(vec![(0, told_ask(1, json!({ "ms": 5200 }))), (1100, told_ask(2, json!({ "ms": 5200, "timeout_ms": 4000 })))]);
+        assert!((1..=2).contains(&told(&all, 1)) && (3..=4).contains(&told(&all, 2)), "{all:?}");
+        assert_eq!(all.iter().filter(|m| m["id"].is_u64()).count(), 2);
+    }
+
+    /// Purpose: a call the caller gave up is not told of. Input: a call of
+    /// 3.5 s that names 9 s, given up after 1.5 s. Expected: one notice, or
+    /// two on a slow machine, not three.
+    #[test]
+    fn a_call_given_up_is_told_of_no_more() {
+        let all = sent(vec![(0, told_ask(1, json!({ "ms": 3500, "timeout_ms": 9000 }))), (1500, json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 1 } }))]);
+        assert!((1..=2).contains(&told(&all, 1)), "{all:?}");
+    }
+
+    /// Purpose: a caller that does not read what it is sent still has its
+    /// next call run. Input: an output that takes nothing until the second
+    /// call has run; the first call is being told of meanwhile. Expected: the
+    /// second call runs (else this waits 10 s and fails).
+    #[test]
+    fn a_reader_that_waits_does_not_hold_up_the_next_call() {
+        static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        use std::sync::atomic::Ordering::SeqCst;
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                let asked = Instant::now();
+                while !RAN.load(SeqCst) && !LATE.load(SeqCst) {
+                    LATE.store(asked.elapsed() > Duration::from_secs(10), SeqCst);
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        crate::modules::register_builtin_tools();
+        let line = |m: J| format!("{m}\n");
+        let asks = Paced([(0, line(told_ask(1, json!({ "ms": 1800 })))), (1400, line(told_ask(2, json!({ "ms": 0 }))))].into());
+        serve(std::io::BufReader::new(asks), Full, |_, a| {
+            let ms = a["ms"].as_u64().unwrap();
+            RAN.fetch_or(ms == 0, SeqCst);
+            std::thread::sleep(Duration::from_millis(ms));
+            Ok(json!({}))
+        });
+        assert!(!LATE.load(SeqCst));
+    }
+
+    /// Purpose: a caller is told that its long call still waits, or it gives
+    /// the call up (Claude Code after 30 silent minutes: a `run_wait` on a
+    /// release build). Input: calls of 2.6 s, one that asked for its progress
+    /// and, beside it, one that did not; a beat is 1 s here. Expected: two
+    /// or three notices with the token of the first, growing, all before its
+    /// answer; nothing else but the two answers.
+    #[test]
+    fn a_long_call_tells_that_it_still_waits() {
+        crate::modules::register_builtin_tools();
+        let ask = |after: u64, id: u64, meta: J| (after, format!("{}\n", json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": "run_wait", "arguments": { "timeout_ms": 9000 }, "_meta": meta } })));
+        let asks = Paced([ask(0, 1, json!({ "progressToken": "t1" })), ask(1200, 2, json!({}))].into());
+        let out = Out::default();
+        serve(std::io::BufReader::new(asks), out.clone(), |_, _| {
+            std::thread::sleep(Duration::from_millis(2600));
+            Ok(json!({}))
+        });
+        let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+        let all: Vec<J> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let answered = all.iter().position(|m| m["id"] == 1).unwrap();
+        let told: Vec<(usize, u64)> = all.iter().enumerate().filter(|m| m.1["method"] == "notifications/progress").map(|(i, m)| (i, m["params"]["progress"].as_u64().unwrap())).collect();
+        assert!((2..=3).contains(&told.len()) && told.iter().all(|t| t.0 < answered), "{text}");
+        assert!(told.windows(2).all(|w| w[0].1 < w[1].1) && all.iter().filter(|m| m["method"].is_string()).all(|m| m["params"]["progressToken"] == "t1"), "{text}");
+        assert_eq!(all.len(), told.len() + 2);
+    }
 
     /// Purpose: a call that waits does not hold up what is asked later (an
     /// agent waiting for a long task could not even open a file), and calls
@@ -305,27 +489,6 @@ mod tests {
     #[test]
     fn a_waiting_call_holds_up_only_what_was_sent_with_it() {
         crate::modules::register_builtin_tools();
-        #[derive(Clone, Default)]
-        struct Out(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-        impl Write for Out {
-            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(b);
-                Ok(b.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        /// Lines that come after a pause, as an agent sends them.
-        struct Paced(std::collections::VecDeque<(u64, String)>);
-        impl std::io::Read for Paced {
-            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
-                let Some((ms, line)) = self.0.pop_front() else { return Ok(0) };
-                std::thread::sleep(Duration::from_millis(ms));
-                b[..line.len()].copy_from_slice(line.as_bytes());
-                Ok(line.len())
-            }
-        }
         let ask = |after: u64, id: u64, tool: &str, ms: i64| (after, format!("{}\n", json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": tool, "arguments": { "ms": ms } } })));
         let asks = Paced([ask(0, 1, "run_wait", 3000), ask(700, 2, "run_output", 0), ask(800, 3, "app_state", 50), ask(0, 4, "app_state", 0), ask(0, 5, "app_state", -1)].into());
         let out = Out::default();
