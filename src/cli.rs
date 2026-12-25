@@ -3,13 +3,26 @@
 //! [`crate::modules::extend`] first, then call [`main`].
 //!
 //! Modes:
-//! * `kernway --version` – print the version and exit.
+//! * `kernway --version` – print the version and exit; `--help` – how it is started.
 //! * `kernway --jdwp-dap` – headless: serve the built-in Java (JDWP) debug
 //!   adapter as a standard DAP server over stdin/stdout, so any DAP client
 //!   (VS Code, Neovim, another kernway) can use it.
 //! * anything else – start the GUI. All other arguments (`[folder] [file[:line]…]`,
 //!   `--bp FILE:LINE`, `--attach HOST:PORT`, `--debug NAME`) are parsed by
 //!   [`crate::app::App::new`].
+
+/// What `kernway --help` prints.
+const HELP: &str = "\
+kernway [folder] [file[:line]...]   open a folder and files, in a window
+  --bp FILE:LINE                    set a breakpoint (repeatable)
+  --attach HOST:PORT                debug a running Java program
+  --debug NAME                      start a debug configuration
+  --configurations[=NAME]           open Run/Debug Configurations
+kernway mcp                         tools for AI agents (Model Context Protocol, stdio)
+kernway --jdwp-dap                  Java debug adapter (DAP, stdio)
+kernway history snapshot|size       Local History
+kernway module keygen|sign|sign-builtin|verify
+kernway --version | --help";
 
 /// Run kernway with the command line it was given.
 pub fn main() -> eframe::Result {
@@ -19,6 +32,11 @@ pub fn main() -> eframe::Result {
     // file) still receives the line.
     if matches!(args.first().map(String::as_str), Some("--version" | "-V")) {
         println!("kernway {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    // (An agent that asked for it had a window opened on the person's screen.)
+    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+        println!("{HELP}");
         return Ok(());
     }
     // Module signatures: `kernway module keygen|sign|sign-builtin|verify` (src/module/sign.rs).

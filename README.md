@@ -430,6 +430,7 @@ kernway --bp FILE:LINE                  # set a breakpoint (repeatable)
 kernway --attach HOST:PORT              # attach the Java debugger to a JVM
 kernway --debug NAME                    # start the debug configuration called NAME
 kernway --configurations[=NAME]         # open Run/Debug Configurations (on NAME)
+kernway --help                          # these ways, printed (no window)
 kernway --jdwp-dap                      # headless: serve the Java adapter as a DAP server on stdio
 ```
 `--jdwp-dap` lets any DAP client (for example VS Code or Neovim) use kernway's Java debugger.
