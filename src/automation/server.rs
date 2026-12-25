@@ -202,21 +202,33 @@ pub fn make_default() {
     if !points_at_me(&f) {
         let _ = write_private(&f, &me.to_string());
     }
+    // Its own file was taken away (by an older kernway): calls find it again.
+    if windows_dir().is_some_and(|d| !d.join(format!("{}.json", std::process::id())).exists()) {
+        write_window_file();
+    }
 }
 
 /// Is a window listening at this endpoint? (A file left by a crash is not.)
+/// Only a refusal says that none is: on a loaded machine a window was slow to
+/// take the call, counted as gone, lost its file, and the next agent's call
+/// opened a second window on its project. (Windows refuses only after ~2 s,
+/// hence the longer wait there; elsewhere at once, and this runs in the UI.)
 fn alive(ep: &J) -> bool {
     let Some(port) = ep["port"].as_u64() else { return false };
-    TcpStream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port as u16).into(), Duration::from_millis(300)).is_ok()
+    let at = (std::net::Ipv4Addr::LOCALHOST, port as u16).into();
+    let wait = Duration::from_millis(if cfg!(windows) { 3000 } else { 300 });
+    !matches!(TcpStream::connect_timeout(&at, wait), Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused)
 }
 
 /// The other kernway windows running (their endpoints); files of windows
 /// that are gone are removed.
 pub fn other_windows() -> Vec<J> {
-    let Some(dir) = windows_dir() else { return vec![] };
-    let me = std::process::id() as u64;
+    windows_dir().map(|d| others_in(&d, std::process::id() as u64)).unwrap_or_default()
+}
+
+fn others_in(dir: &std::path::Path, me: u64) -> Vec<J> {
     let mut v = vec![];
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let Some(ep) = std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()) else { continue };
         if ep["pid"].as_u64() == Some(me) {
             continue;
@@ -525,6 +537,40 @@ mod starting_tests {
         assert_eq!(go(Some("/")), (vec![3], None), "nor is a root");
         assert_eq!(go(None), (vec![3], None));
         assert_eq!(pids(route(None, home, all(), None)), (vec![], None), "no kernway at all");
+    }
+
+    /// Purpose: a window too busy to take a call is not taken for a closed
+    /// one (seven windows lost their files in a day of heavy builds, and
+    /// each project got a second window). Input: files of a window whose
+    /// queue of calls is full, and of one that is gone. Expected: the busy
+    /// one is found and keeps its file; the other's file is removed.
+    #[cfg(unix)]
+    #[test]
+    fn a_busy_window_is_not_forgotten() {
+        use std::os::fd::AsRawFd;
+        unsafe extern "C" {
+            fn listen(fd: i32, waiting: i32) -> i32;
+        }
+        let dir = std::env::temp_dir().join(format!("kernway-busy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        // SAFETY: the socket is open and ours; only its queue is made short.
+        assert_eq!(unsafe { listen(busy.as_raw_fd(), 1) }, 0);
+        let at = busy.local_addr().unwrap();
+        let queue: Vec<TcpStream> = std::iter::from_fn(|| TcpStream::connect_timeout(&at, Duration::from_millis(200)).ok()).take(500).collect();
+        assert!(queue.len() < 500, "the queue never filled");
+        let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let file = |pid: u64, port: u16| {
+            let f = dir.join(format!("{pid}.json"));
+            std::fs::write(&f, json!({ "pid": pid, "port": port, "root": "/w/shop" }).to_string()).unwrap();
+            f
+        };
+        let (kept, removed) = (file(1, at.port()), file(2, gone));
+        let found = others_in(&dir, 3);
+        let left = (kept.exists(), removed.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found.iter().map(|w| w["pid"].as_u64().unwrap()).collect::<Vec<_>>(), [1]);
+        assert_eq!(left, (true, false));
     }
 
     /// Purpose: a call may wait as long as it asked to (`run_wait` with
