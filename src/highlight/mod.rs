@@ -47,6 +47,7 @@ mod markup;
 mod scanner;
 mod shell;
 
+pub use self::scanner::regex_end;
 use self::{asm::*, clike::*, config::*, css::*, logs::*, markup::*, scanner::*, shell::*};
 
 // ---- Language detection ----

@@ -289,6 +289,33 @@ pub(super) fn close_quote(b: &[u8], from: usize, q: &[u8], escapes: bool) -> Opt
     None
 }
 
+/// The end of the JavaScript regular expression that starts at the `/` at
+/// `i`; None: a division, or not closed on its line before `end`.
+/// (One stands where a value begins; a tag of JSX does not end so.)
+pub fn regex_end(line: &str, i: usize, end: usize) -> Option<usize> {
+    let b = line.as_bytes();
+    let before = line[..i].trim_end();
+    let of_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let returns = |s: &str| s.strip_suffix("return").is_some_and(|s| !s.ends_with(of_name));
+    let value = match before.strip_suffix('!') {
+        // `#!/usr/bin/env node`; TypeScript's `x! / y`; else "not".
+        Some(s) => s != "#" && (returns(s) || !s.ends_with(|c: char| of_name(c) || matches!(c, ')' | ']'))),
+        None => before.ends_with(['(', ',', '=', ':', '[', '&', '|', '?', ';', '{']) || before.ends_with("=>") || returns(before),
+    };
+    let mut class = false;
+    let mut j = i + 1;
+    while value && j < end && b[j] != b'\n' && (class || b[j] != b'/') {
+        match b[j] {
+            b'\\' => j += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            _ => {}
+        }
+        j += 1;
+    }
+    (value && j < end && b[j] == b'/').then_some(j + 1)
+}
+
 /// The shared scanner: keywords, types, strings (also across lines), numbers,
 /// comments and annotations, with the same token kinds for every language.
 pub(super) fn code(line: &str, state: State, sx: &Syntax, out: &mut Vec<Span>) -> State {
@@ -394,31 +421,11 @@ pub(super) fn code(line: &str, state: State, sx: &Syntax, out: &mut Vec<Span>) -
             }
         }
         // JavaScript's regular expressions: a quote in one opens no string.
-        // (Where a value begins; a tag of JSX does not end so.)
         if c == b'/' && matches!(sx.lang, Lang::JavaScript | Lang::TypeScript) {
-            let before = line[..i].trim_end();
-            let of_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
-            let returns = |s: &str| s.strip_suffix("return").is_some_and(|s| !s.ends_with(of_name));
-            let value = match before.strip_suffix('!') {
-                // `#!/usr/bin/env node`; TypeScript's `x! / y`; else "not".
-                Some(s) => s != "#" && (returns(s) || !s.ends_with(|c: char| of_name(c) || matches!(c, ')' | ']'))),
-                None => before.ends_with(['(', ',', '=', ':', '[', '&', '|', '?', ';', '{']) || before.ends_with("=>") || returns(before),
-            };
-            let mut class = false;
-            let mut j = i + 1;
-            while value && j < n && (class || b[j] != b'/') {
-                match b[j] {
-                    b'\\' => j += 1,
-                    b'[' => class = true,
-                    b']' => class = false,
-                    _ => {}
-                }
-                j += 1;
-            }
-            if value && j < n {
+            if let Some(e) = regex_end(line, i, n) {
                 flush(out, text_start, i);
-                out.push((i, j + 1, Tok::String));
-                i = j + 1;
+                out.push((i, e, Tok::String));
+                i = e;
                 text_start = i;
                 continue;
             }

@@ -413,7 +413,8 @@ Agents used to spend many rounds of grep + read to find where something is and
 who calls it. `src/codeindex.rs` keeps a SQLite index per project, refreshed
 in the background when the project opens and incrementally (by file mtime)
 before each query: declarations from the built-in outline parser, uses by name
-per line, and 40-line chunks in an FTS5 table for BM25-ranked search. The MCP
+per line (outside comments and strings; code inside a string, `${total(x)}`,
+counts), and 40-line chunks in an FTS5 table for BM25-ranked search. The MCP
 tools `code_search`, `code_symbols` and `code_explore` read it. Uses are
 matched by name, so a same-named symbol can appear; `code_navigate` (language
 servers) stays the exact answer.

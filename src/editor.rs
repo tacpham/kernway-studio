@@ -39,7 +39,7 @@ use eframe::egui::{
 
 mod actions;
 mod measure;
-pub use actions::{EditAct, run as run_edit_action};
+pub use actions::{EditAct, block_comment, line_comment, run as run_edit_action};
 
 pub const TAB: usize = 4;
 

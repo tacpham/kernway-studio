@@ -12,14 +12,17 @@
 //!
 //! Symbols come from kernway's built-in outline parser (kernway-lang's
 //! `.kwl` files: from its own compiler, `kwl lsp` — [`kwl`]), uses from the
-//! names in each line: fast and language-agnostic, matched by name (a
-//! language server makes it exact later). Indexing is incremental: only
+//! names in each line outside comments and strings ([`code`]): fast and
+//! language-agnostic, matched by name (a language server makes it exact
+//! later). Indexing is incremental: only
 //! files whose modification time changed are read again.
 
 use crate::highlight::Lang;
 
 #[path = "codeindex_kwl.rs"]
 pub mod kwl;
+#[path = "codeindex_code.rs"]
+mod code;
 use kernway_orm_sql::{Param, SqlConn, Value};
 use kernway_orm_sqlite::{SqliteConfig, SqliteConn};
 use serde_json::{Value as J, json};
@@ -30,7 +33,10 @@ use std::path::{Path, PathBuf};
 const MAX_FILE: u64 = 512 * 1024;
 /// The index's layout (`PRAGMA user_version`); another one is rebuilt.
 /// 2: files by number in `refs` / `chunk_lines`, contentless chunks.
-const SCHEMA: i64 = 2;
+/// 3: no `refs` for the words of comments and strings.
+const SCHEMA: i64 = 3;
+/// At most this many users of a symbol are listed.
+const USERS: usize = 60;
 /// Lines per search chunk (with an overlap so a match is not cut in two).
 const CHUNK: usize = 40;
 const OVERLAP: usize = 8;
@@ -505,7 +511,7 @@ impl Index {
         // (`chunk_lines`) share them.
         let mut next_chunk = self.rows("SELECT coalesce(max(id), 0) AS n FROM chunk_lines", &[])?.get(0, "n").and_then(int).unwrap_or(0) + 1;
         // Pass 1: read the changed files, their declarations and chunks.
-        let mut texts: Vec<(i64, String)> = vec![];
+        let mut texts: Vec<(i64, String)> = vec![]; // (file, its code without comments and strings)
         // kernway-lang's compiler, started at the first changed `.kwl` file.
         let mut kwl: Option<kwl::Kwl> = None;
         for (i, (rel, mtime, lang)) in changed.iter().enumerate() {
@@ -597,14 +603,14 @@ impl Index {
                 block_on(self.conn.execute_many("INSERT INTO chunk_lines (id, file, start, end_line) VALUES (?, ?, ?, ?)", &places))?.map_err(db_err)?;
             }
             if has_symbols(*lang) || table.is_some() || *lang == Lang::Kernway {
-                texts.push((file, text));
+                texts.push((file, code::code_only(&text, *lang, table)));
             }
         }
         if let Some(k) = kwl.take() {
             stats.kwl_why_not = (stats.kwl_generic > 0).then(|| k.why_not.clone()).flatten();
             // Dropped here: the server stops, what failed is remembered.
         }
-        // Pass 2: the uses — names in each line that are the project's symbols.
+        // Pass 2: the uses — names in each line's code that are the project's symbols.
         let defined: HashSet<String> = {
             let r = self.rows("SELECT DISTINCT name FROM symbols", &[])?;
             (0..r.rows.len()).filter_map(|i| text(r.get(i, "name")?)).collect()
@@ -750,13 +756,22 @@ impl Index {
                 s["source"] = json!(src.join("\n"));
             }
             // Who uses it: each use with the declaration it is in (its own lines excluded).
-            let uses = self.rows("SELECT f.path AS path, r.line AS line FROM refs r JOIN files f ON f.id = r.file WHERE r.name = ? AND NOT (f.path = ? AND r.line BETWEEN ? AND ?) ORDER BY f.path, r.line LIMIT 60", &[Param::Str(name.to_string()), Param::Str(path.clone()), Param::Int(line), Param::Int(end)])?;
+            let used = "FROM refs r JOIN files f ON f.id = r.file WHERE r.name = ? AND NOT (f.path = ? AND r.line BETWEEN ? AND ?)";
+            let of = [Param::Str(name.to_string()), Param::Str(path.clone()), Param::Int(line), Param::Int(end)];
+            let uses = self.rows(&format!("SELECT f.path AS path, r.line AS line {used} ORDER BY f.path, r.line LIMIT {USERS}"), &of)?;
             let mut callers = vec![];
             for u in 0..uses.rows.len() {
                 let (up, ul) = (text(uses.get(u, "path").unwrap_or(&Value::Null)).unwrap_or_default(), int(uses.get(u, "line").unwrap_or(&Value::Null)).unwrap_or(0));
                 let within = self.rows("SELECT name, kind FROM symbols WHERE path = ? AND line <= ? AND end_line >= ? ORDER BY depth DESC LIMIT 1", &[Param::Str(up.clone()), Param::Int(ul), Param::Int(ul)])?;
                 let inside = (!within.rows.is_empty()).then(|| text(within.get(0, "name").unwrap_or(&Value::Null))).flatten();
                 callers.push(json!({ "path": up, "line": ul, "in": inside }));
+            }
+            if callers.len() == USERS {
+                // A list that was cut says so.
+                let all = self.rows(&format!("SELECT count(*) AS n {used}"), &of)?.get(0, "n").and_then(int).unwrap_or(0);
+                if all > USERS as i64 {
+                    s["used_by_total"] = json!(all);
+                }
             }
             s["used_by"] = json!(callers);
             // What it uses: the project's symbols named in its lines.
@@ -1095,6 +1110,74 @@ mod tests {
         let f = ix.explore("compute", 5).unwrap();
         assert!(f["symbols"][0]["used_by"].as_array().unwrap().iter().any(|u| u["in"] == "shout"), "used from the linked repo: {f}");
         let _ = std::fs::remove_dir_all(&other);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The lines `explore(name)` gives as its users: `path:line`.
+    fn users(ix: &mut Index, name: &str) -> Vec<String> {
+        let e = ix.explore(name, 5).unwrap();
+        e["symbols"][0]["used_by"].as_array().unwrap().iter().map(|u| format!("{}:{}", u["path"].as_str().unwrap(), u["line"])).collect()
+    }
+
+    /// Purpose: the users of a symbol are the places in the code that name
+    /// it; a comment or a string saying the word is none (`carried`, a common
+    /// word, had about 150 "callers", nearly all of them comments). Input: a
+    /// function per language whose name also stands in line, doc and block
+    /// comments, in strings on one line and over several — beside true calls,
+    /// some right after a comment or a string, some inside a string that runs
+    /// code (`${…}`, `{…}`, `#{…}`). Expected: the true calls and only them;
+    /// code_search still finds the words of the comments.
+    #[test]
+    fn a_word_in_a_comment_or_a_string_is_not_a_use() {
+        let root = std::env::temp_dir().join(format!("kw-ix-words-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        // Each true use is on a line that says USE (in a comment): the
+        // expected lines are read from the files, not counted by hand.
+        let files = [
+            ("a.rs", "carried", "/// How far it is carried.\npub fn carried(x: u32) -> u32 {\n    x\n}\n\n//! carried\n// carried along\n/* carried\n   and carried /* nested carried */ still carried */\nfn b<'a>(s: &'a str) {\n    let t = \"carried\";\n    let c = '\"'; carried(1); // USE\n    let r = r#\"a \"carried\" b\"#;\n    say(\"first\n        carried over lines\n        last\", carried(2)); // USE\n    /* carried */ carried(3); // USE\n    let m = carried(4) /* USE\n    carried */ + 1;\n}\n"),
+            ("b.py", "weigh", "def weigh(x):\n    \"\"\"Weigh it.\n    weigh is a word here\n    \"\"\"\n    return x\n\n# weigh the load\ndef go():\n    a = 'weigh'\n    b = weigh(1)  # USE\n    c = f\"it is {weigh(2)} kg\"  # USE\n    d = f\"{{weigh}} is no code\"\n    e = \"it's\" + weigh(3)  # USE\n"),
+            ("c.ts", "render", "/**\n * render draws\n */\nexport function render(x: number) {\n  return x;\n}\n\n// render it\nfunction page() {\n  const a = 'render', b = \"render\";\n  const c = `render\n    render ${render(1)} USE\n    render`;\n  if (/[\"]/.test(a)) render(2); // USE\n}\n"),
+            ("D.java", "settle", "class D {\n    /** settle the bill. */\n    int settle(int x) {\n        return x;\n    }\n\n    void go() {\n        String s = \"settle\"; // settle\n        String t = \"\"\"\n            settle \"it\"\n            \"\"\".formatted(settle(1)); // USE\n    }\n}\n"),
+            ("e.rb", "gather", "def gather(x)\n  x\nend\n\n# gather all\n=begin\ngather\n=end\ndef go\n  a = 'gather'\n  b = \"n: #{gather(1)}\" # USE\n  gather(2) # USE\nend\n"),
+            ("f.lua", "polish", "local function polish(x)\n  return x\nend\n\n-- polish\n--[[ polish\n polish ]]\nlocal function go()\n  local a = \"polish\"\n  return polish(#a) -- USE\nend\n"),
+        ];
+        for (f, _, t) in &files {
+            std::fs::write(root.join(f), t).unwrap();
+        }
+        let mut ix = Index::open(&root).unwrap();
+        ix.update().unwrap();
+        let mut wrong = vec![];
+        for (f, name, t) in &files {
+            let expected: Vec<String> = t.lines().enumerate().filter(|(_, l)| l.contains("USE")).map(|(i, _)| format!("{f}:{}", i + 1)).collect();
+            assert!(!expected.is_empty(), "{f}");
+            let got = users(&mut ix, name);
+            if got != expected {
+                wrong.push(format!("{name}: users {got:?}, expected {expected:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        let h = ix.search("carried along", 5).unwrap();
+        assert!(h["hits"][0]["snippet"].as_str().unwrap().contains("«carried» «along»"), "the words of a comment are still found: {h}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Purpose: a list of users that is cut says so (60 were given as if they
+    /// were all). Input: a function called on 75 lines, another on 2.
+    /// Expected: 60 listed and the number of all, 75; nothing of the kind
+    /// where all are listed.
+    #[test]
+    fn users_left_out_of_the_list_are_counted() {
+        let root = std::env::temp_dir().join(format!("kw-ix-cut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.py"), format!("def often():\n    pass\n\ndef seldom():\n    pass\n\ndef go():\n{}{}", "    often()\n".repeat(75), "    seldom()\n".repeat(2))).unwrap();
+        let mut ix = Index::open(&root).unwrap();
+        ix.update().unwrap();
+        let often = ix.explore("often", 5).unwrap()["symbols"][0].clone();
+        assert_eq!((often["used_by"].as_array().unwrap().len(), &often["used_by_total"]), (60, &json!(75)));
+        let seldom = ix.explore("seldom", 5).unwrap()["symbols"][0].clone();
+        assert_eq!((seldom["used_by"].as_array().unwrap().len(), &seldom["used_by_total"]), (2, &J::Null));
         let _ = std::fs::remove_dir_all(&root);
     }
 
