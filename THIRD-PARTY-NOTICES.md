@@ -26,6 +26,7 @@ under a copyleft-only license.
 | Lucide icons (`assets/icons/ui`) | ISC — `assets/icons/ui/LICENSE` | bundled: UI and database-object glyphs (table, view, key, package…) |
 | Devicon (`assets/icons/lang`) | MIT — `assets/icons/lang/LICENSE` | bundled: language, database and tool logos (Java, C#, Oracle, MySQL…); the logos remain trademarks of their owners |
 | alacritty_terminal (the Alacritty project) | Apache-2.0 | linked: the terminal's VT emulation (escape codes, grid, scrollback) in SSH terminal tabs |
+| vello, vello_common, vello_cpu, vello_encoding, vello_shaders, vello_svg (the Vello authors, github.com/linebender/vello) | Apache-2.0 OR MIT | Kernway Studio Ultimate only: drawing in the video and game modules. vello_encoding 0.12.1 is a changed copy (`vendor/vello_encoding` there, with both licences and `KERNWAY-PATCH.md`) |
 
 ### Tools installed on demand
 
